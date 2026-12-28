@@ -5,6 +5,7 @@ using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
@@ -229,7 +230,8 @@ public sealed class JourneyLegPlanner
     /// <param name="from">The body's position.</param>
     /// <param name="goal">The leg's goal (<see cref="GoalOf"/>).</param>
     /// <param name="keepOff">The portals the leg's runner keeps clear of (its own reach set), or null.</param>
-    public Action? RoomsWarmUp(in CellFrame from, NavGoal goal, PortalKeepOff? keepOff)
+    /// <param name="role">Whose walk it is (<see cref="CrossBesideFurniture"/>), or null.</param>
+    public Action? RoomsWarmUp(in CellFrame from, NavGoal goal, PortalKeepOff? keepOff, Mage.CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(goal);
         var fromCell = from.CellId;
@@ -245,7 +247,7 @@ public sealed class JourneyLegPlanner
         var ignore = goal.Guid ?? 0;
         return () =>
         {
-            var graph = new RoomGraph(memo.Cells, memo.MaxLean, memo.HeadSlack, memo);
+            var graph = new RoomGraph(memo.Cells, memo.MaxLean, memo.HeadSlack, memo) { CrossesBesideFurniture = role?.CrossesBesideFurniture == true };
             _ = graph.Plan(fromCell, start, toCell, end, ignore);
             if (keepOff is not null)
             {
@@ -381,6 +383,7 @@ public sealed class JourneyLegPlanner
     public bool GivesDungeonLegs { get; init; } = true;
 
     private Grounds.Maps.DungeonLegs? _dungeonLegs;
+    private Grounds.Maps.DungeonLegs? _dungeonLegsWithSills;
     private Grounds.BuildingCells? _buildings;
     private Lifestone.Data.CharacterCreation.SkillTableData? _skillTable;
 
@@ -400,7 +403,7 @@ public sealed class JourneyLegPlanner
     public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category, IReadOnlyList<PilotLeg>? supplemental = null)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category, supplemental);
+        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category, supplemental, session.State.Policy.Role.JumpsSills);
     }
 
     /// <summary>Her Run and Jump now, buffs counted (the session's <see cref="QualitiesWeenie"/> over the dats' SkillTable rows, as the runner's body reads them); 0 for a skill not read yet.</summary>
@@ -419,7 +422,8 @@ public sealed class JourneyLegPlanner
     /// <param name="log">The log, for the legs' line when they are worked out.</param>
     /// <param name="category">The log category.</param>
     /// <param name="supplemental">Offline-checked legs scoped to the current travel request.</param>
-    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category, IReadOnlyList<PilotLeg>? supplemental = null)
+    /// <param name="sillJumps">Whether the legs hold the jumps from sill to sill (<see cref="Mage.CharacterRole.JumpsSills"/>).</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category, IReadOnlyList<PilotLeg>? supplemental = null, bool sillJumps = false)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(log);
@@ -451,7 +455,7 @@ public sealed class JourneyLegPlanner
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"TODO(dungeon-legs-skills): her Run ({run}) and Jump ({jump}) are not read yet, so the dungeon's legs are not given to this walk");
         }
 
-        var legs = _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
+        var legs = sillJumps ? _dungeonLegsWithSills ??= new Grounds.Maps.DungeonLegs(dats, _structures) { SillJumps = true } : _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
         var landblock = (ushort)(toCell >> 16);
         indoors.Rooms.LegSource = () =>
         {
@@ -470,6 +474,59 @@ public sealed class JourneyLegPlanner
             }
         };
         return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the dungeon's legs of 0x{landblock:X4} at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
+    }
+
+    /// <summary>
+    /// Has the plans of a journey's walk cross a wide doorway beside the furniture across its middle, for a role whose walks do (<see cref="Mage.CharacterRole.CrossesBesideFurniture"/>; docs/wayfinding.md, "Wide openings"). A hunting
+    /// ground's graph is left as it is: every walk of the ground shares it.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="role">Whose walk it is.</param>
+    public static void CrossBesideFurniture(INavPathSource source, Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        if (source is IndoorOutdoorPathSource indoors)
+        {
+            indoors.Rooms.CrossesBesideFurniture = role.CrossesBesideFurniture;
+        }
+    }
+
+    /// <summary>
+    /// Shuts the ways of a walk's rooms that a quest's locked doors bar to her (docs/wayfinding.md, "Doors she holds the key of"): each door the quests of her role name in the rooms' landblock (<see cref="QuestCatalog.LockedDoors"/>) whose key she
+    /// does not hold and that does not stand open or unlocked, as the object table says. The plan then goes round it, or finds no way. A door whose key she holds stays a way: the runner opens it. The line for the leg's log, or null when the
+    /// landblock has none.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="session">The session (her role, her packs, the doors in sight).</param>
+    public string? ShutLockedDoors(INavPathSource source, IGameSessionView session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state = session.State;
+        return ShutLockedDoors(source, QuestCatalog.LockedDoors(state.Policy.Role), key => SessionDoorFeed.HeldKey(state, key.Wcid) is not null,
+            guid => state.Objects.TryGet(guid, out var o) && (o.Locked == false || (o.State & Lifestone.Net.Types.PhysicsState.Ethereal) != 0));
+    }
+
+    /// <summary><see cref="ShutLockedDoors(INavPathSource, IGameSessionView)"/> over a table of doors.</summary>
+    /// <param name="source">The leg's path source.</param>
+    /// <param name="doors">The locked doors by id.</param>
+    /// <param name="holds">Whether she holds a key.</param>
+    /// <param name="open">Whether a door is known to stand open or unlocked.</param>
+    internal string? ShutLockedDoors(INavPathSource source, IReadOnlyDictionary<uint, LockedDoor> doors, Func<DoorKey, bool> holds, Func<uint, bool> open)
+    {
+        if (doors.Count == 0 || (source as INavRoomSource)?.Rooms is not { } rooms)
+        {
+            return null;
+        }
+
+        var here = doors.Values.Where(d => d.At.CellId >> 16 == rooms.LandblockId >> 16).ToList();
+        if (here.Count == 0)
+        {
+            return null;
+        }
+
+        var barred = here.Where(d => !open(d.Guid) && (d.Key is null || !holds(d.Key))).ToList();
+        rooms.Shut = LockedDoors.Shut(rooms, [.. barred.Select(d => new NavDoor(d.Guid, d.At, DoorCrossings.UnknownRadiusMetres, Open: false, Locked: true, LockedFrom: "quest-file", Name: d.Name))]);
+        return $"{here.Count} locked doors of the quests' files in 0x{rooms.LandblockId >> 16:X4}: {barred.Count} without their key, {rooms.Shut.Count} passages shut to the plan";
     }
 
     /// <summary>

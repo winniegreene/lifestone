@@ -47,6 +47,12 @@ public sealed record PilotLeg(PilotLegKind Kind, string Name, uint FromCell, Vec
     /// <summary>A drop's quick search: its own heading only, and a walking hop on the lowest bar or a running jump on a full one (the maps' search for ledges across a brink).</summary>
     public bool Quick { get; init; }
 
+    /// <summary>
+    /// A running jump from a sill to a sill: the jump key goes down late, a few steps before the release, and not with the first step (docs/wayfinding.md, "Jump and drop legs"). A higher jump strikes the wall over a low doorway,
+    /// and a bar that fills from the first step is as full as the run-up is long.
+    /// </summary>
+    public bool LateCharge { get; init; }
+
     /// <summary>The way she faces at the start (a horizontal direction), or null for the leg's own direction.</summary>
     public Vector2? Facing { get; init; }
 
@@ -167,6 +173,9 @@ public static class PilotLegs
 
     /// <summary>The headings a drop's hop tries, in degrees off the leg's own direction, its own first: a narrow ledge below is landed on along its length. Not retail: Lifestone's own.</summary>
     public static readonly float[] DropHeadings = [0f, 30f, -30f, 60f, -60f];
+
+    /// <summary>The longest a late charge holds the jump key, in physics steps: past it the fill from the first step is tried. Not retail: Lifestone's own.</summary>
+    public const int LateHoldSteps = 5;
 
     /// <summary>The bar levels a standing jump tries, highest first (the longest flight under the ceilings). Not retail: Lifestone's own.</summary>
     public static readonly float[] StandingBars = [1f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f];
@@ -802,6 +811,11 @@ public static class PilotLegs
         {
             var brink = leg.Brink ?? leg.Start;
             RunKey = true;
+            if (leg.LateCharge && ReleasedLate(brink))
+            {
+                return null;
+            }
+
             var press = new LegKeys(true, 0, true, false);
             Keep(press);
             Keep(press with { Jump = true });
@@ -869,6 +883,69 @@ public static class PilotLegs
             }
 
             return string.Create(CultureInfo.InvariantCulture, $"leg-no-landing: no release of {releases.Count} at the brink (bars {releases[0].Bar:0.00} to {releases[^1].Bar:0.00}) lands on the far floor (the fullest: {lastMiss})");
+        }
+
+        /// <summary>
+        /// The running jump with the jump key pressed late (<see cref="PilotLeg.LateCharge"/>): run forward alone, and each step from her reaching the brink until the edge slide holds her is a release after a hold of 1 to
+        /// <see cref="LateHoldSteps"/> steps, each run on a fork. The middle one of the first three holds in a row that land is the plan's, else the first that lands. False, the trunk and the plan as they were, when none does.
+        /// </summary>
+        private bool ReleasedLate(Vector3 brink)
+        {
+            var run = new LegKeys(true, 0, true, false);
+            var charging = run with { Jump = true };
+            var before = (Body: ghosts(), Held: _held, plan.Count);
+            before.Body.CopyFrom(trunk);
+            var ran = new List<(GhostBody Body, LegKeys Held, int Count)>();
+            var fork = ghosts();
+            (int From, int Hold)? lands = null;
+            var middle = false;
+            var still = 0;
+            var moving = false;
+            var last = trunk.Position.Frame.Origin;
+            for (var i = 0; i < Steps(PhaseSeconds) && !middle && still <= StallSteps && trunk.Physics.HasContact && trunk.Physics.OnWalkable; i++)
+            {
+                var copy = ghosts();
+                copy.CopyFrom(trunk);
+                ran.Add((copy, _held, plan.Count));
+                var at = trunk.Position.Frame.Origin;
+                still = Stalled(at, last, still, ref moving);
+                last = at;
+                var row = 0;
+                for (var hold = 1; hold <= LateHoldSteps && hold < i && !middle && (Along(brink, at) <= NavRunner.JumpReleaseMetres || still >= StallSteps); hold++)
+                {
+                    var (from, held, _) = ran[i - hold];
+                    fork.CopyFrom(from);
+                    Press(fork, ref held, charging);
+                    for (var k = 0; k < hold; k++)
+                    {
+                        TickGhost(fork);
+                    }
+
+                    row = fork.Physics.HasContact && fork.Physics.OnWalkable && LandsFrom(fork, held, out _) ? row + 1 : 0;
+                    middle = row == 3;
+                    lands = middle ? (i - hold + 1, hold - 1) : row > 0 ? lands ?? (i - hold, hold) : lands;
+                }
+
+                Keep(run);
+            }
+
+            var start = lands is { } l ? ran[l.From] : before;
+            trunk.CopyFrom(start.Body);
+            _held = start.Held;
+            plan.RemoveRange(start.Count, plan.Count - start.Count);
+            if (lands is not { } chosen)
+            {
+                return false;
+            }
+
+            for (var k = 0; k < chosen.Hold; k++)
+            {
+                Keep(charging);
+            }
+
+            Bar = trunk.Controller.JumpBarLevel;
+            KeepRelease();
+            return true;
         }
 
         /// <summary>The standing long jump over plates: at rest, the jump key alone; then run forward held; the release at each bar tried, highest first; the first that lands is the plan's.</summary>

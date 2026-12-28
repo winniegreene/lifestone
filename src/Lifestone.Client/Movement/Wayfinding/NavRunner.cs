@@ -1177,6 +1177,7 @@ public sealed partial class NavRunner : IDisposable
         DoorUses = 0;
         DoorsOpened = 0;
         DoorsFoundOpen = 0;
+        DoorsUnlocked = 0;
         StalledDoorUses = 0;
         NpcLaneWaits = 0;
         YieldsStuck = 0;
@@ -1891,6 +1892,7 @@ public sealed partial class NavRunner : IDisposable
         _doorReopens = 0;
         _doorHandle = null;
         _pilotDoorStop = 0;
+        ResetDoorKey();
     }
 
     /// <summary>
@@ -1958,13 +1960,13 @@ public sealed partial class NavRunner : IDisposable
             return true;
         }
 
-        if (DoorCrossings.LockedAgainst(step, door))
+        if (BarredBy(step, door))
         {
             EndLocked(step, door, "the route crosses", now);
             return false;
         }
 
-        if (!door.Open && door.Locked == true)
+        if (!door.Open && door.Locked == true && !DoorCrossings.LockedAgainst(step, door))
         {
             _log.Info(LogCategory, "the closed door is locked and the route comes to it from behind: the Use opens it (ACE Door.ActOnUse)", new LogField("name", Options.Name), new LogField("door", "0x" + door.Guid.ToString("X8", CultureInfo.InvariantCulture)), new LogField("door_name", door.Name ?? "?"));
         }
@@ -2183,6 +2185,13 @@ public sealed partial class NavRunner : IDisposable
                 return true;
             }
 
+            if (DoorCrossings.LockedAgainst(step, door) && !BarredBy(step, door))
+            {
+                _doorOpening = false; // the Use was refused and she holds the key: the key's Use comes next (StepDoorKey)
+                _doorUses = 0;
+                return true;
+            }
+
             if (DoorCrossings.LockedAgainst(step, door) || (door.Locked == true && door.LockedFrom == DoorRefusals.RefusedUse))
             {
                 // The Use was refused (sound 0x94, read by the feed): known locked at the first Use, no second Use and no open timeout.
@@ -2224,7 +2233,7 @@ public sealed partial class NavRunner : IDisposable
             return false;
         }
 
-        if (DoorCrossings.LockedAgainst(step, door))
+        if (BarredBy(step, door))
         {
             // Known locked, from the appraisal asked at the plan or the server's word since: stop here by name, not at the door (M6 8 C).
             EndLocked(step, door, "the route crosses", now);
@@ -2261,6 +2270,11 @@ public sealed partial class NavRunner : IDisposable
             return true;
         }
 
+        if (StepDoorKey(step, door, now))
+        {
+            return true;
+        }
+
         ReleaseAll();
         _lastProgressTime = now;
         _doorOpening = true;
@@ -2291,11 +2305,11 @@ public sealed partial class NavRunner : IDisposable
         var reach = Vector2.Distance(here.Global, cross.Global);
         var rise = MathF.Abs(here.Z - cross.Z); // a doorway a storey above or below is not in reach
         var guid = "0x" + step.Guid.ToString("X8", CultureInfo.InvariantCulture);
-        if (reach > Options.DoorUseReachMetres || rise > Options.DoorUseReachMetres || DoorCrossings.LockedAgainst(step, door))
+        if (reach > Options.DoorUseReachMetres || rise > Options.DoorUseReachMetres || BarredBy(step, door))
         {
             _log.Info(
                 LogCategory,
-                DoorCrossings.LockedAgainst(step, door) ? "stalled before a shut door the server says is locked: the ladder climbs (D141)" : "stalled before a shut door out of use reach: the ladder climbs (D141)",
+                BarredBy(step, door) ? "stalled before a shut door the server says is locked: the ladder climbs (D141)" : "stalled before a shut door out of use reach: the ladder climbs (D141)",
                 new LogField("name", Options.Name),
                 new LogField("door", guid),
                 new LogField("reach_m", reach),

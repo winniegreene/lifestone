@@ -188,7 +188,7 @@ public static class RoleHands
     /// <param name="against">The creature class the weapon is chosen for, or 0: the creatures of the ground.</param>
     internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused, uint against = 0) => Choose(state, refused, pins: true, against);
 
-    /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, else the shield, or null: also while the hand holds no weapon, which another step fills.</summary>
+    /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, else the shield it names over the one worn, or null: also while the hand holds no weapon, which another step fills.</summary>
     /// <param name="state">The read model.</param>
     internal static GearCandidate? BetterInPack(GameState state)
     {

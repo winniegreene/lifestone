@@ -769,7 +769,8 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   runs by himself still hunts, however little it does on the ground he is on.
 - **It goes into his hand between two fights,** on a hunt and on a quest's walk alike (`WeaponExchange`): at the corpse he
   took it from or at the next one, and before a quest's next fight, but only with nothing attacking him. Who comes
-  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands.
+  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands. What a step
+  of the quest gives him for his hands goes there at once ([session.md](session.md) section 58).
 - **On a new ground the hands are judged before the first stance** (`FightScenario.HandsForTheGround`), unless he is attacked
   already. And at the first swing at a creature that nothing in his hand hurts he takes from his pack the weapon that fells it
   soonest, with the creature on him, for no quiet comes while it lives (`RoleHands.InPackAgainst`, `WeaponExchange`). The
@@ -1153,9 +1154,9 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 ## His goals
 
 **Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
-a quest is for"). He is given 39 of the 44 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
+a quest is for"). He is given 40 of the 45 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
 level. His steps are walks, talks, uses, gifts, answers, pick-ups and fights, and for his sword a purchase, combines with one
-roll and the way home by command: no spell and no lock. Two of the files are his ladder's first steps, the way out of the
+roll and the way home by command: no spell and no lock to pick. Two of the files are his ladder's first steps, the way out of the
 Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 
 | Quest | How it starts | His levels |
@@ -1163,6 +1164,7 @@ Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 | Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
 | Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
 | Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
+| The Sword of Lost Light | by himself, once, under the buff bot's round | 25 to 59 |
 | The Atlan Sword ("The Atlan Sword" below) | by himself, once | 60 to 125 |
 | The Smoldering Stone for a wand or a sword | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
@@ -1192,6 +1194,32 @@ rule cannot read there what they ask. They are proved with the war mage alone an
 - Burun History, the Diamond Heart trade, Lady Aerfalle and the Repaired Shadow Stone: one of their steps is a recall by
   spell, and he casts no spell in the field. A recall that is only the way home can be the command for him, where its file
   says so (`home`, session.md section 58): the sword's two are.
+
+**The Sword of Lost Light** is the first sword his ladder brings him. Six creatures in the dungeons of Holtburg, Yaraq,
+Yanshi, Shoushi, Samsur and Rithwic carry a key each. Three chests in the Carved Cave near Zaikhal hold three more, the second
+and the third behind the door of the one before. They open the Halls of the Lost Light, whose Guardian carries the Superior
+Shield and the sword. Each goes to his hands as he takes it, and the dirk stays in his packs ("What his hands hold"). What he
+holds decides where he goes on after a death, a restart or a trip, and the doors on his way are planned by his keys
+([session.md](session.md) section 58, "A quest of keys and locked doors"). `LostLightWalkDatTests` walks every way of it.
+
+- **From level 25,** the first at which he dies in under one of a hundred halls. Each figure below is his death chance in
+  percent over the whole hall: 2,000 fights at each of the ten stops where the maps' tour wakes something (`fight-sim packs`,
+  his build at the level with the dirk, the Round Shield and his first plate). The last stop is the Guardian's room: he, two
+  Lich Lords and three Liches. The simulator plays no kit in a fight, so the kits were put into its loop by hand, with
+  `HealPick`'s facts for a Handy Healing Kit: 50 health and his skill, under 60% of his health, 2.33 s each.
+
+| Level | 20 | 25 | 28 | 30 | 32 | 35 |
+|---|---|---|---|---|---|---|
+| The bot's round and his kits | 1.70 | 0.20 | 0.10 | 0.00 | 0.00 | 0.00 |
+| The bot's round, no kit | 99.55 | 89.75 | 72.15 | 52.10 | 32.45 | 17.25 |
+| His own buffs and his kits | 100 | 100 | 100 | 100 | 100 | 100 |
+
+- **Only under the bot's round.** Each walk in the cave and the Halls asks for as much of it as twice the walks and the fights
+  up to the Guardian's death: 1,700 s before the cave, 500 s before the Guardian (`round_seconds`). With less he goes home
+  for it and on from the keys he holds. A run that does not visit the bot leaves the quest alone. On his own buffs and kits he
+  dies in 100, 78.31, 29.40, 3.40 and 0.80 percent of the halls at 40, 45, 50, 55 and 60.
+- **The six keys ask for no round.** On his own buffs at 25 he loses none of 2,000 fights against each of the largest packs
+  there: seven drudges, eleven rats, three Hunter Shreths and three Shrethlets.
 
 **What a reward asks is bought.** An errand of his ladder that names the skill its reward asks makes it a goal of his
 experience ([session.md](session.md) section 131). His Atlan Sword asks for 325 raw Heavy Weapons (SELECT

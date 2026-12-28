@@ -108,11 +108,38 @@ public sealed partial class AutopilotScenario
     private int _errandHuntHeld;
     private readonly List<uint> _huntScratch = [];
 
-    /// <summary>M6 14: how many of the items <paramref name="key"/>'s hunt-until steps hunt she holds now (0 with no session or no such step).</summary>
+    /// <summary>
+    /// M6 14: how many of the items <paramref name="key"/>'s hunt-until steps hunt she holds now (0 with no session or no such step); for a quest that fetches what is missing (<see cref="Quest.FetchesWhatIsMissing"/>), how many of the
+    /// things its steps pick up.
+    /// </summary>
     private int HuntHeld(string key) =>
         _session is { } session && QuestOf(key) is { } quest // M7 S5 (B16): the order quest book first (a compiled errand hunts nothing, so it reads 0)
             ? quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null).Sum(s => QuestCombineChain.HuntHeld(quest, s, w => GearInventory.CountOf(session.State, _huntScratch, w))) // M6 14 combine3: the equivalents along the no-roll chain
+                + (quest.FetchesWhatIsMissing ? quest.Steps.Count(s => s.Kind == QuestStepKind.PickUp && s.Item?.Wcid is { } thing && GearInventory.CountOf(session.State, _huntScratch, thing) > 0) : 0)
             : 0;
+
+    /// <summary>
+    /// Why <paramref name="quest"/> is not called now although it is due: a walk it still has to make asks for more of the buff bot's round than stands on her (<see cref="QuestStep.RoundSeconds"/>). On a run that visits him that is the
+    /// next walk, as a later visit renews the round for the later ones; on a run that does not, any of them. Null when it lasts, or no round is asked for. Read again at every pick, so her next visit to him frees it.
+    /// </summary>
+    private string? RoundWait(Quest quest)
+    {
+        if (_session is not { } session)
+        {
+            return null;
+        }
+
+        var visits = BuffBotApplies();
+        var walks = quest.WalksLeft(w => GearInventory.CountOf(session.State, _huntScratch, w));
+        if ((visits ? walks.FirstOrDefault() : walks.MaxBy(w => w.RoundSeconds ?? 0)) is not { RoundSeconds: { } seconds } walk)
+        {
+            return null;
+        }
+
+        var left = BuffBotRule.SecondsLeft(BotProfile, session.State.Self.Qualities, session.Clock.Now);
+        return left >= seconds ? null : string.Create(CultureInfo.InvariantCulture,
+            $"the walk {walk.What} asks for {seconds} s of the buff bot's round, and {left:0} s are left: {(visits ? "her next visit to him renews it" : "this run does not visit him")}");
+    }
 
     /// <summary>M6 audit (fix 10): true when a quest station's <c>fail=</c> is a roll held under <see cref="RecipeChance.RollFloor"/> (<c>&lt;kind&gt;:roll-held</c>): nothing was used, the errand stays callable.</summary>
     /// <param name="fail">The station's <c>fail=</c> token, or null.</param>

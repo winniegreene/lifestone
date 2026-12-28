@@ -75,6 +75,8 @@ public sealed record CharacterRole
         AsksAgainWithoutGround = false,
         HomeByCommand = false,
         RaisesRollsToWorth = false,
+        JumpsSills = false,
+        CrossesBesideFurniture = false,
         PullRest = null,
         Remedies = null,
         OilCrafts = [OilCraft.Wand],
@@ -116,6 +118,8 @@ public sealed record CharacterRole
         AsksAgainWithoutGround = true,
         HomeByCommand = true,
         RaisesRollsToWorth = true,
+        JumpsSills = true,
+        CrossesBesideFurniture = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
         // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 19.0 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina in 5.6 s and 3.23 come back every 5 s, 157 an hour.
         // Both hours are of fight after fight: the report's 1.07 s from a kill to his next swing are added to each time
@@ -216,6 +220,19 @@ public sealed record CharacterRole
     /// (<see cref="Quests.RecipeChance.RollFloor"/>). Its settings file may turn it off (<see cref="CharacterPolicy.RaisesRollsToWorth"/>).
     /// </summary>
     public required bool RaisesRollsToWorth { get; init; }
+
+
+    /// <summary>
+    /// True when a quest's walk that no other way takes to its goal may also jump from sill to sill over a shaft (<see cref="Grounds.Maps.DatSpotWorld.SillJumps"/>). False for the mage: her stones' dungeon 0x0153 would gain three
+    /// ways by it, and her walks there are made without them.
+    /// </summary>
+    public required bool JumpsSills { get; init; }
+
+    /// <summary>
+    /// True when a journey's walk crosses a wide doorway beside the table or the bed that stands across its middle (<see cref="Movement.Routes.CellRoutePlanner.CrossesBesideFurniture"/>). False for the mage: 1,312 crossings of
+    /// the world's 1,114,039 would move, some of them in halls and dungeons she walks, and there her walks go for the middle and round the furniture by the steps of a stalled walk.
+    /// </summary>
+    public required bool CrossesBesideFurniture { get; init; }
 
     /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
     public required RoleRest? PullRest { get; init; }

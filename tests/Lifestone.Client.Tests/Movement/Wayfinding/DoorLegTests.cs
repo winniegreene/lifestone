@@ -245,6 +245,41 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
     }
 
     [RequiresDatsFact]
+    public void A_locked_door_whose_key_she_holds_is_unlocked_at_its_stop_then_used_and_the_walk_arrives()
+    {
+        // Three ways to the same end: the lock known at the plan, the lock learnt from the refused Use, and a key's first Use the server drops.
+        var known = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
+        var refused = new ScriptedDoors { RefusesUse = true }.With(Door(FrontDoor, FrontDoorAt));
+        var dropped = new ScriptedDoors { KeyUsesDropped = 1 }.With(Door(FrontDoor, FrontDoorAt, locked: true));
+        foreach (var (name, doors, keyUses, doorUses) in new[] { ("door-key", known, 1, 1), ("door-key-after-refusal", refused, 1, 2), ("door-key-twice", dropped, 2, 1) })
+        {
+            doors.Keys[FrontDoor] = 0x80000F01;
+
+            var leg = Run(name, doors, Renald(), LifestoneStart(), 120);
+
+            Assert.True(leg.Runner.State == NavRunState.Arrived, $"{name}: {leg.Runner.FailureReason}");
+            Assert.Equal(Enumerable.Repeat((0x80000F01u, FrontDoor), keyUses), doors.KeysUsed);
+            Assert.Equal(doorUses, doors.Used.Count);
+            Assert.Equal(1, leg.Runner.DoorsUnlocked);
+            Assert.Equal(RenaldFrontRoomCell, leg.At.CellId);
+        }
+    }
+
+    [RequiresDatsFact]
+    public void A_door_still_locked_after_its_key_was_used_twice_ends_the_walk_by_name_and_is_not_used()
+    {
+        var doors = new ScriptedDoors { KeyUsesDropped = int.MaxValue }.With(Door(FrontDoor, FrontDoorAt, locked: true) with { Name = "Front Door" });
+        doors.Keys[FrontDoor] = 0x80000F01;
+
+        var leg = Run("door-key-no-unlock", doors, Renald(), LifestoneStart(), 60);
+
+        Assert.Equal(NavRunState.Blocked, leg.Runner.State);
+        Assert.Contains(NavRunner.KeyNoUnlockFailure + ": door 0x7A9B4015 (Front Door)", leg.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(2, doors.KeysUsed.Count);
+        Assert.Empty(doors.Used);
+    }
+
+    [RequiresDatsFact]
     public void An_unknown_door_is_appraised_once_before_the_walk_and_one_that_reads_not_locked_opens_as_before()
     {
         var doors = new ScriptedDoors { OpenDelaySeconds = 0.6, AppraisalSays = false }.With(Door(FrontDoor, FrontDoorAt));
@@ -552,6 +587,31 @@ internal sealed class ScriptedDoors : INavDoorFeed
             var handle = new ActionHandle(Used.Count, ActionKind.Use, ActionSource.Test, "Use", Now);
             handle.TryComplete(new ActionOutcome(kind, 0, "scripted"), Now, (_, _) => { });
             return handle;
+        }
+
+        return null;
+    }
+
+    /// <summary>The key she holds to a door, by the door (<see cref="INavDoorFeed.KeyTo"/>).</summary>
+    public Dictionary<uint, uint> Keys { get; } = [];
+
+    /// <summary>How many Uses of a key the server drops before one takes the lock off.</summary>
+    public int KeyUsesDropped { get; set; }
+
+    /// <summary>The keys Used and the doors they were Used on, in order.</summary>
+    public List<(uint Key, uint Door)> KeysUsed { get; } = [];
+
+    /// <inheritdoc/>
+    public uint? KeyTo(uint door) => Keys.TryGetValue(door, out var key) ? key : null;
+
+    /// <inheritdoc/>
+    public ActionHandle? Unlock(uint door, uint key)
+    {
+        KeysUsed.Add((key, door));
+        if (KeysUsed.Count > KeyUsesDropped)
+        {
+            _doors[door].Door = _doors[door].Door with { Locked = false, LockedFrom = "property-update" };
+            RefusesUse = false;
         }
 
         return null;

@@ -260,7 +260,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// The kill of one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the defence against the attackers only, with the skirmish casting (see the class). Each turn: an attacker on her is fought first; else
     /// the step's creature is found, walked to and handed over for the shot check; the skirmish fights until none is left to fight or its way out is due (the step's failure by name).
     /// </summary>
-    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds)
+    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds, bool waits)
     {
         foreach (var h in ReadyToFight()) { yield return h; }
 
@@ -304,6 +304,12 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     var target = NearestLiving(wcid, cell, near);
                     if (target == 0)
                     {
+                        if (!waits)
+                        {
+                            Log($"kill: no living {name} ({wcid}) stands within {SearchMetres:0} m of the point: the kill is over");
+                            yield break;
+                        }
+
                         Log($"kill: no living {name} ({wcid}) within {SearchMetres:0} m of the point; waiting up to {RespawnSeconds:0} s for one");
                         foreach (var h in Until(() => NearestLiving(wcid, cell, near) != 0 || LiveAttacker() != 0, RespawnSeconds)) { yield return h; }
 

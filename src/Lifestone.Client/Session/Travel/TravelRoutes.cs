@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 
@@ -342,6 +345,8 @@ public sealed class TravelRoutes
     /// <summary>The logical name of the embedded file (Lifestone.Client.csproj).</summary>
     internal const string ResourceName = "Lifestone.Client.Session.Travel." + FileName;
 
+    private static readonly ConditionalWeakTable<CharacterRole, GroundLibrary.Index<TravelRoutes>> ByRole = [];
+
     private readonly Dictionary<string, TravelEdge> _edges;
     private readonly Dictionary<string, IReadOnlyList<TravelRoute>> _routes;
     private readonly Dictionary<ushort, TravelPlace> _placeAt = [];
@@ -385,6 +390,26 @@ public sealed class TravelRoutes
 
     /// <summary>The embedded travel routes, with the routes of the generated grounds a run may hunt merged in (<see cref="Grounds.GeneratedGrounds"/>).</summary>
     public static TravelRoutes Default => GeneratedGrounds.Library.Active.Routes;
+
+    /// <summary>The routes of a character of <paramref name="role"/>: <see cref="Default"/> with the places and portals its quests bring (<see cref="Quest.Travel"/>), and <see cref="Default"/> itself when they bring none.</summary>
+    public static TravelRoutes For(CharacterRole role) => ByRole.GetValue(role, static r => new GroundLibrary.Index<TravelRoutes>(grounds => WithQuests(r, grounds))).Value;
+
+    private static TravelRoutes WithQuests(CharacterRole role, GroundLibrary.Snapshot grounds)
+    {
+        if (QuestCatalog.For(role).Where(q => q.Travel is not null).ToList() is not { Count: > 0 } quests)
+        {
+            return grounds.Routes;
+        }
+
+        var text = grounds.Generated.TravelJson ?? ResourceText() ?? throw new FileNotFoundException(FileName);
+        var routes = Parse(FileName, quests.Aggregate(text, (merged, q) => QuestPlaces.Merge(merged, q.Key, q.Travel!)));
+        var known = grounds.Routes.Places.SelectMany(p => p.Landblocks).ToHashSet();
+        routes.OfQuests = routes.Places.SelectMany(p => p.Landblocks).Where(b => !known.Contains(b)).ToHashSet();
+        return routes;
+    }
+
+    /// <summary>The landblocks that only the quests' own places hold (<see cref="For"/>); none on <see cref="Default"/>.</summary>
+    public IReadOnlySet<ushort> OfQuests { get; private set; } = new HashSet<ushort>();
 
     /// <summary>The file's name field.</summary>
     public string Name { get; }

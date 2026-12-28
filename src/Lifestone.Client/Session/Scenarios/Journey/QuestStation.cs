@@ -806,6 +806,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             Resume(); // M6 14 the Atlan wand: a crafted chain starts after what she holds of it
         }
+        else if (_quest.FetchesWhatIsMissing)
+        {
+            _doneItem = _quest.Done.Item?.Wcid is { } sought && CountHeld(sought) > 0;
+            var things = _quest.Steps.Where(s => s.Kind == QuestStepKind.PickUp).Select(s => s.Item!).ToLookup(t => CountHeld(t.Wcid!.Value) > 0);
+            Log($"quest: resume: held: {string.Join(", ", things[true].Select(t => t.Name).DefaultIfEmpty("nothing"))}; to fetch: {string.Join(", ", things[false].Select(t => t.Name).DefaultIfEmpty("nothing"))}");
+        }
 
         if (!_quest.Compiled && _quest.Key is not (MageMilestones.Bellas or MageMilestones.Oswald)
             && !Context.QuestTimersInUse.IsDue(_quest, now))
@@ -1063,6 +1069,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             yield break;
         }
 
+        if (_quest.FetchedAlready(step, CountHeld) is { } thing)
+        {
+            Log($"go: {step.What}: {thing.Name} ({thing.Wcid}) is held already and the next step picks it up: no walk");
+            _read = "via=none held=yes";
+            yield break;
+        }
+
         if (step.Target?.Wcid is { } sought && NextPicksUp(step, sought) && CountHeld(sought) > 0)
         {
             if (HeldEnough(sought))
@@ -1077,6 +1090,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({sought}) is held ({CountHeld(sought)}), and it is the quest's done item: the run fetches one more, so the walk is made (m6-villa-held-stone)"));
         }
 
+        RoundForTheWalk(step, place);
         LastPlace = place;
         var via = new List<string>();
         var foughtBefore = WalkFightBacks;
@@ -1141,7 +1155,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             }
         }
 
-        if (target is { } t)
+        if (target is { } t && !(Next(step) is { RespawnSeconds: not null, Target.Wcid: { } taken } && taken == t)) // the pick-up reads whether its creature stands, lies dead or is gone
         {
             foreach (var h in Until(() => NearestOfWcid(t) != 0, NpcSeconds)) { yield return h; }
 
@@ -1170,8 +1184,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     }
 
     /// <summary>M6 14: the step after <paramref name="step"/> is a pick-up of <paramref name="wcid"/>.</summary>
-    private bool NextPicksUp(QuestStep step, uint wcid) =>
-        step.Index + 1 < _quest.Steps.Count && _quest.Steps[step.Index + 1] is { Kind: QuestStepKind.PickUp, Item.Wcid: { } item } && item == wcid;
+    private bool NextPicksUp(QuestStep step, uint wcid) => Next(step) is { Kind: QuestStepKind.PickUp, Item.Wcid: { } item } && item == wcid;
+
+    private QuestStep? Next(QuestStep step) => step.Index + 1 < _quest.Steps.Count ? _quest.Steps[step.Index + 1] : null;
 
     /// <summary>M6 8 B2c: a go step's authored way as the frames the walk follows (the points of the file, in their cells), or null.</summary>
     private IReadOnlyList<CellFrame>? WayOf(QuestStep step) => step.Way?.Select(p => new CellFrame(Cell(p.Cell), new AcFrame(p.Point!.Value, Quaternion.Identity))).ToList();
@@ -1394,6 +1409,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             foreach (var h in PickUpFloor(step)) { yield return h; }
         }
+        else if (step.RespawnSeconds is { } respawn)
+        {
+            foreach (var h in PickUpFromCreature(step, respawn)) { yield return h; }
+        }
         else if (step.Target.Wcid is { } holder && NearestOfWcid(holder) is var guid && guid != 0 && IsCreature(guid))
         {
             foreach (var h in KillAndLoot(step)) { yield return h; }
@@ -1402,6 +1421,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             foreach (var h in PickUpFromContainer(step)) { yield return h; }
         }
+
+        foreach (var h in HandsFor(step.Item!)) { yield return h; }
 
         var item = step.Item!.Wcid!.Value;
         _read = string.Create(CultureInfo.InvariantCulture, $"held={CountHeld(item)} worn={Yes(WornWcid(item))}");

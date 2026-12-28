@@ -344,6 +344,17 @@ public sealed record QuestStep
     /// <summary>A pick-up from a chest only (the file's <c>burden</c>): the piece's burden from the world database, so the take is decided before the key is used; null when the file names none.</summary>
     public int? Burden { get; init; }
 
+    /// <summary>
+    /// A pick-up from a creature only (the file's <c>respawn_seconds</c>): how long after its death the server makes it again at the latest. The thing is taken from its corpse when it lies dead already, and she waits this long for it when
+    /// it is gone. Null when the file names none: the creature has to stand there.
+    /// </summary>
+    public int? RespawnSeconds { get; init; }
+
+    /// <summary>
+    /// A go step only (the file's <c>round_seconds</c>): the least seconds the buff bot's round must have left on her before this walk, because what stands on the way is beaten only under the round. Null: the walk asks for none.
+    /// </summary>
+    public int? RoundSeconds { get; init; }
+
     /// <summary>A go or unlock step only (the file's <c>traps</c>): the trap plates the route check meets on its walk and the stop it prices after each, or null.</summary>
     public IReadOnlyList<QuestTrap>? Traps { get; init; }
 
@@ -438,6 +449,34 @@ public sealed record Quest
 
     /// <summary>True (the file's optional <c>needs_exit</c>) when the way out of the dungeon must be its own exit portal, so <c>--quest-exit-recall</c> never replaces it with a recall.</summary>
     public bool NeedsExit { get; init; }
+
+    /// <summary>The locked doors of the quest's dungeons, each with the key that fits it (the file's optional <c>locked_doors</c>): a walk opens a door whose key she holds and goes round the others (<see cref="Movement.Wayfinding.LockedDoors"/>).</summary>
+    public IReadOnlyList<Movement.Wayfinding.LockedDoor> LockedDoors { get; init; } = [];
+
+    /// <summary>
+    /// True for an errand of keys and locked doors: each step's thing is fetched only while it is missing, so a run goes on where the last one stood (docs/session.md section 58). A key used up or lost with a body is fetched again; the
+    /// done item held is the quest done.
+    /// </summary>
+    public bool FetchesWhatIsMissing => LockedDoors.Count > 0;
+
+    /// <summary>What <paramref name="step"/>, a go of such an errand, leads to when she holds it already, so the walk is not made; null when the walk is made.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public QuestThing? FetchedAlready(QuestStep step, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(held);
+        return FetchesWhatIsMissing && step.Kind == QuestStepKind.Go && step.Index + 1 < Steps.Count
+            && Steps[step.Index + 1] is { Kind: QuestStepKind.PickUp, Item: { Wcid: { } wcid } thing } && held(wcid) > 0 ? thing : null;
+    }
+
+    /// <summary>The walks such an errand still has to make, by what she holds, in the file's order; none for any other quest.</summary>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public IEnumerable<QuestStep> WalksLeft(Func<uint, int> held) =>
+        FetchesWhatIsMissing ? Steps.Where(s => s.Kind == QuestStepKind.Go && FetchedAlready(s, held) is null) : [];
+
+    /// <summary>The places and portals only this quest needs, as the travel file writes them (the file's optional <c>travel</c>), or null. The routes of a role hold those of the quests it is given (<see cref="Travel.TravelRoutes.For"/>).</summary>
+    public string? Travel { get; init; }
 
     /// <summary>Where the values come from;the facts not established are named <c>TODO(name): ...</c> entries (<see cref="Todos"/>).</summary>
     public required IReadOnlyList<string> Sources { get; init; }
