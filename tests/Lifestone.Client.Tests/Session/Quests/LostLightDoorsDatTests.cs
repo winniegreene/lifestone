@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Data.Animation;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 
@@ -14,9 +15,14 @@ namespace Lifestone.Client.Tests.Session.Quests;
 /// <summary>The locked doors of the Sword of Lost Light in the plan of a walk: shut without their key, a way with it, and open from behind (docs/wayfinding.md, "Doors she holds the key of").</summary>
 public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
+    /// <summary>His Run and Jump at level 30 under the bot's round (tools\fight-sim.ps1 her, the build of docs/hazzard.md at 30).</summary>
+    private const int Run = 122, Jump = 100;
+
     private const uint Small = 1421, Odd = 1422, Rusty = 1423, Old = 1424, Plain = 1425, Strange = 1426, Carved = 2617, SmallCarved = 2618, Silvery = 3610;
 
     private static readonly uint[] Outer = [Small, Odd, Rusty, Old, Plain, Strange];
+
+    private static JourneyLegPlanner? _planner; // one for the class: it keeps each dungeon's legs, which take seconds to work out
 
     private static IReadOnlyDictionary<uint, LockedDoor> Doors => QuestCatalog.LockedDoors(CharacterRole.Fighter);
 
@@ -35,14 +41,18 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
         Assert.All(keys, key => Assert.False(Reaches(place, [.. keys.Where(k => k != key)]), $"without {key}"));
     }
 
-    /// <summary>A door that shuts behind him opens again for one who comes from inside, whatever its lock (ACE Door.cs <c>ActOnUse</c>): from the Guardian's room he is out with no key.</summary>
+    /// <summary>
+    /// A door that shuts behind him opens again for one who comes from inside, whatever its lock (ACE Door.cs <c>ActOnUse</c>): from the Guardian's room to the portal to the surface before its door he needs no key, and back he does.
+    /// </summary>
     [RequiresDatsFact]
     public void A_door_that_shuts_behind_him_keeps_him_nowhere()
     {
         var guardian = QuestCatalog.Get("sword-of-lost-light").Steps[^2].Place!;
-        var landing = TravelRoutes.For(CharacterRole.Fighter).Edge("into-halls-of-the-lost-light");
+        var (surface, at) = (0x01CE012Cu, new Vector3(50, -110, -18)); // SELECT obj_Cell_Id, origin FROM landblock_instance WHERE guid = 0x701CE014 (weenie 1431, Surface)
 
-        Assert.True(Reaches(guardian.Cell, guardian.Point!.Value, landing.DestCell, landing.DestOrigin, []));
+        Assert.True(Reaches(guardian.Cell, guardian.Point!.Value, surface, at, []));
+        Assert.False(Reaches(surface, at, guardian.Cell, guardian.Point.Value, []));
+        Assert.True(Reaches(surface, at, guardian.Cell, guardian.Point.Value, [Silvery]));
     }
 
     /// <summary>The live read: the keys in his packs, and the doors he sees standing open or unlocked.</summary>
@@ -53,7 +63,7 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
         rig.Session.State.Policy = Policies.Swordsman();
         var landing = TravelRoutes.For(CharacterRole.Fighter).Edge("into-carved-cave");
         var planner = new JourneyLegPlanner(fixture.Dats);
-        var source = planner.SourceFor(landing.DestCell, landing.DestCell);
+        var source = planner.SourceFor(landing.DestCell, landing.DestCell, new NavMap());
         string Barred() => planner.ShutLockedDoors(source, rig.Session)!;
 
         var all = Doors.Values.Count(d => d.At.CellId >> 16 == landing.DestCell >> 16);
@@ -73,8 +83,9 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
 
     private bool Reaches(uint from, Vector3 at, uint to, Vector3 point, uint[] keys)
     {
-        var planner = new JourneyLegPlanner(fixture.Dats);
-        var source = planner.SourceFor(from, to);
+        var planner = _planner ??= new JourneyLegPlanner(fixture.Dats);
+        var source = planner.SourceFor(from, to, new NavMap());
+        Assert.NotNull(planner.GiveDungeonLegs(source, from, to, () => (Run, Jump), new RecordingLogSink(), "walk")); // the drops and the jump of the way, as the live walk is given them
         Assert.NotNull(planner.ShutLockedDoors(source, Doors, k => keys.Contains(k.Wcid), _ => false));
         var path = source.Plan(new CellFrame(from, new AcFrame(at, Quaternion.Identity)), NavGoal.ToPoint(new NavPoint(to & 0xFFFF0000u, point), to), new NavScars());
         return path.Status == NavPathStatus.Found;

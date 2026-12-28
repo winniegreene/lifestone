@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -108,8 +109,7 @@ public sealed class LostLightQuestTests
     [RequiresDatsFact]
     public void What_the_guardian_carried_ends_in_his_hands()
     {
-        var rig = AtTheGuardian(held: Fetches.Count - 2);
-        rig.R.H.Describe(SwordsmanSheet.Description(level: 35));
+        var rig = AtTheGuardian(held: Fetches.Count - 2, sheet: true);
         var hands = new HandsServer(rig.R);
         var dirk = hands.Wear(HandItem.AcademyDirk);
         var round = hands.Wear(HandItem.RoundShield);
@@ -192,7 +192,7 @@ public sealed class LostLightQuestTests
         Assert.Equal($"{RungRoute.TripRoute}@{place}", plan.RouteKey);
         Assert.Equal(hops.Split(','), plan.Legs.Select(l => l.Label));
         Assert.Equal("rung-change:stop-at-unknown:" + place, RungRoute.Decide(ask, TravelRoutes.Default).Stop);
-        Assert.Equal(Quest.Steps.First(s => s.Place is { } p && TravelRoutes.For(CharacterRole.Fighter).PlaceAt((ushort)(p.Cell >> 16))?.Key == place).Place!.Cell >> 16, plan.Legs[^1].Portal!.DestCell >> 16);
+        Assert.Equal(Quest.Steps.First(s => s.Place is { } p && TravelRoutes.For(CharacterRole.Fighter).PlaceAt((ushort)(p.Cell >> 16))?.Key == place).Place!.Cell >> 16, plan.Legs[^1].Portal!.DestLandblock);
     }
 
     /// <summary>The station's time holds a trip for each of its eight dungeons and each creature's way back.</summary>
@@ -200,12 +200,17 @@ public sealed class LostLightQuestTests
     public void The_station_has_the_time_its_trips_and_waits_take() =>
         Assert.Equal((8 * AutopilotScenario.QuestTripSeconds) + 480 + (4 * 360) + 240 + (2 * 480), AutopilotScenario.QuestSeconds(Key));
 
-    private static QuestRig AtTheGuardian(int held) => Rig(Fetches[^1].Go.Place!, held);
+    private static QuestRig AtTheGuardian(int held, bool sheet = false) => Rig(Fetches[^1].Go.Place!, held, sheet: sheet);
 
-    private static QuestRig Rig(QuestPlace at, int held, int? without = null)
+    private static QuestRig Rig(QuestPlace at, int held, int? without = null, bool sheet = false)
     {
         var rig = new QuestRig(level: 35);
         rig.Session.State.Policy = Policies.Swordsman();
+        if (sheet)
+        {
+            rig.R.H.Describe(SwordsmanSheet.Description(level: 35)); // before the items: a description's inventory is all she holds
+        }
+
         for (var i = 0; i < held; i++)
         {
             if (i != without)
