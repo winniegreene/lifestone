@@ -147,6 +147,7 @@ public sealed partial class ResupplyRun
     {
         _outfit = null;
         _outfitPool = null;
+        GearKeepMemory.For(S.State).BeginSearch();
         var desk = OutfitScoreDesk.For(S.State);
         if (desk.SearchTerms(ground) is not { } nowTerms)
         {
@@ -358,12 +359,14 @@ public sealed partial class ResupplyRun
         var q = session.State.Self.Qualities;
         var standing = StandingLore.OwnOf(q, session.State.Self.Spellbook.Spells.Keys, out _);
         var horizon = GearKeep.HorizonLore(q, session.XpTable, standing, ArmourSetRule.LoreCeiling(q, session.XpTable, standing, out _), out var why);
+        // one with no store carries his spares: the rule acts then, whatever --gear-spares says, for a report run only fills his pack
+        var carried = session.State.Policy is { BanksWithBuffBot: false, Role.Attack: RoleAttack.Swing };
         return new GearSpareTerms(
             horizon,
             why,
             (context.Wear ?? WearTerms.Default).Weights.SwapMargin,
             p => p.Piece.Appraisal is { } a && CantripRoom.IsUsefulGreatPiece(session.State, p.Guid, a, context.SpellName),
-            mode == GearJudgeMode.Report);
+            mode == GearJudgeMode.Report && !carried) { Carried = carried };
     }
 
     private IEnumerable<ActionHandle?> ArmourSetPass(HuntingGround ground, SelfEquipJudge judge)

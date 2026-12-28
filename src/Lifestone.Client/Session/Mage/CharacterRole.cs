@@ -79,7 +79,6 @@ public sealed record CharacterRole
         OilsOnFirstJourney = false,
         ArmourBlock = ArmourSet.Block,
         BuysLeatherSet = true,
-        KeepsFirstArmour = false,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -121,7 +120,6 @@ public sealed record CharacterRole
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,
         BuysLeatherSet = false,
-        KeepsFirstArmour = true,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -209,12 +207,6 @@ public sealed record CharacterRole
 
     /// <summary>True when a town trip buys the leather set and wears it in the robe's place (<see cref="LeatherSet"/>).</summary>
     public required bool BuysLeatherSet { get; init; }
-
-    /// <summary>
-    /// True when the pieces of <see cref="ArmourBlock"/> stay on whatever a wear judge answers (<see cref="Quartermaster.Wardrobe.IsPinned"/>): the judges price armour, burden and spells for a mage.
-    /// <c>TODO(fighter-armour-judge)</c>: a judge of his own replaces it, and until then he wears no better piece in their place.
-    /// </summary>
-    public required bool KeepsFirstArmour { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }

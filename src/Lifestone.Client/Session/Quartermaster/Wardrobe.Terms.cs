@@ -70,6 +70,7 @@ public sealed partial class Wardrobe
             LoadLinePercent = MageLootThresholds.LoadLineOf(ground),
             Jumps = ground.Jumps.Count > 0,
             StaysInPack = StaysInPackWhenOff(book),
+            FightsAlone = _state.Policy.Role.Attack == RoleAttack.Swing,
             Source = string.Create(CultureInfo.InvariantCulture, $"the hitter: {hitterWhy}; the lines: {(gate is null ? "no gate: none" : $"the {gate.Rung} gate's floor (the bot's lines are higher, so the armour term is an upper bound)")}; the Magic Defense: the ground's targets' highest"),
         };
         var outfit = OutfitScoreDesk.For(_state).Terms(ground, out var absent); // the outfit score's terms, null with --outfit-score off or not at hand yet

@@ -127,10 +127,10 @@ public sealed class WardrobePinsTests
     }
 
     [Fact]
-    public void A_role_that_keeps_its_first_armour_wears_no_better_piece_in_its_place_and_another_role_does()
+    public void The_first_armour_of_a_role_is_no_pin_so_a_better_piece_takes_its_place()
     {
         // The state: the starting chest's hauberk worn, a breastplate of more than six times its armour in the pack, and no pin stated
-        foreach (var (policy, keeps) in new[] { (Policies.Climber(), false), (Policies.Swordsman(), true) })
+        foreach (var policy in new[] { Policies.Climber(), Policies.Swordsman() })
         {
             var rig = Session();
             rig.State.Policy = policy;
@@ -142,11 +142,11 @@ public sealed class WardrobePinsTests
             foreach (var judge in new[] { wardrobe.JudgeOn(ground, spells), wardrobe.JudgeOn(ground, spells).WithWear(terms) })
             {
                 var choice = judge.Judge(Held(rig, better), SelfEquipJudge.Worn(rig.State), skills);
-                Assert.True(choice.Kind == (keeps ? SelfEquipKind.None : SelfEquipKind.Replace), choice.Why);
+                Assert.True(choice.Kind == SelfEquipKind.Replace, choice.Why);
             }
 
-            Assert.Equal((keeps, false), (wardrobe.IsPinned(hauberk), wardrobe.IsPinned(better)));
-            Assert.Equal(keeps ? Chest : 0, wardrobe.PinnedMask());
+            Assert.Equal((false, false), (wardrobe.IsPinned(hauberk), wardrobe.IsPinned(better)));
+            Assert.Equal(0u, wardrobe.PinnedMask());
         }
     }
 

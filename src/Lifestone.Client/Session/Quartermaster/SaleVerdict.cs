@@ -287,8 +287,9 @@ public sealed record SaleContext
             ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null, FillerScorer(state, ground, character, spells)),
             GearKeep = GearKeepMemory.Deciding(state), // --gear-keep=on: a great piece the keep does not hold is sold
             OutfitHolds = OutfitScoreDesk.For(state).SearchMode != GearJudgeMode.Off ? GearKeepMemory.For(state).OutfitHold : static _ => null,
-            OutfitUnweighed = state.Policy.Role.Attack != RoleAttack.Swing && OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null } // no search weighs an outfit for a role that swings: TODO(fighter-armour-judge)
-                ? guid => Weighable(state, guid) ? GearKeepMemory.For(state).Unweighed(guid) : null
+            // one who swings holds a piece for the next search only after a search of this visit: with none his pack fills up (121% of his capacity, live)
+            OutfitUnweighed = OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null }
+                ? guid => Weighable(state, guid) && GearKeepMemory.For(state) is var keep && (state.Policy.Role.Attack != RoleAttack.Swing || keep.SearchStands) ? keep.Unweighed(guid) : null
                 : static _ => null,
             Component = (_, o) =>
             {
@@ -646,7 +647,7 @@ public static class SaleVerdict
             shed = true; // a stone beyond the kit's target is loot to sell: the trip notes it in the layout's memory
         }
 
-        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid)) is null)
+        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid), book.Cantrips.Plan) is null)
         {
             return Row("gear-rotation", SaleStep.Rotation);
         }
@@ -662,7 +663,7 @@ public static class SaleVerdict
     /// <summary>The kept-aside rows that hold gear by the rules of before the gear keep: the wear review, the loot step's note and the set's save; none for a piece that needs a defence skill.</summary>
     private static (string? Name, string? Detail) GearHeldBefore(uint guid, Appraisal? appraisal, SaleContext book)
     {
-        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal, book.Cantrips.Plan) is not null)
         {
             return (null, null); // M6 safe load (the owner, 2026-11-20): a piece that needs a defence skill to wield is not kept, whatever noted it
         }

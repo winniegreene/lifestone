@@ -5898,8 +5898,7 @@ town, the restorer and the spend all ask this one.
 **The pin read** (docs/instructions.md section 16, slice S7, item 3). `Wardrobe.Make` hands every judge the session's
 pins (`Wardrobe.Pins`, stated by the run at its safe points) as `SelfEquipJudge.Pinned`; `WithCaster` and `WithWear`
 copy it and `GearContext.Pinned` carries it, so the field, the town, the restorer and the caster pick read one set. A
-pinned held caster is never swapped (`JudgeCaster`, `BestCaster`); the first armour of a role that keeps it
-(`CharacterRole.KeepsFirstArmour`) counts as pinned; a pinned piece in the way is never taken off
+pinned held caster is never swapped (`JudgeCaster`, `BestCaster`); a pinned piece in the way is never taken off
 (`JudgeArmour`, `WearScore.Judge`); and a pinned ring or bracelet side counts as taken (`WearScore.Displaces`), so with
 both sides pinned the find has no location. When this section's guard holds for a pinned piece too, the guard's words
 come first and `and it is pinned (policy): never taken off` follows. The judge never puts a piece on for its pin. With
@@ -10010,7 +10009,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
 | | `fight_group_rule` | `on` \| `off` (default `on`; for a character that fights with a weapon: the group rule at the hunt's pick, [hazzard.md](hazzard.md), "How a hunt goes") |
 | | `stamina_from_health` | `on` \| `off` (default `on`; for a character that fights with a weapon: Health to Stamina Self and a heal in place of a rest, [hazzard.md](hazzard.md), "His stamina") |
-| | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword on a corpse is taken whatever it sells for, and goes into the hand between two fights, [hazzard.md](hazzard.md), "What his hands hold") |
+| | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword or shield on a corpse is taken whatever it sells for, and goes into the hand between two fights; one better sword it may wield within ten levels is kept for then, [hazzard.md](hazzard.md), "What his hands hold") |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
 | | `look` | `none` \| `auburn-pigtails` (default `none`; read when she is created, `ClimberLooks.All`) |
 | | `gates` | `check` \| `ignore` |

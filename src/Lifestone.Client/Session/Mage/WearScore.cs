@@ -125,6 +125,9 @@ public sealed record WearTerms(LadderWearScore Weights, CasterTerms Caster, int 
     /// <summary>M6 14 capacity: her load as the capacity term reads it (<see cref="GearScore.CapacityPart"/>), or null while the capacity or every burden is unread.</summary>
     public CapacityLoad? Load => Capacity is > 0 && (Carried ?? KeptBurden) is { } carried ? new CapacityLoad(Capacity.Value, carried, LoadLinePercent, Weights.Burden) : null;
 
+    /// <summary>True for one who swings: the weights price a mage's casts, so his fights judge a piece (<see cref="GearContext.Outfit"/>) and with no terms of them he keeps what he wears.</summary>
+    public bool FightsAlone { get; init; }
+
     /// <summary>Where the hitter and the lines came from, for the log.</summary>
     public string Source { get; init; } = "no ground";
 
@@ -278,7 +281,10 @@ public static class WearScore
             return JudgeOne(candidate, worn, context, terms);
         }
 
-        var old = JudgeOld(candidate, worn, context with { Outfit = null, OutfitAbsent = null }, terms);
+        ArgumentNullException.ThrowIfNull(terms);
+        var old = terms.FightsAlone
+            ? new WearPick(SelfEquipKind.None, candidate, 0, [], 0, [], Unrated)
+            : JudgeOld(candidate, worn, context with { Outfit = null, OutfitAbsent = null }, terms);
         if (context.Outfit is { Mode: Quartermaster.GearJudgeMode.Report } report)
         {
             var would = JudgeOne(candidate, worn, context with { Outfit = report with { Mode = Quartermaster.GearJudgeMode.On } }, terms);
@@ -288,6 +294,8 @@ public static class WearScore
         // the option on or in report with no terms at hand: the reason beside the verdict of before, so every judgment shows one or the other
         return context.OutfitAbsent is { } absent ? old with { Why = old.Why + "; " + absent } : old;
     }
+
+    private const string Unrated = "his fights are not rated now, so he keeps what he wears";
 
     private static string Verb(SelfEquipKind kind) => kind switch
     {
@@ -610,6 +618,11 @@ public static class WearScore
 
         ArmourSetPick Old()
         {
+            if (terms.FightsAlone)
+            {
+                return Verdict(false, Unrated);
+            }
+
             var (great, greatWhy) = GreatCompare(worn, after, context);
             if (great != 0)
             {

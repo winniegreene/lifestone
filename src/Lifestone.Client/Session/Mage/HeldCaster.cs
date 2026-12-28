@@ -60,6 +60,11 @@ public static class HeldCaster
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(judge);
+        if (RoleCaster.Rules(state))
+        {
+            return RoleCaster.Pick(state, out why);
+        }
+
         var casters = new List<GearCandidate>();
         foreach (var item in PackLayout.Items(state))
         {
