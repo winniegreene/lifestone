@@ -176,9 +176,9 @@ public sealed partial class RoleHandsTests
         }
 
         /// <summary>The corpse as the hunt's loot and a quest's both read it.</summary>
-        public MageLootPlan Plan()
+        public MageLootPlan Plan(Func<SelfEquipJudge>? wear = null)
         {
-            var items = Floors.ReadCorpse(State, State.Containers.Viewed!, () => throw new InvalidOperationException("no weapon is judged as a wear"));
+            var items = Floors.ReadCorpse(State, State.Containers.Viewed!, wear ?? (() => throw new InvalidOperationException("no weapon is judged as a wear")));
             return Floors.Plan("Corpse of Tusker", "Hazzard", items, burden: 0, capacity: 20000, freeSlots: 10);
         }
 

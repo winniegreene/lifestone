@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Rating;
 
@@ -42,8 +43,14 @@ public sealed class HerFrame
     /// <summary>The cast chance her wardrobe keeps (<see cref="Quartermaster.Wardrobe.KeepCastChance"/>).</summary>
     internal double KeepCastChance { get; }
 
+    /// <summary><see cref="GearBuffs.Regrow"/> of the buffs the frame stands under, or null.</summary>
+    internal Func<IEnumerable<EnchantmentDesc>, ImmutableArray<EnchantmentDesc>>? Regrow { get; private init; }
+
     internal HerFrame WithBuffs(GameState state, GearBuffs buffs) => new(buffs.Qualities, Name, Guid, Knows, HerCaster.Of(state, buffs.Qualities), Hands, _wornNow,
-        (piece, type) => buffs.Armour(type, Lines(piece, type)), KeepCastChance);
+        (piece, type) => buffs.Armour(type, Lines(piece, type)), KeepCastChance)
+    {
+        Regrow = buffs.Regrow,
+    };
 
     /// <summary>The state as it stands, read as it is asked: the game thread's.</summary>
     /// <param name="state">The live state.</param>

@@ -138,6 +138,11 @@ public static class GearFloor
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(item);
+        if (RoleCaster.Rules(state))
+        {
+            return RoleCaster.Counts(state, item, out unread);
+        }
+
         unread = false;
         if ((item.ItemType & SelfEquipJudge.CasterType) == 0)
         {

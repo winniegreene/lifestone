@@ -550,6 +550,11 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip || a.SubFightFloorHolds > 0, 100, _ => Pump(x));
         Assert.True(x.Autopilot.State == AutopilotState.Trip && x.Autopilot.SubFightFloorHolds == 0, $"state {x.Autopilot.State}: {Tail(x, from)}");
 
+        // Her own heals have given her some back. She gives that away too, so that no fall is read that a creature could have made, and the move is over.
+        Assert.True(x.W.Trip.View.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _));
+        own.Begins(health, health - 60, x.W.Now);
+        x.Rig.Caster.SetHealth(60);
+        own.Ends(health - 60, 60);
         own.Over();
         x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip || a.SubFightFloorHolds > 0, 200, _ =>
         {

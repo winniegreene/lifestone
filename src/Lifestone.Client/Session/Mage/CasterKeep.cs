@@ -105,6 +105,11 @@ public static class CasterKeep
             }
         }
 
+        if (RoleCaster.Rules(state))
+        {
+            return RoleCaster.Verdicts(state, facts);
+        }
+
         // the elements the fight's element line uses (the plan's and the ones it put in hand) that she can cast: a level of the line in her book castable at the cast chance
         var elements = new List<(string Name, uint Bits)>();
         if (GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var war, out _))

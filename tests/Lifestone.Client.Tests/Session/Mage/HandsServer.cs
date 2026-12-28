@@ -36,6 +36,9 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
     /// <summary>More PropertyInts of its appraisal (a wield requirement).</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; init; } = new Dictionary<uint, int>();
 
+    /// <summary>PropertyFloats of its appraisal (a caster's mana conversion, 144).</summary>
+    public IReadOnlyDictionary<uint, double> Floats { get; init; } = new Dictionary<uint, double>();
+
     /// <summary>The stack's size; <see cref="Burden"/> and <see cref="Value"/> are the whole stack's.</summary>
     public ushort Stack { get; init; } = 1;
 
@@ -212,6 +215,8 @@ internal sealed class HandsServer
                         (uint)EquipMask.Shield => Holds(EquipMask.Shield) || Holds(EquipMask.Held) || Holds(EquipMask.MissileWeapon) || Holds(EquipMask.TwoHanded),
                         (uint)EquipMask.Held => Holds((EquipMask)MainHand) || Holds(EquipMask.Shield),
                         var at when (at & MainHand) != 0 => Holds((EquipMask)MainHand),
+                        // clothing and armour by what they cover, not by their places (Creature_Equipment.cs GetEquippedItems)
+                        _ when wield.Item.Coverage != 0 => _items.Values.Any(i => i.Location != 0 && (i.Item.Coverage & wield.Item.Coverage) != 0),
                         var at => Holds((EquipMask)at),
                     });
                     Ops.Add((refused ? "refused:" : "wield:") + wield.Item.Name);
@@ -277,6 +282,7 @@ internal sealed class HandsServer
         {
             Success = true,
             Ints = ints,
+            Floats = item.Floats,
             Armor = item.Protections,
             SpellBook = [.. item.Spells, .. on.Select(id => id | 0x80000000)],
             Weapon = item.Damage is { } d ? new AceWeaponProfile(item.DamageType, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,

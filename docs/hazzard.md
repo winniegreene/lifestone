@@ -726,8 +726,10 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   name: the world's data gives the Atlan Swords none, nor the Isparian staves (SELECT `weenie_properties_int` type 353).
 - **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he hunts
   there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he climbs"): the
-  weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the other hand. A spell
-  the weapon casts on him in the hand is not counted.
+  weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the other hand. What
+  the weapon casts in his hand counts too, while it has mana and he may light it: the auras (Blood Drinker, Heart Seeker,
+  Swift Killer, Defender), the cantrips and a line on an attribute (`SwingItemSpells`, `OutfitSheet.AddOwn`). Of an aura
+  and the bot's of the same kind the stronger stands.
 - **Before he has hunted,** and where one of two weapons has no such figure, the mean hit times the swing speed decides
   (`WeaponJudge`). A hit is drawn evenly between the least and the most (`DamageEvent.cs`). The speed is
   1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and 2 (`Creature.GetAnimSpeed`). The auras on him count
@@ -735,17 +737,23 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
 - **A better sword on a corpse is his, whatever it sells for** (`RoleHands.JudgeFound`; `found_weapons` in the settings
   file, on). He has the server read each one-handed melee weapon there. He takes a sword of his skill that he may wield now
   and that fells his creatures faster than what he holds; while he holds neither a sword nor his dirk, one that is as
-  fast will do. The hunt and a quest's kills ask the same rule.
+  fast will do. The hunt and a quest's kills ask the same rule. A better shield is taken the same way.
+- **One sword for later stays in the pack** (`RoleHands.ForLater`): one he may not wield yet, whose level or raw weapon
+  skill he reaches within ten levels, and that beats what he holds. The skill ten levels on is worked out from the share
+  of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
+  stays and the other is sold.
 - **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
   attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
   exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
 - **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
   and is out of that exchange.
-- **The shield** is the one with the highest armour level, then the lighter one.
+- **The shield** is the one that lets the least of a blow through on his ground (`WeaponWorth.Passes`), then the one that
+  casts more on him, then the lighter one. ACE counts no more of a shield's level than his Shield skill, half of it while
+  the skill is trained and not specialised, and nothing of a blow from behind him (`Creature.GetShieldMod`).
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
 - **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
-  weapon and the best shield he may wield, any piece not judged yet, and always his own dirk. It is bonded, so no death
+  weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk. It is bonded, so no death
   takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered appraisal, a pinned
   piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
 - **A hand left empty is filled again** (`RoleHands.Missing`). Before each station the run asks whether a hand of his
@@ -926,11 +934,49 @@ His capacity is 150 a point of Strength (`Player.GetEncumbranceCapacity`), and a
 with the hauberk's own alone (17,250). Other clothes from his creation, or a gem a quest gave him before the chest, add
 their own burden.
 
-**The plate stays on** (`CharacterRole.KeepsFirstArmour`). Every rule that would take a worn piece off asks one question
-first, whether it is pinned (`Wardrobe.IsPinned`), and the answer for these five is yes. Those rules weigh armour, burden
-and spells for a mage: a town trip's own wear, the outfit swap, the armour found on a hunt, a quest's wear plan and a
-sale. So he wears no better piece in their place until a judge of his own stands there (`TODO(fighter-armour-judge)`). The
-leather set a mage's town trip can buy is not for him (`CharacterRole.BuysLeatherSet`).
+**A piece of the plate goes when a better one is worn in its place** ("What he wears"). The leather set a mage's town trip
+can buy is not for him (`CharacterRole.BuysLeatherSet`).
+
+## What he wears
+
+**One judge answers for every caller:** what a piece changes in the experience an hour of his own fight on his ground
+([rating.md](rating.md#equipment-points), `OutfitScore`). The loot in the field, the gear phase of a trip, the outfit search,
+the gear keep and the sale all ask it. Armour, Melee Defense, his weapon skill, health and stamina count by what they change
+there. He has no points for anything his fight does not feel, as a mage has for her lines.
+
+- **What the bot's round and his own buffs hold already is worth nothing on a piece.** The registry is worked out for each
+  outfit: the bot's round while it covers him, then every line of his own that this outfit lets him cast, then the piece's
+  spells (`GearBuffs.Regrow`). So the plate's five lines on his attributes cost him nothing under the round. Without it they count
+  while his own are weaker, and the helm's Focus and Self count by the lines they let him cast.
+- **A line only a caster uses is worth nothing to him,** and a free finger or wrist takes only a piece that gains
+  (`OutfitTerms.FillsOnGain`).
+- **A defence skill a piece asks for** is judged like any requirement when his role trains it, Melee Defense
+  (`KeepAsideRule.DefenceSkillNeeded`). A piece that asks for Magic or Missile Defense stays out.
+- **The plate is no pin.** The search tries every set that covers what he covers now, so no part is left bare. A piece that covers
+  only a part of what his hauberk does is taken in the field, and worn on the trip that has others for the rest.
+- **He has no store, so no spare rides along.** The keep holds a great piece that alone gives as much as the whole one it would
+  replace, and waits for a piece that covers the rest, two for each place at most (`GearSpareTerms.Carried`). This rule
+  acts whatever `gear_spares` says: a report run would keep every great piece in his pack.
+- **The plate he took off goes back to Pathwarden Thorolf** on the trip (`GearReturn`), once something worn covers its
+  parts and the keep does not hold it. ACE lets nobody drop or sell it, and the hauberk alone weighs 2,500.
+- **The sale waits only for a search that was made.** A piece of loot is kept as not weighed yet only when the search ran at
+  this visit (`GearKeepMemory.SearchStands`). With none he keeps what he wears and sells the rest, but for a great piece of
+  use to him, which waits for a visit that can weigh it.
+
+`ResupplyStationTests.Each_caller_judges_a_found_piece_by_his_fight` holds the verdicts on thirteen pieces of the server's
+own at levels 10, 20, 30, 40 and 60. These are the model's gains for some of them, in percent of the experience an hour under
+the bot's round, against one creature of his ground at a time (`OutfitScore.Lone`), on his sheets from the simulator:
+
+| Piece, in place of | 10 | 20 | 30 | 40 | 60 |
+|---|---|---|---|---|---|
+| Chainmail Hauberk, armour level 256, the plate's | 6.1 | 8.8 | 3.6 | 7.9 | 2.4 |
+| Platemail Gauntlets, 304, the plate's | 1.0 | 1.4 | 0.6 | 1.3 | 0.4 |
+| Studded Leather Boots, 181, the sollerets | 0.08 | 0.46 | 0.20 | 0.16 | 0.05 |
+| a ring with an Epic Coordination and an Epic Focus, no ring | 9.8 | 25.6 | 10.3 | 20.3 | 6.3 |
+| a bangle with five lines of mana, no bangle | 0 | 0 | 0 | 0 | 0 |
+
+A swap asks a gain of more than 0.1 (`wear_score.swap_margin` of `fighter.json`), so the boots are worn at levels 20, 30 and
+40 alone.
 
 ## Where he climbs
 

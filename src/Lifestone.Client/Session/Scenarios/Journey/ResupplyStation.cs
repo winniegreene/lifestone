@@ -1806,7 +1806,7 @@ public sealed partial class ResupplyRun : ShopLeg
                 }
             }
 
-            var plan = ReturnUnlitGuard(GearReturn.Plan(table, held, SelfEquipJudge.Worn(S.State), context)); // M6 16 E5e6: a piece a worn piece beats only with its magic off is kept and named, and no Give of this visit takes it
+            var plan = ReturnUnlitGuard(GearReturn.Plan(table, held, SelfEquipJudge.Worn(S.State), context, byCover: S.State.Policy.Role.Attack == RoleAttack.Swing)); // M6 16 E5e6: a piece a worn piece beats only with its magic off is kept and named, and no Give of this visit takes it
             if (plan.Returns.Count == 0 && plan.Kept.Count == 0)
             {
                 continue;
@@ -1931,7 +1931,8 @@ public sealed partial class ResupplyRun : ShopLeg
             return null;
         }
 
-        return Wardrobe.For(S.State).IsPinned(guid) ? "pinned (policy)" : OrderKeeps.For(S.State).ReasonOf(o.Weenie.WeenieClassId) is { } keep ? "kept by an order (" + keep + ")" : null;
+        return Wardrobe.For(S.State).IsPinned(guid) ? "pinned (policy)" : OrderKeeps.For(S.State).ReasonOf(o.Weenie.WeenieClassId) is { } keep ? "kept by an order (" + keep + ")"
+            : S.State.Policy.Role.Attack == RoleAttack.Swing && GearKeepMemory.Deciding(S.State)(guid) is { Held: true } answer ? "the gear keep's (" + answer.Why + ")" : null;
     }
 
     private readonly HashSet<uint> _returnHeldBack = [];

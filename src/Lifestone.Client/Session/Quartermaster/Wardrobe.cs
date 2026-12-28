@@ -115,12 +115,7 @@ public sealed partial class Wardrobe
     /// <summary>The policy revision <see cref="Pins"/> were stated from; 0 before the first statement.</summary>
     public long PinsRevision { get; private set; }
 
-    /// <summary>True when <paramref name="guid"/> is pinned, or is a piece of the first armour its role keeps on (<see cref="CharacterRole.KeepsFirstArmour"/>).</summary>
-    /// <param name="guid">The piece.</param>
-    public bool IsPinned(uint guid) => Pins.Contains(guid) || IsFirstArmour(guid);
-
-    private bool IsFirstArmour(uint guid) =>
-        _state.Policy.Role is { KeepsFirstArmour: true } role && _state.Objects.TryGet(guid, out var o) && o is not null && ArmourSet.FirstOf(role)?.PieceOf(o.Weenie.WeenieClassId) is not null;
+    public bool IsPinned(uint guid) => Pins.Contains(guid);
 
     /// <summary>The locations her worn pinned pieces hold (<see cref="WieldSlotChoice.Choose"/>'s blocked sides), or 0.</summary>
     public uint PinnedMask()
