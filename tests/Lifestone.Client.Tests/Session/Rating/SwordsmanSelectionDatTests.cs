@@ -91,22 +91,25 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
 
     /// <summary>
     /// The bot's round near its end. In town a hunt outlasts what is under the re-buff margin, so he is rated without it, and on nothing the Cave is no hunt for him at this level. In the Cave it serves him to the margin at which a
-    /// fight recasts without a lull. A line by his own hand counts to its end: his pass renews it.
+    /// fight recasts without a lull. One line by his own hand counts past its end, since his mana renews it. A whole round by his own hand does not, however long it lasts: every line of it ends within the hunt, and his pool pays for one.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(true, 60, false, false)]
-    [InlineData(true, 400, false, true)]
-    [InlineData(true, 60, true, true)]
-    [InlineData(false, 60, false, true)]
-    [InlineData(false, 20, false, false)]
-    public void A_round_about_to_end_is_no_part_of_his_pick(bool atHome, double left, bool oneOfHisOwn, bool hunts)
+    [InlineData(true, 60, "the bot's", false)]
+    [InlineData(true, 400, "the bot's", true)]
+    [InlineData(true, 60, "one his", true)]
+    [InlineData(true, 400, "his", false)]
+    [InlineData(false, 60, "the bot's", true)]
+    [InlineData(false, 20, "the bot's", false)]
+    [InlineData(false, 60, "his", true)]
+    [InlineData(false, 20, "his", false)]
+    public void A_round_about_to_end_is_no_part_of_his_pick(bool atHome, double left, string whose, bool hunts)
     {
         var his = new Selection(fixture.Dats, output, atHome);
         his.Ticks(5);
         var before = his.Hunt!;
         Assert.NotEmpty(before);
 
-        his.Round(left, oneOfHisOwn);
+        his.Round(left, whose);
         his.Ticks(5);
         Assert.Equal(2, his.Passes);
         Assert.Equal(hunts ? before : null, his.Hunt);
@@ -119,7 +122,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
     {
         var his = new Selection(fixture.Dats, output);
         his.Ticks(5);
-        his.Round(35, oneOfHisOwn: false);
+        his.Round(35, "the bot's");
         his.Ticks(3);
         Assert.NotEmpty(his.Hunt!);
         var passes = his.Passes;
@@ -167,6 +170,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
             logic.Tick(world.Trip.View, world.Now);
 
             Rig = new SwingRig(dats, world.Trip.View.State.Self.Position!.Value.CellId);
+            Rig.Magic = Rig.Magic with { Mana = 88 }; // what he has at level 32
             Rig.IsWhole(12);
             State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 12;
             _view = new View(State);
@@ -192,11 +196,11 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         /// <summary>How many passes were made to their end.</summary>
         public int Passes => Lines.Count(l => l.StartsWith("rating-pick: candidates: ", StringComparison.Ordinal));
 
-        /// <summary>Every line on him has this long left; with <paramref name="oneOfHisOwn"/> only the first has, by his own hand.</summary>
-        public void Round(double left, bool oneOfHisOwn)
+        /// <summary>Every line on him has this long left, and is the bot's or his own; with "one his" only the first has, by his own hand.</summary>
+        public void Round(double left, string whose)
         {
             var q = State.Self.Qualities;
-            q.SetActiveEnchantments([.. q.ActiveEnchantments.Select((a, i) => oneOfHisOwn && i > 0 ? a : new ActiveEnchantment(oneOfHisOwn ? a.Enchantment with { Caster = State.Self.Guid } : a.Enchantment, Now + left - a.Enchantment.Duration))]);
+            q.SetActiveEnchantments([.. q.ActiveEnchantments.Select((a, i) => whose == "one his" && i > 0 ? a : new ActiveEnchantment(whose != "the bot's" ? a.Enchantment with { Caster = State.Self.Guid } : a.Enchantment, Now + left - a.Enchantment.Duration))]);
         }
 
         public void Ticks(double seconds)

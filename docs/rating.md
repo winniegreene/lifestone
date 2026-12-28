@@ -2327,7 +2327,13 @@ sends him to no ground he needs it for:
   counts.
 - **In his ground** it counts until the margin at which a fight recasts without a lull (`--buff-hard-margin-s`, 30).
   Then he is rated again, with nothing else changed, and he leaves while the rest of the round still stands.
-- **A line of his own** counts to its end, since his pass renews it. A war mage's sheet counts every line that stands.
+- **A line of his own** counts past its end when his mana renews it (`HerSheetLive.LineMargins`). In town that is asked
+  of every one that ends within the hunt (`BuffOptions.OneBuffCycleSeconds`, 2700 s), in his ground within the same 30 s.
+  They are renewed as they end, the first to end first: each has the mana he holds now and what comes back until then
+  (`ManaAtOne` and his regeneration), never more than his pool, less what those before it took. A line the pool is short
+  for is no part of the sheet. What his pass casts besides is not set against them, because one that has run out goes
+  before the lines he lacks: such a cast puts it off by no more than its price takes to come back.
+- A war mage's sheet counts every line that stands.
 
 ### His swing at a kind
 
