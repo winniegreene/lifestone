@@ -3630,14 +3630,17 @@ A war mage is given every quest that is made neither for a swing nor for a skill
   facing (the W and Z of its turn). The walks of the role read them ([wayfinding.md](wayfinding.md), "Doors she holds the key of").
 - **`travel`:** the places and portals only this quest needs (section 217.8, "A quest's own places").
 - **`respawn_seconds`** on a pick-up from a creature: how long after its death the server makes it again at the latest (its generator's delay and one of its looks). What stands at the place decides (`QuestRun.PickUpFromCreature`): the
-  creature stands, and she kills and loots it; it lies dead, and she takes the thing from its corpse; it is gone, and she waits for it at most that long, fighting what comes. Then the step stops by name (`pick-up:creature-away`). The station's
+  creature stands, and she kills it; it lies dead, and she takes the thing from its corpse; it is gone, and she waits for it at most that long, fighting what comes. Then the step stops by name (`pick-up:creature-away`). The station's
   time counts each wait (`AutopilotScenario.QuestSeconds`).
+- **A corpse names no weenie class,** and such a creature may have the name of ordinary ones beside it. So the loot of every fight of the quest keeps the thing whatever its value (`QuestStepLeg.WantedFromKills`, a quest want as a hunt has
+  them): a creature that attacks on the walk in may be dead before its step begins. And the step looks in each corpse of the name near the place that she has not seen inside, before the wait and after each fight in it
+  (`LostLightNamesakeTests`).
 - **`round_seconds`** on a go: the least seconds the buff bot's round must have left before this walk, because what stands on the way is beaten only under the round. With less, or with a line of the round not on her, she does
   not set out: the errand ends as `round:short` (`QuestRun.Round.cs`), and what she fetched stays hers. One who stands at the place already is asked nothing (the second thing from one corpse), and a wait for the creature asks for
   the wait's seconds and the walk's. The ladder calls the errand only while the round lasts for its next walk, and takes the next due errand meanwhile (`AutopilotScenario.RoundWait`): her next visit home renews it. A run that does
   not visit the bot does not begin such an errand. An errand that fetched something before it ended is called again at a later way home; one that fetched nothing is set aside as any failure is.
 - **What is missing decides where it goes on** (`Quest.FetchesWhatIsMissing`: a quest with locked doors). Each step whose thing is in her packs or her hands is passed over with the walk before it, whatever the run's record says, so the
-  quest goes on where it stood after a death, a restart or a trip, and a key used up or lost with a body is fetched again. The done item held is the quest done. A door that stands open or unlocked is read from the object table.
+  quest goes on where it stood after a death, a restart or a trip, and a key used up or lost with a body is fetched again. With the done item in her packs at the start nothing is fetched: it goes to the hands it is for, and the done check follows. A door that stands open or unlocked is read from the object table.
 
 **What a step gives a swordsman for his hands** goes there at once, with nothing attacking him (`QuestStepLeg.HandsFor`): the exchange that judges a found sword reads it ([hazzard.md](hazzard.md), "What his hands hold").
 
@@ -9774,7 +9777,9 @@ Of the packs themselves, with her heals against the bar of 1 fight in 100 not wo
 **A quest's own places.** The places and portals only one quest needs can stand in its file instead (`travel`: `places` and `edges`, in the travel file's own format). `TravelRoutes.For(role)` is the travel file with those of the quests
 given to the role merged in (`QuestPlaces.Merge`), and a run's travel reads the routes of its role, so nobody else's trips change. A place of the quest whose first landblock a place already there holds is that place, and gains the
 landblocks it lacks; a portal already there is not added again. `TravelRoutes.OfQuests` names the landblocks only quests hold. A corpse in one is off every ground's route, so the ladder's corpse trip goes there by the quest's portals from
-where the character comes to life (`RungRoute.TripRoute`; `LostLightQuestTests`). Each way of such a file is walked by the body in its quest's walk test (`LostLightWalkDatTests`).
+where the character comes to life (`RungRoute.TripRoute`; `LostLightQuestTests`). No ground says whether its cell is safe: the trip is made when it holds something she needs and the buff bot's round lasts as long as the quest asks for its
+own walks on that way (the most `round_seconds` of any step into a quest's place the portals lead through, `TravelRoutes.OfQuestsOnTheWayTo`). The keys of the way are the walk's own question. The death's visit to the bot comes before the question. With less left the corpse is left as `trip_abort=round-short`, a failed try like any other
+(`CorpseCoinRule.DecideTrip`; `DeathHandlerTests.QuestPlaces`). For coin alone no such trip is made. Each way of such a file is walked by the body in its quest's walk test (`LostLightWalkDatTests`).
 
 **The command.**
 

@@ -411,6 +411,28 @@ public sealed class TravelRoutes
     /// <summary>The landblocks that only the quests' own places hold (<see cref="For"/>); none on <see cref="Default"/>.</summary>
     public IReadOnlySet<ushort> OfQuests { get; private set; } = new HashSet<ushort>();
 
+    /// <summary>The quests' own landblocks that the portals into <paramref name="landblock"/> lead through, itself among them; none when it is no such landblock.</summary>
+    /// <param name="landblock">The landblock.</param>
+    public IReadOnlySet<ushort> OfQuestsOnTheWayTo(ushort landblock)
+    {
+        var way = new HashSet<ushort>();
+        var next = new Stack<ushort>([landblock]);
+        while (next.TryPop(out var block))
+        {
+            if (!OfQuests.Contains(block) || !way.Add(block))
+            {
+                continue;
+            }
+
+            foreach (var into in Edges.Where(e => e.DestCell >> 16 == block))
+            {
+                next.Push((ushort)(into.Cell >> 16));
+            }
+        }
+
+        return way;
+    }
+
     /// <summary>The file's name field.</summary>
     public string Name { get; }
 

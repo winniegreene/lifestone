@@ -109,10 +109,10 @@ public sealed partial class RoleHandsTests
         var w = new World();
         w.R.H.Describe(SwordsmanSheet.At(20)); // his Shield skill caps what a shield counts, and the first sheet has none
         w.Hands.Wear(HandItem.AcademyDirk);
-        w.Hands.Wear(HandItem.RoundShield with { ArmorLevel = 1 });
+        w.Hands.Wear(SwordsmanSheet.Shield with { ArmorLevel = 1 });
         Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
         var sword = w.Hands.Give(new HandItem("Broad Sword", 1, 0x1, EquipMask.MeleeWeapon, 100, 30, 15, 44) { Ints = new Dictionary<uint, int> { [353] = 2 }, Value = 10 });
-        var shield = w.Hands.Give(HandItem.RoundShield with { Name = "Superior Shield", Wcid = 1457, ArmorLevel = 120 });
+        var shield = w.Hands.Give(SwordsmanSheet.Shield with { Name = "Superior Shield", Wcid = 1457, ArmorLevel = 120 });
         w.Reads(sword);
         w.R.Tick(1);
         w.Reads(shield);

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -115,6 +116,11 @@ public static partial class CorpseCoinRule
             return new(false, ask.Gate.Reason); // a shut gate speaks first (AY: a shut gate means no fetch, whatever the cell)
         }
 
+        if (ask.Quest is { } walk)
+        {
+            return walk.RoundLeft >= walk.RoundSeconds ? new(true, need) : new(false, DeathLegVerdict.TripAbortRoundShort); // no ground holds a quest's own place: what the quest asks of its walk there is asked of this one
+        }
+
         return Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
     }
 
@@ -124,7 +130,7 @@ public static partial class CorpseCoinRule
     public static string TripLine(in CorpseTripAsk ask, CorpseCoinAnswer answer)
     {
         var c = CultureInfo.InvariantCulture;
-        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}) -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
+        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}){(ask.Quest is { } walk ? string.Create(c, $" quest_round={walk.RoundLeft:0}/{walk.RoundSeconds}") : string.Empty)} -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
     }
 
     /// <summary>
@@ -171,4 +177,10 @@ public static partial class CorpseCoinRule
 /// <param name="Ground">The ground that holds the corpse, or null.</param>
 /// <param name="Gate">The rung owner's answer for that ground.</param>
 /// <param name="Coin">The coin ACE's line says she lost, or null when the line names none.</param>
-public readonly record struct CorpseTripAsk(LadderCorpseCoin Rule, int WornMissing, bool CasterKept, bool KitLost, bool QuestItemLost, long? ItemValue, bool Unread, uint Cell, HuntingGround? Ground, CorpseRunAnswer Gate, long? Coin = null);
+/// <param name="Quest">For a corpse in a place only a quest's own travel reaches, the quest's walk there; else null.</param>
+public readonly record struct CorpseTripAsk(LadderCorpseCoin Rule, int WornMissing, bool CasterKept, bool KitLost, bool QuestItemLost, long? ItemValue, bool Unread, uint Cell, HuntingGround? Ground, CorpseRunAnswer Gate, long? Coin = null, CorpseQuestWalk? Quest = null);
+
+/// <summary>A quest's walk to a place only its own travel reaches (<see cref="Travel.TravelRoutes.OfQuests"/>).</summary>
+/// <param name="RoundSeconds">The most of the buff bot's round any step of the quest asks for there (<see cref="QuestStep.RoundSeconds"/>); 0 when none asks.</param>
+/// <param name="RoundLeft">The seconds every line of the round still stands.</param>
+public readonly record struct CorpseQuestWalk(int RoundSeconds, double RoundLeft);

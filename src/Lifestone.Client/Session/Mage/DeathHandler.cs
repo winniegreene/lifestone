@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -1691,7 +1692,7 @@ public sealed partial class DeathHandler : IDisposable
         // M6 7 BB: an item is owed; the walk is for what she needs, and only when the corpse's cell is safe (the coin gate's data) and the gate is open. M6 7 finish: the coin counts, when the server leaves it on the corpse
         var owed = ReadDrops(session);
         var lost = owed.LostLine;
-        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, QuestCatalog.All), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost));
+        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, QuestCatalog.All), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost), QuestWalkTo(session, at.CellId));
         var tripAnswer = CorpseCoinRule.DecideTrip(in trip);
         _log.Info(LogCategory, "handler: " + CorpseCoinRule.TripLine(in trip, tripAnswer));
 
@@ -1706,6 +1707,11 @@ public sealed partial class DeathHandler : IDisposable
             return null;
         }
 
+        if (tripAnswer.Reason == DeathLegVerdict.TripAbortRoundShort)
+        {
+            return NoCorpse(now, DeathCorpse.No, DeathLegVerdict.TripAbortRoundShort, string.Create(CultureInfo.InvariantCulture, $"the corpse lies in a quest's own place (cell 0x{at.CellId:X8}), whose walk asks for {trip.Quest?.RoundSeconds} s of the buff bot's round, and {trip.Quest?.RoundLeft:0} s stand: no trip there without it"));
+        }
+
         if (tripAnswer.Reason is "nothing-needed" or "cell-unsafe")
         {
             _log.Warn(LogCategory, "handler: TODO(corpse-item-value): the drop line names items but not their Value, and no quest item is named; only worn gear, the caster, a kit, a catalog quest's item and an unread diff count as needed");
@@ -1715,6 +1721,21 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         return NoCorpse(now, DeathCorpse.No, DeathLegVerdict.TripAbortGateShut, $"the corpse lies on {ground?.Key}, behind a shut gate ({gate.Reason}): a shut gate means no fetch");
+    }
+
+    /// <summary>
+    /// The quest's walk to the place of its own that holds <paramref name="cell"/> (<see cref="TravelRoutes.OfQuests"/>), by what stands of the buff bot's round now; null for a cell in no such place. The trip comes from outside, so it asks
+    /// for what the quest's longest walk through the same places asks.
+    /// </summary>
+    private CorpseQuestWalk? QuestWalkTo(IGameSessionView session, uint cell)
+    {
+        if (_travel is not JourneyTravel { Context: { } context } || context.Routes.OfQuestsOnTheWayTo((ushort)(cell >> 16)) is not { Count: > 0 } way)
+        {
+            return null;
+        }
+
+        var asked = QuestCatalog.For(session.State.Policy.Role).SelectMany(q => q.Steps).Where(s => s.Kind == QuestStepKind.Go && s.Place is { } place && way.Contains((ushort)(place.Cell >> 16))).Max(s => s.RoundSeconds) ?? 0;
+        return new(asked, BuffBotRule.SecondsLeft(BuffBotWire.ForRecipient(context.Facts.BuffBotProfile, session.State.Self.Name), session.State.Self.Qualities, session.Clock.Now));
     }
 
     /// <summary>
