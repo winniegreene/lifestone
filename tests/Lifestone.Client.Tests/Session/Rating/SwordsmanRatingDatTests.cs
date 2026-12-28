@@ -292,7 +292,8 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     [InlineData(40, 235u, 0u, null)]
     [InlineData(30, TuskerGuard, 0u, null)]
     [InlineData(20, TuskerGuard, 0u, "a swing lands on the Tusker Guard 28.3 % of the time, too rarely for the hunt")]
-    [InlineData(40, 35389u, 0u, "no figure is known of a swing at the Mosswart Townsfolk")] // it may hold armour
+    [InlineData(40, 11499u, 0u, "no figure is known of a swing at the Bandit")] // it may hold armour
+    [InlineData(40, 35389u, 0u, null)] // the Mosswart Townsfolk's weapons cast on its own blows alone
     [InlineData(60, 22506u, 22747u, "the hunt's group carries a 37.3 % chance of death even with healing")] // two Iron Spined Chitticks and a Reaper
     public void An_early_daily_is_judged_by_his_swing(int level, uint target, uint companion, string? refused)
     {
@@ -380,7 +381,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     [InlineData(5, 11499, false)] // Bandit
     [InlineData(12, 11499, false)]
     [InlineData(12, 1759, false)] // Skeleton
-    [InlineData(12, 35433, false)] // Drudge Prowler
+    [InlineData(12, 234, false)] // Tumerok Worker
     [InlineData(12, 9145, true)] // Tumerok North Vanguard Leader
     public void A_kind_with_no_kill_figure_is_a_wall_only_when_it_may_wear_him_down(int level, uint wcid, bool wall)
     {

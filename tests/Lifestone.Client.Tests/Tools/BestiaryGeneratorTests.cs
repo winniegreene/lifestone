@@ -227,6 +227,23 @@ public sealed class BestiaryGeneratorTests
         Assert.Equal(["3", "4", "0", "8", "0"], world.Creatures.Select(wcid => Row(BestiaryTables.ArmourOf, world, wcid, "gear")));
     }
 
+    /// <summary>An aura of the damage, the speed or the attack of a creature's own weapon is nothing a strike on it reads; one of the weapon's defence is, and so is another property of the same number.</summary>
+    [Theory]
+    [InlineData(0x2009004, 360, "0")] // Blood Drinker
+    [InlineData(0x2009004, 361, "0")] // Swift Killer
+    [InlineData(0x2009008, 168, "0")] // Heart Seeker
+    [InlineData(0x2009008, 169, "8")] // Defender
+    [InlineData(0x2009004, 168, "8")]
+    public void An_aura_of_a_creatures_own_blows_marks_no_gear(int type, int key, string gear)
+    {
+        var world = World(7);
+        (world.ItemSpells[301], world.CreateLists[7]) = ([33], [new(1, AceIds.Wield, 301)]);
+        world.SpellsOnWielder.Add(33);
+        world.Spells[33] = new(StringComparer.Ordinal) { ["StatModType"] = (long)type, ["StatModKey"] = (long)key };
+
+        Assert.Equal(gear, Row(BestiaryTables.ArmourOf, world, 7, "gear"));
+    }
+
     [Fact]
     public void A_creature_s_spell_book_is_in_id_order_and_the_spell_table_has_a_row_for_each_spell_of_a_book_it_holds()
     {

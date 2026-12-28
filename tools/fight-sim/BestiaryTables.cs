@@ -293,7 +293,7 @@ internal static class BestiaryTables
         Col.Int("damage_resist", "DamageResistRating", 308, absent: 0),
         Col.Int("crit_resist", "CritResistRating", 315, absent: 0),
         Col.Int("crit_damage_resist", "CritDamageResistRating", 316, absent: 0),
-        Col.Rule("gear", "what its build may hold or wear that a strike on it also reads and this table does not hold, as bits: 1 a piece of armour, 2 a shield, 4 an item with a melee defence, 8 an item that casts a spell on it", Armour.Gear),
+        Col.Rule("gear", "what its build may hold or wear that a strike on it also reads and this table does not hold, as bits: 1 a piece of armour, 2 a shield, 4 an item with a melee defence, 8 an item that casts a spell on it, but an aura of its own weapon damage, speed or attack", Armour.Gear),
     ];
 
     /// <summary>creature-armour.json, <c>bodies</c>: one row a distinct body (<see cref="Armour.SetsOf"/>).</summary>

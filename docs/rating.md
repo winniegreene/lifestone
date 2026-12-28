@@ -2356,10 +2356,11 @@ sends him to no ground he needs it for:
   plays none of these spells on a creature, so its figure is the one without them (section 8).
 - **With no stamina** he swings without power, as his fight does. The fight counts it ("His fight"), not the kind's rating.
 
-**A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The
-creature tables say only that a build of it may hold one, so a swing at it has a ceiling and no figure
-(`SwingAnswer.DamagePerSecond`). They are 2,186 of the bestiary's 7,848 kinds. Such a kind is no target, and a pack with
-one is refused. A walk goes around it only when it may take his health before his stamina is gone
+**A kind that may hold armour, a shield, an item for its Melee Defense or one whose spell a strike meets is not rated**
+(`TODO(rating-swing-gear)`). The creature tables say only that a build of it may hold one, so a swing at it has a ceiling
+and no figure (`SwingAnswer.DamagePerSecond`). They are 1,842 of the bestiary's 7,848 kinds (the `gear` column of
+`creature-armour.json`). A weapon whose spells raise only its holder's own blows marks no kind. Such a kind is no target,
+and a pack with one is refused. A walk goes around it only when it may take his health before his stamina is gone
 (`RatedSpotHer.Unbeatable`): how long its kill takes is not known, but his swings last no longer than his stamina. After
 that he has his way home, with nothing evaded. Each is read as the worst armed of its kind.
 
@@ -2460,7 +2461,7 @@ weapon the server has shown, no kind is read and what was read before stands.
 **An early daily** asks him for the health and the full set of read armour it asks of a mage, and for no spell by name. His
 own pass casts only what takes something off a blow, so it never has all of a mage's protections up. The rating of the
 hunt's group decides, and everything it counts on him has to last the hunt, his own lines and the buff bot's. No scroll is
-bought for it. Massein's Mosswart Townsfolk (35389) may hold armour, so it has no figure and the answer is no.
+bought for it.
 
 | TODO | What is missing |
 |---|---|

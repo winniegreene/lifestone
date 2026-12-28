@@ -9,7 +9,7 @@ namespace Lifestone.Client.Tests.Session.Creatures;
 /// </summary>
 public sealed class CreatureArmourTests
 {
-    private const uint Skulker = 7, TuskerGuard = 1629, ArmoredTusker = 11540, Bandit = 185, Lich = 204, Undead = 16, Taskmaster = 230;
+    private const uint Skulker = 7, TuskerGuard = 1629, ArmoredTusker = 11540, Bandit = 185, Lich = 204, Undead = 16, TumerokCommander = 11869;
 
     private static CreatureArmourRow Of(uint wcid) => Bestiary.ArmourOf(wcid)!;
 
@@ -48,7 +48,7 @@ public sealed class CreatureArmourTests
         Assert.Equal([0.5, 0.8, 0.66, 0.7, 1, 1, 1], CreatureResists.Elements.Select(Of(TuskerGuard).Versus));
         Assert.Equal([1, 1, 1, 0.5, 0.5, 0.5, 0.5], CreatureResists.Elements.Select(Of(ArmoredTusker).Versus));
         Assert.Equal((230, 0), (Of(TuskerGuard).MeleeDefence.Init, Of(TuskerGuard).DamageResist));
-        Assert.Equal((StruckGear.None, StruckGear.Armour, StruckGear.Shield, StruckGear.MeleeDefence, StruckGear.Spell), (Of(TuskerGuard).Gear, Of(Bandit).Gear, Of(Lich).Gear, Of(Undead).Gear, Of(Taskmaster).Gear));
+        Assert.Equal((StruckGear.None, StruckGear.Armour, StruckGear.Shield, StruckGear.MeleeDefence, StruckGear.Spell), (Of(TuskerGuard).Gear, Of(Bandit).Gear, Of(Lich).Gear, Of(Undead).Gear, Of(TumerokCommander).Gear));
     }
 
     [Fact]
