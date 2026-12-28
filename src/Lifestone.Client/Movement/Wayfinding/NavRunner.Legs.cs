@@ -222,7 +222,7 @@ public sealed partial class NavRunner
     {
         var leg = run.Leg;
 
-        // Check before: no hostile creature's awareness holds her (the fight's rule comes first: no jump is taken in a fight).
+        // Check before: no hostile creature's awareness holds her (the fight's rule comes first: no jump is taken in a fight), but for one that fight left standing.
         if (HostileOnHer(here) is { } hostile)
         {
             StopLeg(run, now, LegFightFailure, string.Create(CultureInfo.InvariantCulture, $"creature 0x{hostile.Creature.Guid:X8} stands {hostile.Metres:0.0} m from her, inside its awareness ({hostile.Creature.Radius:0.0} m): no jump is taken in a fight; not taken"));
@@ -379,7 +379,7 @@ public sealed partial class NavRunner
             : string.Create(CultureInfo.InvariantCulture, $" (creature walls: {walls.Count}: {string.Join(", ", walls.Take(named).Select(c => string.Create(CultureInfo.InvariantCulture, $"0x{c.Guid:X8} {c.Wall:0.0} m")))}{(walls.Count > named ? " and more" : string.Empty)})");
     }
 
-    /// <summary>The nearest hostile creature whose awareness disc holds her on her storey (the run's creature layer, refreshed here from its feed), or null.</summary>
+    /// <summary>The nearest hostile creature whose awareness disc holds her on her storey (the run's creature layer, refreshed here from its feed), or null. One the walk runs past counts no more.</summary>
     private (NavCreature Creature, float Metres)? HostileOnHer(NavPoint here)
     {
         var me = here.Global;
@@ -392,7 +392,7 @@ public sealed partial class NavRunner
         foreach (var c in Creatures.All)
         {
             var metres = Vector2.Distance(me, c.Centre);
-            if (metres < c.Radius && (float.IsNaN(c.Z) || MathF.Abs(c.Z - here.Z) <= NavCreatures.StoreyBandMetres) && (found is null || metres < found.Value.Metres))
+            if (metres < c.Radius && !c.RunPast && (float.IsNaN(c.Z) || MathF.Abs(c.Z - here.Z) <= NavCreatures.StoreyBandMetres) && (found is null || metres < found.Value.Metres))
             {
                 found = (c, metres);
             }

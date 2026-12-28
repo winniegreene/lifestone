@@ -841,7 +841,7 @@ Check, act, check:
 
 - **Before.** Within `NavRunner.JumpTriggerMetres` of the start she lets every key go and comes to rest (`LegSettleSeconds`, 3 s, else
   `leg-settle`). A hostile creature whose awareness disc holds her on her storey refuses the leg before a key (`leg-in-a-fight`): no jump is taken
-  in a fight, and the fight's rule comes first. Her position, facing, Run and Jump (`JumpReachMetres`) and health (`NavRunnerOptions.Health`, the
+  in a fight, and the fight's rule comes first. One that fight left standing (`WalkAwareness.RunPast`) refuses no leg of the same walk. Her position, facing, Run and Jump (`JumpReachMetres`) and health (`NavRunnerOptions.Health`, the
   journeys' hosts read the session's vitals) are read and logged. The plan is made on the game thread on ghosts of her live weenie in the pilot's
   mirror (`PilotLegs.PlanWhereSheStands`; the walk pilot's frozen `PilotWeenie` answers no jump). A fall that does damage is not taken with her health unknown
   (`leg-health-unknown`) or when it would leave her under `SpotRanking.FallHealthShare` of it (`leg-fall-health`).

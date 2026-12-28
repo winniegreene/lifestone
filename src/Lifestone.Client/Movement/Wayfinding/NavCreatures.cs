@@ -10,7 +10,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// (<see cref="NavCreatures.SameStorey"/>); NaN, the default, is a creature whose height is not known, which counts at every height, and outdoors the height is never read.</param>
 /// <param name="Weight">How many times its disc's cost the walker pays (<see cref="WalkAwareness.WeightOf"/>: <see cref="WalkAwareness.AvoidWeight"/> for a creature of a group she cannot take); 1, the default, for every other.</param>
 /// <param name="Wall">The radius in metres of a disc round it that the lattice planner never enters, as a scar (<see cref="WalkAwareness.WallOf"/>: a group she does not take at once, under <c>--walk-losing-group=wall</c>); 0, the default, for none.</param>
-public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN, float Weight = 1f, float Wall = 0f);
+/// <param name="RunPast">The fight for the walk's one way left it standing (<see cref="WalkAwareness.RunPast"/>): it refuses no drop or jump of that walk.</param>
+public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN, float Weight = 1f, float Wall = 0f, bool RunPast = false);
 
 /// <summary>Where a run's creature layer comes from: the hostile creatures the client sees now (<see cref="HostileCreatureFeed"/>).</summary>
 public interface INavCreatureFeed

@@ -105,6 +105,10 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal(0, walk.Runner.LegsTaken);
         Assert.Equal(0x02ED011Fu, walk.EndCell);
         Assert.InRange(walk.LowestZ, -120.1f, -119.9f);
+
+        // the fight for the way left it standing: the leg is taken past it
+        var past = Walk([Shaft], InWest, feed: new OneCreature(golem with { RunPast = true }));
+        Assert.Equal((NavRunState.Arrived, 1, 1), (past.State, past.Runner.LegsTaken, past.Runner.LegsLanded));
     }
 
     /// <summary>The map's drop 0x02ED0117 to the golem's room, 9.8 m (run 781581d7adf9): the walk's way to the golem from the west side.</summary>

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
@@ -433,10 +434,17 @@ public sealed class QuestWalkFightBackTests
         Assert.Equal(2, WalksToTheRoom(rig));
 
         board.KeepClearOf([Sneaker]); // the next fight-back of the walk ends beside it
-        Assert.False(board.IsKeptClear(Sneaker));
+        Assert.Equal((false, true), (board.IsKeptClear(Sneaker), Fed()));
         board.ClearRunPast(); // and another walk begins
         board.KeepClearOf([Sneaker]);
-        Assert.True(board.IsKeptClear(Sneaker));
+        Assert.Equal((true, false), (board.IsKeptClear(Sneaker), Fed()));
+
+        bool Fed() // what a drop or a jump of the walk is told of it (NavRunner.HostileOnHer)
+        {
+            var seen = new List<NavCreature>();
+            new HostileCreatureFeed(rig.R.H.State.Objects, rig.R.H.State.Self.Guid).Fill(NavMap.FromCellFrame(rig.R.H.State.Self.Position!.Value).Global, 200f, seen);
+            return Assert.Single(seen, c => c.Guid == Sneaker).RunPast;
+        }
     }
 
     /// <summary>

@@ -327,7 +327,8 @@ public sealed class WalkAwareness
     private readonly HashSet<uint> _runPast = [];
 
     /// <summary>
-    /// Takes the body of <paramref name="guid"/> off the plans of this walk (until <see cref="ClearRunPast"/>): it stands in the one way, and the fight for that way left it standing. She meets it on the way instead.
+    /// Takes the body of <paramref name="guid"/> off the plans of this walk (until <see cref="ClearRunPast"/>): it stands in the one way, and the fight for that way left it standing. She meets it on the way instead, and it
+    /// refuses no drop or jump of that way.
     /// </summary>
     /// <param name="guid">The creature.</param>
     public void RunPast(uint guid)
@@ -335,6 +336,10 @@ public sealed class WalkAwareness
         _runPast.Add(guid);
         _keptClear.Remove(guid);
     }
+
+    /// <summary>Whether this walk goes past <paramref name="guid"/> as it stands (<see cref="RunPast"/>).</summary>
+    /// <param name="guid">The creature.</param>
+    public bool IsRunPast(uint guid) => _runPast.Count > 0 && _runPast.Contains(guid);
 
     /// <summary>A new walk begins: a creature an earlier one ran past may be a body again.</summary>
     public void ClearRunPast() => _runPast.Clear();
