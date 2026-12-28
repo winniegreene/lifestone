@@ -180,6 +180,32 @@ public sealed partial class RoleHandsTests
         Assert.Equal([held], RoleHands.Keeps(w.State).Keys);
     }
 
+    /// <summary>A shield that stops no more than his own stays on the corpse, though it casts a Major the keep-aside rule wants. His hands are the one judge of a shield.</summary>
+    [RequiresDatsTheory]
+    [InlineData(100, true)]
+    [InlineData(400, false)]
+    public void A_great_cantrip_makes_no_worse_shield_worth_a_look(int worn, bool taken)
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.At(60));
+        var (ground, spells) = (GroundCatalog.Get("tusker-barracks"), Lifestone.Data.Magic.SpellTableData.Load(dats).Spells);
+        w.Hands.Wear(SwordsmanSheet.Dirk);
+        w.Hands.Wear(SwordsmanSheet.Shield with { ArmorLevel = worn });
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+
+        const uint MajorStrength = 2576;
+        var find = w.OnACorpse(LootRows.KiteShield with { Spells = [MajorStrength], Ints = new Dictionary<uint, int>() }); // it has no mana left, so it casts nothing on him
+        Assert.True(w.State.Appraisals.TryGet(find, out var read));
+        var rule = KeepAsideRule.For(ground, w.State.Policy)!;
+        Assert.Contains("Major Strength", rule.Match(0x2, read!, id => spells.TryGetValue(id, out var s) ? s.Name : null, CantripJudge.Of(w.State)), StringComparison.Ordinal);
+        var rules = new MageLootRules(new MageLootThresholds { MinPayout = int.MaxValue, MinPayoutPerBurden = 100, KeepAside = rule }, spells);
+
+        var plan = rules.Plan("Corpse of Tusker", "Hazzard", rules.ReadCorpse(w.State, w.State.Containers.Viewed!, () => Wardrobe.For(w.State).JudgeOn(ground, spells)), burden: 0, capacity: 20000, freeSlots: 10);
+
+        Assert.Equal(taken ? [find] : [], plan.Kept);
+    }
+
     /// <summary>
     /// A shield on a corpse goes on his arm when less of a blow passes it. ACE counts no more of it than his skill, here 171 at level 20, so of two over that the lighter one stays, and the one that casts a line on him goes first.
     /// </summary>

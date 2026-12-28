@@ -52,6 +52,21 @@ internal static class LootRows
     /// <summary>2147487171: Quickness Self III.</summary>
     public static readonly HandItem QuicknessRing = Piece("Ring", 297, Jewellery, 0xC0000, 0, 15, 2177, null, null, lore: 103, 1399);
 
+    /// <summary>2147485040, 2147499095 and 2147503140: each has a Major of no use to him: Item Enchantment, and Arcane Lore on the buckler.</summary>
+    public static readonly HandItem KiteShield = Piece("Kite Shield", 91, Armour, 0x200000, 0, 690, 10886, 149, [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1f, 1f, 0.89f], lore: 244, 1485, 1497, 1516, 2516);
+    public static readonly HandItem MajorRoundShield = Piece("Major Round Shield", 93, Armour, 0x200000, 0, 690, 9811, 161, [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1.31f, 1f, 0.6f], lore: 273, 1486, 2516);
+    public static readonly HandItem Buckler = Piece("Buckler", 44, Armour, 0x200000, 0, 420, 11543, 146, [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1f, 1f, 1.27f], lore: 219, 950, 1485, 2524);
+
+    /// <summary>2147595126, as the shard held it: Blood Drinker III on its wielder, for a Heavy Weapons of 128 (biota_properties_d_i_d 37).</summary>
+    public static readonly HandItem FlamingTakuba = new("Flaming Takuba", 3895, 0x1, EquipMask.MeleeWeapon, 650, 14, 45, 44)
+    {
+        DamageType = 0x10,
+        Value = 1390,
+        Spells = [1613],
+        Ints = new Dictionary<uint, int> { [47] = 6, [107] = 193, [108] = 201, [109] = 44, [115] = 128, [176] = 44, [353] = 2 },
+        Floats = new Dictionary<uint, double> { [22] = 0.5, [29] = 1.03, [62] = 1.02 },
+    };
+
     public static readonly IReadOnlyList<HandItem> All =
     [
         Hauberk, ShirtOfMail, Bracers, AncientGauntlets, PlateGauntlets, StuddedBoots, LeatherBoots, Helm, PoetsShirt, ProwessRing, ManaBangle, ManaNecklace, QuicknessRing,

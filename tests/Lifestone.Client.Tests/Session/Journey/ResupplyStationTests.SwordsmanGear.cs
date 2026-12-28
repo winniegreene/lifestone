@@ -12,6 +12,7 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
@@ -93,6 +94,49 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(0u, trip.Bare);
         Assert.Equal([SwordsmanSheet.Plate[0].Name], trip.GivenBack);
         Assert.All(SwordsmanSheet.Plate.Skip(1), p => Assert.True(trip.Wears(p), p.Name));
+    }
+
+    /// <summary>
+    /// Three looted shields, each with a Major of no use to him. The one that lets the least of a blow through is on his arm after the first trip, and the others are sold with the shield he had.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(10)]
+    [InlineData(40)]
+    public void A_shield_his_arm_does_not_need_is_sold_whatever_it_casts(int level)
+    {
+        using var dats = DatSet.Open();
+        var trip = new GearTrip(new GearWorld(dats), level);
+        HandItem[] shields = [LootRows.Buckler, LootRows.MajorRoundShield, LootRows.KiteShield];
+        foreach (var shield in shields)
+        {
+            trip.Gives(shield);
+        }
+
+        trip.Runs();
+
+        var on = Assert.Single(shields, trip.Wears);
+        Assert.All(shields, s => Assert.Equal(s != on, trip.Sold(s)));
+        Assert.Equal(["Academy Dirk", on.Name], trip.Hands);
+    }
+
+    /// <summary>
+    /// The first trip after a start, before any fight. The sword in his hand casts 8 damage on him and does 14 by itself. A plain one that does more than 14 and less than the two together is no better, so his stays and the plain
+    /// one is sold.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(15u)]
+    [InlineData(21u)]
+    public void The_first_trip_leaves_him_the_sword_that_is_better_with_what_it_casts(uint damage)
+    {
+        using var dats = DatSet.Open();
+        var trip = new GearTrip(new GearWorld(dats), 40, weapon: LootRows.FlamingTakuba);
+        var plain = LootRows.FlamingTakuba with { Name = "Plain Takuba", Damage = damage, Spells = [], Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+        trip.Gives(plain);
+
+        trip.Runs();
+
+        Assert.Equal(["Flaming Takuba", "Round Shield"], trip.Hands);
+        Assert.True(trip.Sold(plain), trip.Told);
     }
 
     /// <summary>
@@ -190,6 +234,8 @@ public sealed partial class ResupplyStationTests
 
         public IReadOnlyDictionary<uint, SpellInfo> Spells { get; } = SpellTableData.Load(dats).Spells;
 
+        public SkillTableData Skills { get; } = SkillTableData.Load(dats);
+
         /// <summary>Every spell of a mage's buff lines and of the seven bolts.</summary>
         public IReadOnlyList<uint> MageBook => field ??= [.. CharacterRole.WarMage.Buffs.BuffOrder.SelectMany(l => l.Spells).Select(s => s.Id), .. Spells.Where(s => MageBolt().IsMatch(s.Value.Name)).Select(s => s.Key).Order()];
 
@@ -211,7 +257,8 @@ public sealed partial class ResupplyStationTests
         /// <param name="silent">A piece of his plate that casts nothing on him, by name: only its Impenetrability II, which goes on the piece.</param>
         /// <param name="rated">The wearer's fights can be rated.</param>
         /// <param name="mage">The trip is a mage's, and she fights two of the ground's first kind at once.</param>
-        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true, bool mage = false)
+        /// <param name="weapon">What he holds in place of his dirk.</param>
+        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true, bool mage = false, HandItem? weapon = null)
         {
             _world = world;
             _home = new Home(level switch { 10 => "tusker-lodge", 20 or 30 => "tusker-abode", _ => "tusker-barracks" }, 1000);
@@ -225,8 +272,9 @@ public sealed partial class ResupplyStationTests
             }
 
             _home.PlaceNpc(ThorolfGuid, "Pathwarden Thorolf", Thorolf, 2f);
-            _hands = new HandsServer(_home.Vendor.R);
-            foreach (var piece in mage ? [Robe, .. SwordsmanSheet.Worn.Skip(SwordsmanSheet.Plate.Count)] : SwordsmanSheet.Worn.Append(SwordsmanSheet.Dirk).Append(SwordsmanSheet.Shield))
+            (_home.Stations.View.Dats, _home.Stations.View.SkillTable) = (world.Dats, world.Skills);
+            _hands = new HandsServer(_home.Vendor.R) { SpellTable = world.Spells };
+            foreach (var piece in mage ? [Robe, .. SwordsmanSheet.Worn.Skip(SwordsmanSheet.Plate.Count)] : SwordsmanSheet.Worn.Append(weapon ?? SwordsmanSheet.Dirk).Append(SwordsmanSheet.Shield))
             {
                 Read(_hands.Wear(piece.Name == silent ? piece with { Spells = [1482] } : piece));
             }
@@ -265,6 +313,9 @@ public sealed partial class ResupplyStationTests
         public IEnumerable<string> StillHeld => _loot.Where(l => State.Self.Inventory.Contains(l.Key)).Select(l => l.Value.Name);
 
         public int SoldCount => SoldGuids.Count(_loot.ContainsKey);
+
+        /// <summary>What he holds: the weapon, then the shield.</summary>
+        public IEnumerable<string> Hands => _hands.Hands.Split(" + ");
 
         /// <summary>The parts of the body his plate covers and nothing he wears covers now.</summary>
         public uint Bare => SwordsmanSheet.Plate.Aggregate(0u, (m, p) => m | p.Coverage) & ~SelfEquipJudge.Worn(State).Where(w => (w.ItemType & 0x2) != 0).Aggregate(0u, (m, w) => m | w.Coverage);

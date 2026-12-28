@@ -334,14 +334,15 @@ public sealed partial class ResupplyRun
         Log(Text($"gear: shoes: '{pick.Name}' 0x{pick.Guid:X8}: {handle.Outcome(Describe)}"));
     }
 
+    /// <summary>What the wear judges look at: all the gear held but what the hands of the role judge (<see cref="RoleHands.Judges"/>).</summary>
     private List<GearCandidate> HeldCandidates()
     {
         var list = new List<GearCandidate>();
         foreach (var item in PackLayout.Items(S.State))
         {
-            if (S.State.Objects.TryGet(item.Guid, out var o) && KeepAsideRule.NeedsAppraisal(o.ItemType))
+            if (S.State.Objects.TryGet(item.Guid, out var o) && KeepAsideRule.NeedsAppraisal(o.ItemType) && SelfEquipJudge.CandidateOf(S.State, o) is var candidate && !RoleHands.Judges(S.State, candidate))
             {
-                list.Add(SelfEquipJudge.CandidateOf(S.State, o));
+                list.Add(candidate);
             }
         }
 

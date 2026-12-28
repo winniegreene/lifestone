@@ -1277,10 +1277,15 @@ public sealed class GearKeepMemory
 
     /// <summary>
     /// The keep's answer on a piece while it acts under the session's <c>--gear-keep</c> (<see cref="Acts"/>, <see cref="Answer"/>), else null for every piece. The sale's verdict and the wear pick's review both ask it, so a piece the
-    /// keep judged is kept or sold by the keep alone (docs/rating.md section 14, "The sale").
+    /// keep judged is kept or sold by the keep alone (docs/rating.md section 14, "The sale"). It never holds what the hands of the role judge (<see cref="RoleHands.Judges"/>): they hold what they need themselves.
     /// </summary>
     /// <param name="state">The session's read model.</param>
-    public static Func<uint, GearKeepAnswer?> Deciding(GameState state) => For(state) is var keep && keep.Acts(OutfitScoreDesk.For(state).KeepMode) ? keep.Answer : static _ => null;
+    public static Func<uint, GearKeepAnswer?> Deciding(GameState state)
+    {
+        Func<uint, GearKeepAnswer?> keep = For(state) is var memory && memory.Acts(OutfitScoreDesk.For(state).KeepMode) ? memory.Answer : static _ => null;
+        return state.Policy.Role.Attack != RoleAttack.Swing ? keep
+            : guid => state.Objects.TryGet(guid, out var o) && RoleHands.Judges(state, SelfEquipJudge.CandidateOf(state, o)) ? new GearKeepAnswer(false, "the hands hold the weapons and shields they need") : keep(guid);
+    }
 
     /// <summary>The keep's answer for the sale on <paramref name="guid"/>, or null when the keep did not judge it.</summary>
     /// <param name="guid">The item she holds.</param>

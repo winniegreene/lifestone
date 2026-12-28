@@ -726,16 +726,19 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
 - **He is a swordsman.** A sword or the dirk his Academy made goes before every other weapon of his skill, however hard
   that hits. An axe or a fist weapon is for the day he holds neither. A weapon the server names no kind for goes by its
   name: the world's data gives the Atlan Swords none, nor the Isparian staves (SELECT `weenie_properties_int` type 353).
-- **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he hunts
-  there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he climbs"): the
-  weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the other hand. What
-  the weapon casts in his hand counts too, while it has mana and he may light it: the auras (Blood Drinker, Heart Seeker,
-  Swift Killer, Defender), the cantrips and a line on an attribute (`SwingItemSpells`, `OutfitSheet.AddOwn`). Of an aura
-  and the bot's of the same kind the stronger stands.
-- **Before he has hunted,** and where one of two weapons has no such figure, the mean hit times the swing speed decides
-  (`WeaponJudge`). A hit is drawn evenly between the least and the most (`DamageEvent.cs`). The speed is
-  1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and 2 (`Creature.GetAnimSpeed`). The auras on him count
-  in both.
+- **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he
+  hunts there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he
+  climbs"): the weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the
+  other hand. What the weapon casts in his hand counts too, while it has mana and he may light it: the auras (Blood
+  Drinker, Heart Seeker, Swift Killer, Defender), the cantrips and a line on an attribute (`SwingItemSpells`,
+  `OutfitSheet.AddOwn`). A looted one asks a Heavy Weapons skill for that (`TryMutate_ItemSkillLimit`). Of an aura and
+  the bot's of the same kind the stronger stands. What the weapon in his hand casts leaves the hand with it, so it
+  counts for no other (`WeaponWorth.Wielding`).
+- **The ground is stated from the first step of a run** and by each town trip's gear phase, so the first trip after a
+  start chooses by it too. Seven outdoor grounds of the catalog name no creatures, Holtburg's outskirts among them.
+  There the mean hit times the swing speed decides (`WeaponJudge`), and no sword is sold on that word. A hit is drawn
+  evenly between the least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150),
+  held between 0.5 and 2 (`Creature.GetAnimSpeed`).
 - **A better sword on a corpse is his, whatever it sells for** (`RoleHands.JudgeFound`; `found_weapons` in the settings
   file, on). He has the server read each one-handed melee weapon there. He takes a sword of his skill that he may wield now
   and that fells his creatures faster than the sword or the dirk he holds. While he holds neither, he takes the first he may
@@ -755,10 +758,14 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   the skill is trained and not specialised, and nothing of a blow from behind him (`Creature.GetShieldMod`).
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
-- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
-  weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk. It is bonded, so no death
-  takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered appraisal, a pinned
-  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the
+  best weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk.
+  It is bonded, so no death takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered
+  appraisal, a pinned piece in the way or a full pack leaves his hands empty, and the next try finds both still in his
+  pack. One free slot is enough to change both hands.
+- **What his hands do not need is loot, whatever it casts** (`RoleHands.Judges`). The wear judges and the keep of great
+  pieces have no say in a weapon or a shield, so a shield with a Major is sold when a better one is on his arm, and a
+  worse one stays on its corpse.
 - **A hand left empty is filled again** (`RoleHands.Missing`). Before each station the run asks whether a hand of his
   lacks a weapon or a shield that lies in his pack, and puts it there first. What the server refuses is tried again
   after 30 s, three times in a row at most, then before the next station. A fight does not begin while his weapon lies

@@ -362,7 +362,8 @@ public sealed class MageLootRules
                     loot = Scenarios.WrenArmor.Mark(loot, read);
                 if (!loot.Held && RoleHands.JudgeFound(state, item, read) is { } hands)
                 {
-                    loot = loot with { Gear = hands };
+                    // the hands' word stands alone: a great cantrip on a shield they leave is not worth a look
+                    loot = loot with { Gear = hands, KeepAside = loot.Look ? null : loot.KeepAside, Look = false, GreatCantrip = false, Cantrips = default };
                 }
 
                 items.Add(loot);

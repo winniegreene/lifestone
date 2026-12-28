@@ -129,6 +129,9 @@ public static class RoleHands
 
     internal static bool InHand(GameState state, uint guid) => state.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;
 
+    /// <summary>True for a weapon or a shield of a role that swings: the hands alone judge it (<see cref="Keeps"/>), so what they do not need is loot to every other judge of gear, whatever it casts.</summary>
+    internal static bool Judges(GameState state, GearCandidate c) => state.Policy.Role.Attack == RoleAttack.Swing && (IsWeapon(c) || IsShield(c));
+
     /// <summary>True when the hands or the packs hold a one-handed weapon of the role's skill, or one that is not read yet.</summary>
     /// <param name="state">The read model.</param>
     internal static bool HoldsWeapon(GameState state) => Candidates(state).Any(c => IsWeapon(c) && MayBeOf(c, state.Policy.Role.WeaponSkill));
