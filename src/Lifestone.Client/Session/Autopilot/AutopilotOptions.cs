@@ -55,10 +55,18 @@ public sealed record AutopilotOptions
     public static IReadOnlyList<double> DefaultReconnectWaits { get; } = [5, 15, 30, 60, 120];
 
     /// <summary>The session-clock minutes after which the autopilot stops (<c>stop=minutes</c>) at its next safe point; 0 (the default) is no such rule.</summary>
-    public double Minutes { get; init; }
+    public double Minutes
+    {
+        get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.StopAfterMinutesKey) is { } changed
+            ? changed.StopAfterMinutes is { } limit ? Math.Max(1.0 / 60, limit - MinutesAlreadyUsed) : 0
+            : field;
+        init;
+    }
+
+    internal double MinutesAlreadyUsed { get; init; }
 
     /// <summary>The character level at which the autopilot stops (<c>stop=level</c>), read from the state's PropertyInt 25; 0 (the default) is no such rule.</summary>
-    public int Level { get; init; }
+    public int Level { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.StopAtLevelKey) is { } changed ? changed.StopAtLevel ?? 0 : field; init; }
 
     /// <summary>The kills, counted from the cycle's start, after which the autopilot forces one logistics trip (<c>trigger=forced</c>, D52); once a run (the gate wants one trip forced early). 0 (the default) is none.</summary>
     public int TripAfterKills { get; init; }
@@ -91,7 +99,7 @@ public sealed record AutopilotOptions
     public bool QuestExitRecall { get; init; }
 
     /// <summary>False (the default): a held Mana Charge waits for a due item. True: <see cref="Mage.WornManaMemory.ChargesAtOnce"/> (<c>--mana-charges-at-once</c>).</summary>
-    public bool ManaChargesAtOnce { get; init; }
+    public bool ManaChargesAtOnce { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.ManaChargesAtOnceKey)?.ManaChargesAtOnce ?? field; init; }
 
     /// <summary>The option that names <see cref="ManaChargesAtOnce"/>.</summary>
     public const string ManaChargesAtOnceOption = "--mana-charges-at-once";
@@ -114,7 +122,7 @@ public sealed record AutopilotOptions
     /// portals' level limits decide, and the travel leg never gives a crossing up or recalls her on its projection. Her buffs are still cast before every trip, the fights' own retreats are unchanged, and the grounds named by
     /// <see cref="HoldGroundsOption"/> stay held. False with no file read.
     /// </summary>
-    public bool RungHoldsReportOnly { get; init; }
+    public bool RungHoldsReportOnly { get => SettingsLive?.Rules.GatesIgnored ?? field; init; }
 
     /// <summary>
     /// The grounds <see cref="HoldGroundsOption"/> names, or null when it is not given. Kept one release beside the settings file it hands over to (M6 D148): given, it overrides the file's words for the ladder this run
@@ -145,7 +153,7 @@ public sealed record AutopilotOptions
     /// <summary>The committed ladder of <see cref="Role"/>, before the settings file's bands (<see cref="AutopilotGroundRules.Ladder"/>).</summary>
     public Grounds.Ladder RoleLadder => Grounds.LadderLoader.For(Role);
 
-    /// <summary>The settings file while she plays (<see cref="AutopilotSettingsLive"/>): changed by the steer desk's <c>settings</c> order and read again at her safe point; null: the rules, if any, are fixed for the run.</summary>
+    /// <summary>The settings file while she plays. Local reloads and desk edits take effect at a safe point. Null means fixed rules.</summary>
     public AutopilotSettingsLive? SettingsLive { get; init; }
 
     /// <summary>
@@ -169,22 +177,22 @@ public sealed record AutopilotOptions
     public bool EverySpell { get; init; } = true;
 
     /// <summary>Bring the supply visit forward when a newly opened hunt clears the switching margin.</summary>
-    public bool EarlySupplyVisit { get; init; } = true;
+    public bool EarlySupplyVisit { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.EarlySupplyVisitKey)?.EarlySupplyVisit ?? field; init; } = true;
 
     /// <summary>Allow a timed one-way descent for a due trophy before an early supply visit.</summary>
     public bool TrophyDescent { get; init; } = true;
 
     /// <summary>Learn planned upgrades at a counter already on the trip when cash and pack space allow.</summary>
-    public bool VisitScrolls { get; init; } = true;
+    public bool VisitScrolls { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.VisitScrollsKey)?.VisitScrolls ?? field; init; } = true;
 
     /// <summary>
     /// True (the default): a town stop away from home is made only for a line under its trip line, and the coin goes into notes at the counter she already visits (<c>--autopilot-light-town-stock</c>;
     /// docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"). False: every line under its keep calls the stop, and the notes are bought on a walk of their own at the trip's end.
     /// </summary>
-    public bool LightTownStock { get; init; } = true;
+    public bool LightTownStock { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.LightTownStockKey)?.LightTownStock ?? field; init; } = true;
 
     /// <summary>Store unworn reserve armour even without a useful Major and share released jewellery with Wren.</summary>
-    public bool TravelLight { get; init; } = true;
+    public bool TravelLight { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.TravelLightKey)?.TravelLight ?? field; init; } = true;
 
     /// <summary>Switch for the reserve equipment rule.</summary>
     public const string TravelLightOption = "--autopilot-travel-light";
@@ -199,7 +207,7 @@ public sealed record AutopilotOptions
     /// False (the default; the owner, 2026-12-13): the trip home comes when the pack is full at the cycle's top line (<see cref="Mage.LogisticsCause.CycleFull"/>), not at the hour. True (<c>--autopilot-hour-trip on</c>) restores the
     /// clocked trip at <see cref="Mage.CycleLoadSettings.Minutes"/>.
     /// </summary>
-    public bool HourTrip { get; init; }
+    public bool HourTrip { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.HourTripKey)?.HourTrip ?? field; init; }
 
     /// <summary>
     /// The profile the character asks the buff bot for: <see cref="BuffBotWord"/> (the command line's), else her settings file's or her role's (<see cref="Mage.CharacterPolicy.BuffBotRound"/>), else <see cref="BuffBotWire.Default"/> with no file read. Every rule of the stop reads this profile: the stop is due and done by its lines, the trip home is called by the least seconds any of them has left, and the bot's cover is its lines.
@@ -223,7 +231,7 @@ public sealed record AutopilotOptions
     /// The sale at every town visit (<c>--autopilot-town-sale</c>; docs/autopilot-rules.md, "She sells at every town visit"; docs/session.md section 149, "The town stop's sale"): on by default, flipped by Dora's report and acting proof (options-report, options-report-own, options-on). Off: only a logistics trip sells. Report: at each stop at home where she
     /// would sell, one <see cref="Scenarios.Journey.TownSale.ShadowPrefix"/> line, and nothing is sold. On: she sells there, by the trip's own sale.
     /// </summary>
-    public Scenarios.Journey.TownSaleMode TownSale { get; init; } = Scenarios.Journey.TownSaleMode.On;
+    public Scenarios.Journey.TownSaleMode TownSale { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.TownSaleKey)?.TownSale ?? field; init; } = Scenarios.Journey.TownSaleMode.On;
 
     /// <summary>
     /// The daily kill tasks (<see cref="DailyQuestsOption"/>; docs/session.md section 115, "The daily kill tasks"): off by default. Report: at each home pass, one line a daily, nothing done. On: a daily the rule takes is armed
@@ -232,43 +240,43 @@ public sealed record AutopilotOptions
     public DailyQuestMode DailyQuests { get; init; } = DailyQuestMode.Off;
 
     /// <summary>The outfit score (<c>--outfit-score</c>; docs/rating.md, "An outfit's score"): on by default, flipped by Dora's report and acting proof (outfit-report-3, outfit-act-1). Report writes its verdict beside the wear judges' own and acts on theirs; on acts on it.</summary>
-    public Quartermaster.GearJudgeMode OutfitScore { get; init; } = Quartermaster.GearJudgeMode.On;
+    public Quartermaster.GearJudgeMode OutfitScore { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.OutfitScoreKey)?.OutfitScore ?? field; init; } = Quartermaster.GearJudgeMode.On;
 
     /// <summary>
     /// The whole-outfit search (<c>--outfit-search</c>; docs/rating.md, "The outfit search"): on by default, flipped by the same proof; it needs <see cref="OutfitScore"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.SearchNeedsScoreTodo"/> and
     /// reads off. Report writes the search's plan beside the set rule's and acts on the set rule's; on acts on the search's.
     /// </summary>
-    public Quartermaster.GearJudgeMode OutfitSearch { get; init; } = Quartermaster.GearJudgeMode.On;
+    public Quartermaster.GearJudgeMode OutfitSearch { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.OutfitSearchKey)?.OutfitSearch ?? field; init; } = Quartermaster.GearJudgeMode.On;
 
     /// <summary>
     /// The gear keep (<c>--gear-keep</c>; docs/rating.md, "The gear keep"): on by default; it needs <see cref="OutfitSearch"/>, and without it logs <see cref="Quartermaster.OutfitScoreDesk.KeepNeedsSearchTodo"/> and reads off.
     /// On, the keep alone decides what gear is banked, stored and sold. Report writes its lines with "would", and no gear is banked or stored.
     /// </summary>
-    public Quartermaster.GearJudgeMode GearKeep { get; init; } = Quartermaster.GearJudgeMode.On;
+    public Quartermaster.GearJudgeMode GearKeep { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.GearKeepKey)?.GearKeep ?? field; init; } = Quartermaster.GearJudgeMode.On;
 
     /// <summary>
     /// The gear keep's spare rule (<c>--gear-spares</c>; docs/rating.md, "The gear keep", "Spares"): report by default until a run proves it acting. Off keeps no stand-in; report holds the pieces the bar or the horizon
     /// would let go and says so; on lets them go.
     /// </summary>
-    public Quartermaster.GearJudgeMode GearSpares { get; init; } = Quartermaster.GearJudgeMode.Report;
+    public Quartermaster.GearJudgeMode GearSpares { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.GearSparesKey)?.GearSpares ?? field; init; } = Quartermaster.GearJudgeMode.Report;
 
     /// <summary>
     /// The all-around outfit for an outdoor ground (<c>--outfit-outdoor</c>; docs/rating.md, "Outdoors: the all-around outfit"): off by default until Dora's report and acting runs prove it. An outdoor ground has no map to rate, so
     /// the outfit score ranks her outfit there by the dungeon grounds of her ladder ahead of her. Report writes its verdicts with "would"; on acts. It needs <see cref="OutfitScore"/>.
     /// </summary>
-    public Quartermaster.GearJudgeMode OutfitOutdoor { get; init; } = Quartermaster.GearJudgeMode.Off;
+    public Quartermaster.GearJudgeMode OutfitOutdoor { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.OutfitOutdoorKey)?.OutfitOutdoor ?? field; init; } = Quartermaster.GearJudgeMode.Off;
 
     /// <summary>
     /// The outfit order's health key (<c>--outfit-armour</c>; docs/rating.md, "An outfit's score"): off by default, as a new rule of play. It needs <see cref="OutfitSearch"/>, and without it logs
     /// <see cref="Quartermaster.OutfitScoreDesk.ArmourNeedsSearchTodo"/> and reads off. Report logs the outfit the key would choose beside the search's own pick, which is acted on; on, the search orders by it.
     /// </summary>
-    public Quartermaster.GearJudgeMode OutfitArmour { get; init; } = Quartermaster.GearJudgeMode.Off;
+    public Quartermaster.GearJudgeMode OutfitArmour { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.OutfitArmourKey)?.OutfitArmour ?? field; init; } = Quartermaster.GearJudgeMode.Off;
 
     /// <summary>
     /// The outfit's re-check in the field (<c>--outfit-field</c>; docs/session.md section 65, "The re-check in the field"): off by default, a new rule of play; it needs <see cref="OutfitSearch"/> on, and without it logs
     /// <see cref="Quartermaster.OutfitScoreDesk.FieldNeedsSearchTodo"/> and reads off. Report logs the looted piece that would mark the outfit due and the quiet moment that would run the wear pick; on runs it.
     /// </summary>
-    public Quartermaster.GearJudgeMode OutfitField { get; init; } = Quartermaster.GearJudgeMode.Off;
+    public Quartermaster.GearJudgeMode OutfitField { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.OutfitFieldKey)?.OutfitField ?? field; init; } = Quartermaster.GearJudgeMode.Off;
 
     public const string OutfitScoreOption = "--outfit-score", OutfitSearchOption = "--outfit-search", GearKeepOption = "--gear-keep", GearSparesOption = "--gear-spares", OutfitOutdoorOption = "--outfit-outdoor", OutfitArmourOption = "--outfit-armour", OutfitFieldOption = "--outfit-field";
 
@@ -430,7 +438,7 @@ public sealed record AutopilotOptions
     /// M6 2 f (2-R1): <c>--fight-loot</c> as the fight reads it (<see cref="Scenarios.FightOptions.Loot"/>; the parser sets it from the fight's options). The gear floor is bought only on a loot trip (the resupply's <c>Gear</c> is the fight's loot), so with it off
     /// the audit names a short floor (<c>floor short, loot off: no trip</c>) and forces no trip that cannot buy. The default of a hand-built options object is true (the audit assumes the floor is buyable unless told loot is off); <see cref="FromArguments"/> always sets it.
     /// </summary>
-    public bool LootOn { get; init; } = true;
+    public bool LootOn { get => SettingsLive?.Tuning?.For(AutopilotSettingsFile.LootKey)?.Loot ?? field; init; } = true;
 
     /// <summary>M5 7 F23: <c>--fight-heal-damage-weight</c> as the fight reads it (the guard's heal pick is the fight's).</summary>
     public double HealDamageWeight { get; init; } = Vitals.HealPick.DefaultDamageWeight;

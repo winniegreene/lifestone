@@ -112,6 +112,12 @@ public sealed partial class ResupplyStationTests
                         break;
                     case FakeSendKind.PutItemInContainer:
                         var target = uint.Parse(s.Target!, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                        if (Inventory.Find(s.Guid).Kind == InventoryPlaceKind.SidePack)
+                        {
+                            r.Raw(AceM3Writers.PutObjInContainer(VendorRig.Player, ++_seq, s.Guid, target, (uint)s.Index, 1));
+                            break;
+                        }
+
                         var held = Inventory.Find(s.Guid).Kind == InventoryPlaceKind.Equipped;
                         if (held)
                         {
@@ -202,7 +208,7 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(ScenarioStatus.Succeeded, g.Run(run));
         Assert.Equal(g.Sceptre, g.Inventory.EquippedAt(HeldSlot)); // (m): wielded, never sent to the review pack first
         Assert.DoesNotContain(g.Home.Lines, l => l.Contains("packs: move 'Fire Sceptre'", StringComparison.Ordinal));
-        Assert.Equal(g.Kit, g.Inventory.Find(g.Wand).Container); // (k): the kit pack had room once the stones left
+        Assert.Equal(InventoryPlaceKind.MainPack, g.Inventory.Find(g.Wand).Kind); // The swap uses the free kit slot, then the sort removes the obsolete wand.
         Assert.Equal(0, g.Refusals);
         Assert.Equal(4, g.Stones.Count(s => g.Inventory.Contains(s))); // (d): the keep of 4 kept, 20 sold at Archmage Cindrue
         Assert.True(g.Home.Logged("gear stones (the visit's start): keep 0 charged and 4 empty of 24 (the keep is 4 stones, by efficiency); 20 empty to sell"));
@@ -225,7 +231,7 @@ public sealed partial class ResupplyStationTests
 
         Assert.Equal(1, g.Refusals);
         Assert.Equal(g.Sceptre, g.Inventory.EquippedAt(HeldSlot));
-        Assert.Equal(InventoryPlaceKind.InSidePack, g.Inventory.Find(g.Wand).Kind); // ACE's fallback put it in the main pack (rotation gear: not offered to the sale there); the sort after the buys took it to the kit pack
+        Assert.Equal(InventoryPlaceKind.MainPack, g.Inventory.Find(g.Wand).Kind); // The old wand has no combat pick and stays where ACE put it.
         Assert.True(g.Home.Logged("inventory: the server refused the move of a wielded item after it had unwielded it"));
         Assert.True(g.Home.Logged("the hands hold nothing now (the server's updates)"));
         Assert.True(g.Home.Logged("gear: the hands hold no caster after the refused move (ACE's fallback put 0x" + g.Wand.ToString("X8", CultureInfo.InvariantCulture)));

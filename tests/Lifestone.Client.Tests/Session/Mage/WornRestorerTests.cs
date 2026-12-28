@@ -70,6 +70,20 @@ public sealed class WornRestorerTests
         ImmutableDictionary<uint, string>.Empty, ImmutableDictionary<uint, uint>.Empty, [], null, null, null, null, null, null, null, null));
 
     [Fact]
+    public void A_mage_does_not_fill_free_coverage_with_a_cooking_ring_cloak()
+    {
+        const uint cloak = 0x80005BDC;
+        var r = new WorldActionRig();
+        r.H.State.Policy = Policies.ModelClimber();
+        r.Describe([new ContentDesc(cloak, 0)], []);
+        Obj(r, cloak, "Chevron Cloak", 44850, 4, 0x08000000, 0x20000, Player);
+        r.H.State.Appraisals.Add(Quartermaster.GrowingEquipmentTests.Read(cloak, 55, 2, proc: 1784), 0);
+        Run(r, new WornRestorer(GroundCatalog.Get("tusker-armory"), 110, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>(),
+            r.H.Log, "autopilot", "the start-up audit", new WornMemory()));
+        Assert.DoesNotContain(r.H.Net.Of(FakeSendKind.GetAndWieldItem), s => s.Guid == cloak);
+    }
+
+    [Fact]
     public void A_login_with_no_appraisal_of_the_review_packs_sceptres_appraises_them_and_wields_the_best_fire_one()
     {
         // M5 7 S2e: live at 16:21:53 UTC the restore logged "none of the 0 usable caster(s) held": the session held appraisals of the worn pieces only.
@@ -293,7 +307,7 @@ public sealed class WornRestorerTests
     {
         const uint Me = 0x50000001, Comp = 0x80001001, KitPack = 0x80001002, Review = 0x80001003;
         var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory());
-        PackLayout Layout(int main, int kit, int review) => PackLayout.Assign(Me, 102, main, [new(Comp, "Pack", 24, 0), new(KitPack, "Pack", 24, kit), new(Review, "Sack", 24, review)], [], rules, _ => false, _ => false);
+        PackLayout Layout(int main, int kit, int review) => PackLayout.Assign(Me, 102, main, [new(KitPack, "Pack", 24, kit), new(Comp, "Pack", 24, 0), new(Review, "Sack", 24, review)], [], rules, _ => false, _ => false);
 
         Assert.Equal(KitPack, HeldCaster.SwapPack(Layout(10, 23, 0), out var why));
         Assert.Equal("the kit pack 0x80001002 (1 free of 24)", why);

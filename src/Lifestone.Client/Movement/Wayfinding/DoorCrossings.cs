@@ -257,7 +257,15 @@ public static class DoorCrossings
     /// Stonehold's Pedestal Weak Spot 0x764D5029 (wcid 16919, a Door she can Use) stands 1.37 m in front of the sill of the doorway into 0x64D50131, beyond its own extent of 1.149 m (Setup 0x02000D55's
     /// selection sphere), and a walk to the Mammet Foundry Portal pressed on it with no door step (live 2026-12-03 13:27:16 UTC, game-lifestone.1.log: "object=0x764D5029", door_steps=0).
     /// </param>
-    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map, bool gates = false)
+    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map, bool gates = false) =>
+        MapCore(doors, rooms, map, gates, portalsOnly: false);
+
+    /// <summary>Match locked doors to room graph edges. An inset door's physical stop can be short of the
+    /// portal sill, which is the point shared by the two rooms.</summary>
+    internal static IReadOnlyList<DoorCrossing> RoomPortals(IReadOnlyList<NavDoor> doors, RoomGraph rooms) =>
+        MapCore(doors, rooms, null, gates: false, portalsOnly: true);
+
+    private static IReadOnlyList<DoorCrossing> MapCore(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map, bool gates, bool portalsOnly)
     {
         ArgumentNullException.ThrowIfNull(doors);
         var found = new List<DoorCrossing>();
@@ -285,26 +293,43 @@ public static class DoorCrossings
                 }
             }
 
+            // A door can span the middle of a corridor. A stop measured from the next sill can then
+            // be behind the closed door (Arcade Central), or miss the crossing altogether (Arcade North).
+            // Require passage along the door's normal on both sides, within its actual width.
+            var heading = Vector3.Transform(Vector3.UnitY, door.At.Frame.Orientation);
+            var flat = new Vector2(heading.X, heading.Y);
+            var normal = flat.LengthSquared() > 1e-6f ? Vector2.Normalize(flat) : Vector2.Zero;
+            var ahead = false;
+            var behind = false;
             if (rooms is not null && rooms.LandblockId == landblock)
             {
                 foreach (var c in CandidatesOf(rooms))
                 {
                     Consider(c);
+                    if (!portalsOnly && c.CellId == door.At.CellId && !door.Unusable && normal != Vector2.Zero)
+                    {
+                        var delta = c.Sill - door.At.Origin;
+                        var along = Vector2.Dot(new Vector2(delta.X, delta.Y), normal);
+                        if ((delta - (new Vector3(normal, 0f) * along)).LengthSquared() <= door.Radius * door.Radius)
+                        {
+                            ahead |= along > 0;
+                            behind |= along < 0;
+                        }
+                    }
                 }
             }
 
-            if (best is { } pick && bestDistance <= door.Radius)
+            if (ahead && behind)
+            {
+                found.Add(new DoorCrossing(door, landblock, door.At.CellId, door.At.Origin, normal, null, 0f));
+            }
+            else if (best is { } pick && bestDistance <= door.Radius)
             {
                 found.Add(new DoorCrossing(door, landblock, pick.CellId, pick.Sill, pick.Outward, pick.Lane, bestDistance));
             }
-            else if ((gates || !door.Unusable) && LandDefs.IsOutdoorCell(door.At.CellId))
+            else if (!portalsOnly && (gates || !door.Unusable) && LandDefs.IsOutdoorCell(door.At.CellId) && normal != Vector2.Zero)
             {
-                var heading = Vector3.Transform(Vector3.UnitY, door.At.Frame.Orientation);
-                var flat = new Vector2(heading.X, heading.Y);
-                if (flat.LengthSquared() > 1e-6f)
-                {
-                    found.Add(new DoorCrossing(door, landblock, door.At.CellId, door.At.Origin, Vector2.Normalize(flat), null, 0f));
-                }
+                found.Add(new DoorCrossing(door, landblock, door.At.CellId, door.At.Origin, normal, null, 0f));
             }
         }
 

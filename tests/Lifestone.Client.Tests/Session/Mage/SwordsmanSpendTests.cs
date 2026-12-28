@@ -276,7 +276,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     [RequiresDatsFact]
     public void The_war_mages_split_gives_the_plans_recorded_from_her_shares()
     {
-        const string Recorded = "97d49b38f674d816132a997389f6db7730cc51b930756b35d970066b731c2ea6";
+        const string Recorded = "2649215415b7c01c814c6e0c7315b4129f76db2b6d9ad436665bad3d91813703";
         var table = XpTableData.Load(fixture.Dats);
         var her = CharacterRole.WarMage;
         var text = new StringBuilder();
@@ -299,10 +299,10 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     /// The war mage's climbs to 126 by the same record: every level's sheet and every raise. The climber's file, and the sprint's, whose creation swaps Endurance and Coordination.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("climber", "off", "cdeda41744516e49ec0f9ed7e833c63e95984babd37c37ba11a22f14441f8a9d")]
-    [InlineData("climber", "all", "891abf1fe15ae0e030fc7d37c9d2f1c580c1c60d8e58bdf3712f62f6fc5748c2")]
-    [InlineData("sprint", "off", "71e27b664e64f5891a764a188ab575949ba1299acc03becbacf6b6d548a4325d")]
-    [InlineData("sprint", "all", "791df1698e8ab3b854cb6912f8d854f5e6e421e710b036d2e3b3303f44ae34fd")]
+    [InlineData("climber", "off", "e3ac4c1a3c3beb2f43285f5a10383e4f8c099fa07a8b957a7edf64aa818a4348")]
+    [InlineData("climber", "all", "c71c1ebe139eddd115a35451a347b0f14c955e40ce8649574e40c0d58f5dbf23")]
+    [InlineData("sprint", "off", "957ed0a0bd550ab8eaea42941683228a22212e2b5c36f3091b9d06d6c05496ce")]
+    [InlineData("sprint", "all", "829364ddf3a9fe7fb285a2148b2b5dd7a2e7f60c74c6b4d63ba5d71d5b20a643")]
     public void The_war_mage_spends_as_she_was_recorded(string file, string round, string sha256)
     {
         var climb = new SpendClimb(fixture.Dats, file == "sprint" ? Policies.ModelClimber() : Policies.Climber(), Round(round));
@@ -357,7 +357,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
             Assert.Equal(!mage, rule.LoreDecision.Line.Contains("TODO(fighter-spend-worth)", StringComparison.Ordinal));
 
             var walks = new RunSpendFacts(new WalkRecord(0.25, 0.5), "the test's", 1_000_000, "the test's", judge, BotApplies: false, static _ => false);
-            var run = RunSpend.Decide(climb.Table, q, walks, burden: 1_000, capacity: 15_000, pool: 5_000_000, owed: 0, LadderLoader.For(policy.Role).StatCap, allocation: 5_000_000, quicknessHere: 0, policy.Role.Split.Skills);
+            var run = RunSpend.Decide(climb.Table, q, walks, burden: 1_000, capacity: 15_000, pool: 5_000_000, owed: 0, LadderLoader.For(policy.Role).StatCap, allocation: 5_000_000, quicknessHere: 0, policy.Role.Split.Weighed);
             Assert.Equal(!mage, run.Loud);
             Assert.Equal(!mage, run.Line.Contains("TODO(fighter-spend-worth)", StringComparison.Ordinal));
             if (!mage)

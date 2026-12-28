@@ -549,7 +549,11 @@ internal static class Program
                     scenario = new LoginScenario(character: TestAccounts.WrenCharacter,
                         createCharacter: options.FreshCharacter ? TestAccounts.WrenCharacter : null,
                         skillClasses: intent.SkillAdvancementClasses,
-                        play: new WrenScenario(log, XpTableData.Load(dats), new HeadlessJourneyRunnerHost(dats, log), options.FreshCharacter, options.QuitAfter))
+                        play: new WrenScenario(log, XpTableData.Load(dats), new HeadlessJourneyRunnerHost(dats, log), options.FreshCharacter, options.QuitAfter,
+                            trainMelee: Environment.GetEnvironmentVariable("LIFESTONE_WREN_MELEE") != "0",
+                            questStore: new AutopilotFileCheckpointStore(Path.Combine(
+                                Environment.GetEnvironmentVariable("LIFESTONE_WREN_DIR") ?? Path.Combine(root, "cache", "wren"),
+                                Lifestone.Client.Session.Quests.QuestTimers.FileName(TestAccounts.WrenCharacter)))))
                     {
                         CreateIntent = intent,
                         RecreateWren = options.FreshCharacter,

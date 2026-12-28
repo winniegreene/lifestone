@@ -86,6 +86,10 @@ public sealed partial class AutopilotScenario
             return QuestNotOffered(key) ?? "no quest of the catalog has the key";
         }
 
+        if (key == WhisperingBlade.Key && !order && (!_options.QuestsByFile ||
+            _options.GroundRules?.Settings.QuestUseAt(key, level) != AutopilotQuestUse.Auto))
+            return "not-selected: Whispering Blade requires an explicit order or an automatic setting";
+
         if (!order && quest.Ladder is { } band && (level < band.FromLevel || level >= band.BeforeLevel))
         {
             return string.Create(CultureInfo.InvariantCulture, $"level-out-of-band: its ladder band is {band.FromLevel} to before {band.BeforeLevel}");

@@ -174,6 +174,25 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void A_line_spot_inside_the_walk_stop_radius_does_not_use_up_both_attempts_and_force_Harm()
+    {
+        var r = new Rig(known: BoltsAndHarm(), life: true);
+        r.Add(TuskerGuid, TuskerSlave, OtherFloorCell, 45);
+        var enemy = r.Add(VirindiGuid, Virindi, FloorCell, 30, "Virindi");
+        var walk = new FakeWalk { BlockedCell = FloorCell, TicksPerLeg = 3, TraceCells = [Den, OtherFloorCell, FloorCell] };
+        var spot = SpotAt(OtherFloorCell, 26);
+        walk.Floor.Add(SpotAt(OtherFloorCell, 20.8f));
+        walk.Floor.Add(spot);
+        walk.ClearFromCells.Add(OtherFloorCell);
+        var scenario = ToTheFight(r, r.Scenario(walk));
+        SpellAttack(r);
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+        Assert.True(enemy.Dead);
+        Assert.Equal([spot], walk.Spots);
+        Assert.DoesNotContain(HarmFour, r.CastSpells);
+    }
+
+    [Fact]
     public void M6_targeting_an_attacker_10_m_off_with_no_line_is_walked_to_a_spot_with_a_line_before_any_Harm_Other()
     {
         var r = new Rig(known: BoltsAndHarm(), life: true);
@@ -193,6 +212,36 @@ public sealed partial class FightScenarioTests
         Assert.Equal(0, scenario.LifeThroughCasts);
         Assert.DoesNotContain(HarmFour, r.CastSpells);
         Assert.Equal(1, LinesWith(r, "self-defence: a walk toward Virindi 0x80002001 at 0x01050303, 10 m off with no shot from here: to 0x010502E1 [100 26 30]"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_fleeting_line_to_a_stationary_attacker_keeps_the_firing_walk_but_a_closing_one_interrupts(bool closes)
+    {
+        var r = new Rig(known: BoltsAndHarm(), life: true);
+        r.Add(TuskerGuid, TuskerSlave, OtherFloorCell, 45);
+        var attacker = r.Add(VirindiGuid, Virindi, FloorCell, 39, "Virindi");
+        var walk = new FakeWalk { BlockedCell = FloorCell, TicksPerLeg = 5, TraceCells = [Den, OtherFloorCell, FloorCell] };
+        walk.Floor.Add(SpotAt(OtherFloorCell, 27));
+        walk.ClearFromCells.Add(OtherFloorCell);
+        var scenario = ToTheFight(r, r.Scenario(walk));
+
+        SpellAttack(r);
+        for (var i = 0; i < 80 && walk.Spots.Count == 0; i++) r.Frame(scenario);
+        Assert.Single(walk.Spots);
+        // One clear frame while crossing the doorway. From the stopped
+        // position the wall hides the target again unless it came to us.
+        if (closes) r.Move(VirindiGuid, Den, 23);
+        walk.BlockedCell = 0;
+        r.Frame(scenario);
+        walk.BlockedCell = FloorCell;
+        for (var i = 0; i < 200 && !attacker.Dead; i++) r.Frame(scenario);
+
+        Assert.True(attacker.Dead);
+        Assert.Single(walk.Spots);
+        Assert.Equal(closes ? 1 : 0, LinesWith(r, "self-defence: the walk is dropped; 0x80002001"));
+        Assert.Equal(0, scenario.LifeThroughCasts);
     }
 
     [Fact]

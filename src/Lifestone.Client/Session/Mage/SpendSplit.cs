@@ -108,14 +108,23 @@ public sealed record SpendSplit
     /// <summary><see cref="Rest"/> in the log's words.</summary>
     public required string RestWords { get; init; }
 
-    /// <summary>The skills the experience raises by the shares: what a rank of them is worth is what the other uses of the experience are weighed against.</summary>
+    /// <summary>The skills the experience raises by the shares.</summary>
     public required IReadOnlyList<uint> Skills { get; init; }
+
+    /// <summary>Of <see cref="Skills"/>, those whose ranks the other uses of the experience are weighed against, and whose cantrips are looked for: all of them, but a mage's magic skills alone.</summary>
+    public IReadOnlyList<uint> Weighed { get => field ?? Skills; init; }
 
     /// <summary>Whether the experience may go to a stat at all, whatever a plan lists. A rule that buys a stat before the shares names its own exceptions (<see cref="XpSpendRule"/>).</summary>
     public required Func<MageStatKind, uint, bool> MayRaise { get; init; }
 
     /// <summary>The skills the credits train after creation: each is out of the plan while it is untrained.</summary>
     public required IReadOnlyList<uint> TrainedLater { get; init; }
+
+    /// <summary>The skills that split the two enchantments' part of the first share evenly with them, by the experience each has had, once they are trained (<see cref="MageShares.Climber"/>). Empty: none.</summary>
+    public IReadOnlyList<StatTarget> Evened { get; init; } = [];
+
+    /// <summary>Every skill that is out of the plan while it is untrained.</summary>
+    public IEnumerable<uint> OutWhileUntrained => TrainedLater.Concat(Evened.Select(t => t.Id));
 
     /// <summary>The own buffs whose ranks are bought before the shares. Null: the next buff level is bought inside the share that holds its skill (<see cref="BuffReach.Push"/>).</summary>
     public OwnBuffRanks? OwnBuffs { get; init; }
@@ -186,8 +195,10 @@ public sealed record SpendSplit
             Rest = [.. magic.Select(m => (m.Kind, m.Id)), (MageStatKind.Vital, MageTemplate.MaxMana)],
             RestWords = "her magic",
             Skills = MageTemplate.ClimberSpendSkills,
+            Weighed = MageTemplate.ClimberMagicSkills,
             MayRaise = MageTemplate.OnClimberList,
             TrainedLater = MageTemplate.TrainedLater,
+            Evened = ReferenceEquals(shares, MageShares.Climber) ? [Skill(MageTemplate.MeleeDefense, specialized: build == MageBuild.Gate126), Skill(MageTemplate.MagicDefense, specialized: false)] : [],
             Shares = shares,
         };
     }

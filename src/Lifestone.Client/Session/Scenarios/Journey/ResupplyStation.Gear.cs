@@ -18,6 +18,61 @@ public sealed partial class ResupplyRun
     /// <summary>The most appraisals the gear phase asks for in one visit.</summary>
     public const int GearAppraisalCap = 40;
 
+    // Run before the ordinary gear pass. A backlog can exceed its 40-item cap.
+    // Only a verified, unlocked colour is eligible, and one tool use must resolve
+    // on the same held item before another may begin.
+    internal IEnumerable<ActionHandle?> ReviewSigils()
+    {
+        var state = S.State;
+        foreach (var slot in new[] { GrowingEquipment.BlueSlot, GrowingEquipment.YellowSlot })
+        {
+            var pieces = GrowingEquipment.PackedSigils(state, slot).ToArray();
+            if (pieces.Length == 0) continue;
+            if (!GrowingEquipment.SigilUnlocked(state, slot))
+            {
+                if (slot != GrowingEquipment.BlueSlot || pieces.Length <= GrowingEquipment.ReviewBatch) continue;
+                foreach (var item in pieces.Where(GrowingEquipment.SealedBlue))
+                    if (!Appraised(item.Guid)) yield return S.Actions.Identify(item.Guid, ActionSource.Host);
+                var surplus = GrowingEquipment.SigilSurplus(state);
+                Log($"Aetheria: {pieces.Count(p => surplus.Contains(p.Guid))}/{pieces.Length} sealed blue cap 1 eligible for sale before unlock");
+                continue;
+            }
+            var ids = new List<uint>();
+            GearInventory.Collect(state, ids);
+            var stone = ids.FirstOrDefault(id => state.Objects.TryGet(id, out var obj)
+                && obj.Weenie.WeenieClassId == Quests.MageMilestones.Reveal);
+            var reviewed = 0;
+            foreach (var piece in pieces)
+            {
+                var id = piece.Guid;
+                bool Revealed() => state.Self.Inventory.Find(id).Held && state.Objects.TryGet(id, out var live)
+                    && live.Name == "Aetheria" && live.Weenie.ValidLocations == slot
+                    && GrowingEquipment.SigilSlotFor(live.Weenie.WeenieClassId) == slot;
+                var reveal = piece.Name == "Coalesced Aetheria";
+                if (reveal)
+                {
+                    if (stone == 0 || !state.Self.Inventory.Contains(stone) || !state.Self.Inventory.Contains(id)
+                        || Wardrobe.For(state).IsPinned(id)) continue;
+                    yield return S.Actions.UseWithTarget(stone, id, ActionSource.Host);
+                    foreach (var h in Until(Revealed, 12)) { yield return h; }
+                    if (!Revealed())
+                    {
+                        Log($"Aetheria: reveal of 0x{id:X8} unconfirmed, deferring the rest");
+                        yield break;
+                    }
+                }
+
+                if (!Revealed()) continue;
+                if (reveal || !Appraised(id))
+                    yield return S.Actions.Identify(id, ActionSource.Host);
+                if (state.Objects.TryGet(id, out var item) && SelfEquipJudge.CandidateOf(state, item) is { } gear
+                    && GrowingEquipment.Read(gear) is not null) reviewed++;
+            }
+
+            Log($"Aetheria: reviewed {reviewed}/{pieces.Length} packed for slot 0x{slot:X8}, keeping two spares after equip");
+        }
+    }
+
     /// <summary>The items the sorts moved to their pack.</summary>
     public int PackMoves { get; private set; }
 
@@ -81,6 +136,7 @@ public sealed partial class ResupplyRun
             }
         }
 
+        _packRules = PackRules.ForSort(S.State, ground, Packs, Context.Spells);
         var layout = Layout(ground);
         Log(Text($"packs: layout ({why}): {layout.Why}; {layout.SlotsLine()}"));
         var stays = new List<string>();
@@ -126,6 +182,10 @@ public sealed partial class ResupplyRun
     internal IEnumerable<ActionHandle?> GearPhase(HuntingGround ground)
     {
         Stage = "gear";
+        if (_options.Kit is null && S.State.Policy.WarLadder)
+        {
+            foreach (var h in ReviewSigils()) { yield return h; }
+        }
         OutfitScoreDesk.For(S.State).Settle(ground); // --outfit-score: its reference pack is worked out while the gear phase appraises and sorts
         foreach (var h in AppraiseGear()) { yield return h; }
 
@@ -155,6 +215,7 @@ public sealed partial class ResupplyRun
 
     private SelfEquipJudge? _judge;
     private GearScoreNotes? _gearNotes;
+    private readonly Dictionary<uint, bool> _growingAppraised = [];
 
     /// <summary>
     /// The self-equip's judge for the ground's plan: its war element and the keep-aside block's useful cantrips, made once a run. M6 2 b (<c>m5-self-equip-element</c>, slice a's <see cref="SelfEquipJudge.ElementOf(string?, string?, out string)"/>):
@@ -180,29 +241,50 @@ public sealed partial class ResupplyRun
     private IEnumerable<ActionHandle?> AppraiseGear()
     {
         var asked = 0;
-        var wanted = new List<uint>();
+        var wanted = new List<(uint Guid, bool GrowingWorn)>();
         foreach (var e in S.State.Self.Inventory.Equipped)
         {
-            wanted.Add(e.Guid);
+            wanted.Add((e.Guid, _options.Kit is null && GrowingEquipment.OwnsSlot(e.Location)));
         }
 
-        foreach (var item in PackLayout.Items(S.State))
+        var packItems = PackLayout.Items(S.State);
+        foreach (var item in packItems)
         {
-            if (KeepAsideRule.NeedsAppraisal(item.ItemType) || (item.ItemType & PackRules.ManaStoneType) != 0)
+            if (S.State.Objects.TryGet(item.Guid, out var obj) && GrowingEquipment.OwnsSlot(obj.Weenie.ValidLocations ?? 0))
             {
-                wanted.Add(item.Guid);
+                wanted.Add((item.Guid, false));
             }
         }
 
-        foreach (var guid in wanted)
+        foreach (var item in packItems)
         {
-            if (asked >= GearAppraisalCap || Appraised(guid))
+            if (KeepAsideRule.NeedsAppraisal(item.ItemType) || (item.ItemType & PackRules.ManaStoneType) != 0)
+            {
+                wanted.Add((item.Guid, false));
+            }
+        }
+
+        foreach (var (guid, growingWorn) in wanted.DistinctBy(w => w.Guid))
+        {
+            if (asked >= GearAppraisalCap)
+            {
+                break;
+            }
+
+            var refresh = growingWorn && _growingAppraised.TryAdd(guid, false);
+            if (!refresh && Appraised(guid))
             {
                 continue;
             }
 
             asked++;
-            yield return S.Actions.Identify(guid, ActionSource.Host);
+            var identify = S.Actions.Identify(guid, ActionSource.Host);
+            yield return identify;
+            if (refresh && GrowingEquipment.Growth.Read(identify.Result?.Appraisal) is { } growth)
+            {
+                _growingAppraised[guid] = true;
+                Log(Text($"growing gear: worn 0x{guid:X8}, item rank {growth.Rank}/{growth.Cap}, {growth.TotalXp} item XP at appraisal"));
+            }
         }
 
         Log(Text($"gear: appraised {asked} worn or held piece(s) (at most {GearAppraisalCap} a visit)"));
@@ -272,7 +354,8 @@ public sealed partial class ResupplyRun
         judge = WithWearTerms(ground, judge, "the gear phase");
         foreach (var candidate in HeldCandidates())
         {
-            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped)
+            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped
+                || GrowingEquipment.OwnsSlot(candidate.ValidLocations))
             {
                 continue;
             }
@@ -342,6 +425,42 @@ public sealed partial class ResupplyRun
                     Log(Text($"gear: '{candidate.Name}' 0x{candidate.Guid:X8} to the review pack 0x{pack.Guid:X8}: {Describe(move)}"));
                 }
             }
+        }
+
+        foreach (var h in GrowEquipment()) { yield return h; }
+    }
+
+    private IEnumerable<ActionHandle?> GrowEquipment()
+    {
+        if (_options.Kit is not null)
+        {
+            yield break;
+        }
+
+        foreach (var slot in new[] { GrowingEquipment.CloakSlot, GrowingEquipment.BlueSlot, GrowingEquipment.YellowSlot })
+        {
+            if (S.State.Self.Inventory.Equipped.Any(e => (e.Location & slot) != 0 && !_growingAppraised.GetValueOrDefault(e.Guid)))
+            {
+                Log(Text($"growing gear: keeping the item at 0x{slot:X8} until its growth is appraised"));
+                continue;
+            }
+
+            foreach (var h in GrowingEquipment.WearBest(S, slot, Log, Worn)) { yield return h; }
+        }
+
+        void Worn(bool replaced)
+        {
+            if (replaced)
+            {
+                EquipReplaced++;
+            }
+            else
+            {
+                EquipWorn++;
+            }
+
+            SelfEquips++;
+            PackTally.AddEquip();
         }
     }
 
@@ -966,7 +1085,8 @@ public sealed partial class ResupplyRun
         var skills = OutfitSkills();
         foreach (var candidate in HeldCandidates())
         {
-            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped || (candidate.ItemType & SelfEquipJudge.CasterType) != 0)
+            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped
+                || (candidate.ItemType & SelfEquipJudge.CasterType) != 0 || GrowingEquipment.OwnsSlot(candidate.ValidLocations))
             {
                 continue; // a caster is the one pick's (above)
             }
@@ -1045,6 +1165,8 @@ public sealed partial class ResupplyRun
         }
 
         foreach (var h in ArmourSetPass(ground, judge)) { yield return h; } // the whole-set search over everything she owns, and the swap when the set is in her packs (ResupplyStation.ArmourSet.cs)
+
+        foreach (var h in GrowEquipment()) { yield return h; }
 
         if (!HeldCaster.Held(S.State) && _noCaster is null)
         {

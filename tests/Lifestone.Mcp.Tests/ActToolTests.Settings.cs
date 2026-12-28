@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Mcp.Run;
 using Lifestone.Mcp.Tools;
+using Lifestone.Mcp.Web;
 
 namespace Lifestone.Mcp.Tests;
 
@@ -11,6 +12,34 @@ namespace Lifestone.Mcp.Tests;
 /// </summary>
 public sealed partial class ActToolTests
 {
+    [Fact]
+    public async Task Gear_refresh_is_private_to_the_owner_page_and_sends_no_path_or_edit()
+    {
+        WriteStatus();
+        var tools = Tools(McpRole.Owner);
+        Assert.DoesNotContain(tools.All, t => t.Name == "gear_reload");
+        var api = new GearApi([.. tools.All, tools.GearReload], null);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var body = """{"guid":"0x50000001","boot":"23"}"""u8.ToArray();
+        Assert.Equal(400, (await api.PostAsync("/api/autopilot/reload", """{"guid":"0x50000001","boot":"23","path":"elsewhere"}"""u8.ToArray(), cancel.Token)).Status);
+        var other = Tools(McpRole.Director);
+        var denied = await new GearApi([other.GearReload], null).PostAsync("/api/autopilot/reload", body, cancel.Token);
+        Assert.False(denied.Body["ok"]!.GetValue<bool>());
+
+        foreach (var preview in new[] { true, false })
+        {
+            var post = api.PostAsync(preview ? "/api/autopilot/check" : "/api/autopilot/reload", body, cancel.Token);
+            var file = await WaitForInboxFile(cancel.Token);
+            var order = ParseOrder(await DeskFiles.ReadAsync(file, cancel.Token), InboxWriter.Settings);
+            Assert.Equal(("owner", GearApi.Why, preview), (order.By, order.Why, order.DryRun));
+            Assert.Equal(("reload", "0x50000001", "23"), (order.ArgText("action"), order.ArgText("character"), order.ArgText("boot")));
+            Assert.Null(order.ArgText("key"));
+            WriteReport(order.Id, InboxWriter.Settings, preview ? "checked" : "done", preview ? "dry-run" : "queued", """{"lines":["Saved settings"],"revision":1}""");
+            Assert.Equal("Saved settings", (await post).Body["answer"]!["evidence"]!["lines"]![0]!.GetValue<string>());
+            await DeskFiles.DeleteAsync(file, cancel.Token);
+        }
+    }
+
     [Fact]
     public async Task Set_setting_reads_the_line_here_first_then_writes_one_settings_order_and_the_desks_report_is_its_answer()
     {

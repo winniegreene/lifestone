@@ -54,10 +54,10 @@ public sealed class WrenTests
     }
 
     [Fact]
-    public void Workshop_rounds_are_free_only_for_Wren_and_only_for_workshop_words()
+    public void Only_Wren_gets_the_waiver_for_workshop_and_sword_rounds()
     {
         var wren = new BuffBotCaller(MonarchId, TestAccounts.WrenCharacter, BuffBotWire.FeeLevel);
-        foreach (var word in new[] { "leadership", "armor-tinkering", "weapon-tinkering", "all" })
+        foreach (var word in new[] { "leadership", "armor-tinkering", "weapon-tinkering", "sword", "melee", "all", "tusker", "wasp" })
         {
             Assert.True(BotTells.TryHook(word, out var hook, out _));
             var profile = hook.Profile;
@@ -66,13 +66,33 @@ public sealed class WrenTests
             {
                 var desk = new BuffBotDesk(BuffBotLedger.Outfit());
                 desk.Hear(caller, new BuffBotHook(BuffBotHookKind.Word, profile), 1);
-                Assert.Equal(caller == wren && word != "all", desk.Round != null);
+                var free = caller == wren && word is "leadership" or "armor-tinkering" or "weapon-tinkering" or "sword" or "melee";
+                Assert.Equal(free, desk.Round != null);
+                if (free) Assert.False(desk.Round!.Charged);
             }
         }
         Assert.Equal(["Focus Self", "Endurance Self", "Armor Tinkering Expertise Self"],
             BuffBotWire.ArmorTinkering.Lines.Select(l => l.Line));
         Assert.Equal(["Focus Self", "Strength Self", "Weapon Tinkering Expertise Self"],
             BuffBotWire.WeaponTinkering.Lines.Select(l => l.Line));
+    }
+
+    [Fact]
+    public void A_queued_sword_round_keeps_Wrens_existing_credit_even_if_interrupted()
+    {
+        var desk = new BuffBotDesk(BuffBotLedger.Outfit());
+        var wren = new BuffBotCaller(MonarchId, TestAccounts.WrenCharacter, BuffBotWire.FeeLevel);
+        desk.Hear(wren, new BuffBotHook(BuffBotHookKind.Give), 0);
+        var ask = new BuffBotHook(BuffBotHookKind.Word, BuffBotWire.Sword);
+        desk.Hear(new BuffBotCaller(Stranger, "Other", 10), ask, 1);
+        desk.Hear(wren, ask, 2);
+        desk.RoundEnded(BuffBotRoundEnd.Completed, null, 100);
+        Assert.Equal(wren, desk.Round!.Caller);
+        Assert.Same(BuffBotWire.Sword, desk.Round.Profile);
+        Assert.False(desk.Round.Charged);
+        Assert.Equal(1, desk.Ledger.CreditsOf(MonarchId));
+        desk.RoundEnded(BuffBotRoundEnd.OutOfReach, "40 m", 101);
+        Assert.Equal(1, desk.Ledger.CreditsOf(MonarchId));
     }
 
     [Fact]

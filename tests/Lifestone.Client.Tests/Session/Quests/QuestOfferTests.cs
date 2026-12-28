@@ -15,10 +15,11 @@ public sealed class QuestOfferTests
     /// <summary>The files of the war mage's list, in its order. A file for another kind of character never joins it.</summary>
     private static readonly string[] Hers =
     [
-        "academy-skip", "academy", "aidene-iron-spined-chittick-kill-task", "atlan-wand", "blood-shreth-kill-task", "burun-history", "diamond-heart-trade", "four-stones-of-jojii", "kleeoh-waterfall-access", "lady-aerfalle-easy",
-        "lubziklan-stolen-goods", "massein-mosswart-kill-task", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone", "nen-ai-pet-drudge", "oorjit-crystalline-wisp-kill-task",
-        "pathwarden", "repaired-shadow-stone", "rothe-tumerok-kill-task", "shield-of-yanshi", "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager",
-        "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "worcer-heirlooms", "zahir-elemental-kill-task",
+        "academy-skip", "academy", "aidene-iron-spined-chittick-kill-task", "atlan-wand", "bellas-augmentation-gem", "blood-shreth-kill-task", "blue-aetheria", "burun-history", "chasing-oswald", "diamond-heart-trade",
+        "four-stones-of-jojii", "golden-chest", "kleeoh-waterfall-access", "lady-aerfalle-easy", "lubziklan-stolen-goods", "massein-mosswart-kill-task", "menhir-research", "minor-shivering-stone", "minor-smoldering-stone",
+        "minor-sparking-stone", "minor-stinging-stone", "monroe-stipend", "nen-ai-pet-drudge", "oorjit-crystalline-wisp-kill-task", "pathwarden", "repaired-shadow-stone", "rothe-tumerok-kill-task", "shield-of-yanshi",
+        "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager", "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "whispering-blade",
+        "worcer-heirlooms", "yellow-aetheria", "zahir-elemental-kill-task",
     ];
 
     private static IEnumerable<string> Keys(IEnumerable<Quest> quests) => quests.Select(q => q.Key);
@@ -100,15 +101,15 @@ public sealed class QuestOfferTests
 
         Assert.Equal(HisByLevel, changes);
         Assert.Equal(
-            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill],
+            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill, QuestStepKind.Confirm],
             his.SelectMany(q => q.Steps).Select(s => s.Kind).Distinct().Order());
         Assert.All(his.SelectMany(q => q.Steps), s => Assert.True(s is { RecipeSkill: null, Spell: null, Traps: null or { Count: 0 } }));
     }
 
     private static readonly string[] HisByLevel =
     [
-        "1: +academy +academy-skip +blood-shreth-kill-task +four-stones-of-jojii +minor-shivering-stone +minor-sparking-stone +minor-stinging-stone +pathwarden +tusk-female +tusker-guard-kill-task",
-        "5: +nen-ai-pet-drudge +tusk-male +worcer-heirlooms",
+        "1: +academy +academy-skip +blood-shreth-kill-task +four-stones-of-jojii +golden-chest +minor-shivering-stone +minor-sparking-stone +minor-stinging-stone +monroe-stipend +pathwarden +tusk-female +tusker-guard-kill-task",
+        "5: +nen-ai-pet-drudge +tusk-male +whispering-blade +worcer-heirlooms",
         "10: -worcer-heirlooms",
         "12: +lubziklan-stolen-goods +tusk-crimsonback",
         "15: +tusk-goldenback",
@@ -120,12 +121,14 @@ public sealed class QuestOfferTests
         "35: +massein-mosswart-kill-task",
         "40: +rothe-tumerok-kill-task +tusk-guard",
         "45: +zahir-elemental-kill-task",
-        "50: +tusk-armored",
+        "50: +menhir-research +tusk-armored",
         "53: +aidene-iron-spined-chittick-kill-task",
         "60: +tusk-rampager",
-        "75: +minor-smoldering-stone",
+        "75: +blue-aetheria +minor-smoldering-stone",
         "80: +kleeoh-waterfall-access +oorjit-crystalline-wisp-kill-task",
+        "90: +chasing-oswald",
         "100: +shield-of-yanshi",
+        "125: +bellas-augmentation-gem",
         "126: -minor-smoldering-stone",
     ];
 

@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.World;
+using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -22,6 +23,16 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed class PortalAnswerTests
 {
     private static readonly TravelRoutes Routes = TravelRoutes.Default;
+
+    [Fact]
+    public void A_portal_directly_below_the_Chasm_landing_still_requires_the_walk_down()
+    {
+        var landing = new CellFrame(0x5D4A0342, new AcFrame(new Vector3(70f, -18.43f, 0f), Quaternion.Identity));
+        var portal = new Vector3(65.89f, -20.06f, -65.995f);
+        Assert.False(TravelLeg.NearPortal(landing, 0x5D4A010B, portal));
+        Assert.True(TravelLeg.NearPortal(landing, 0x5D4A010B, portal with { Z = 0f }));
+        Assert.False(TravelLeg.NearPortal(landing, 0x5D4B010B, portal with { Z = 0f }));
+    }
 
     private static readonly (uint Cell, Vector3 At) NetworkDrop = (0x00070133, new Vector3(60f, -70f, 0.005f));
 

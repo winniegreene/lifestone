@@ -297,16 +297,27 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         chat.Main.ProcessCommand();
         chat.Main.TypeIntoEntry("/auto");
         chat.Main.ProcessCommand();
+        chat.Main.TypeIntoEntry("/auto check");
+        chat.Main.ProcessCommand();
+        chat.Main.TypeIntoEntry("/auto reload");
+        chat.Main.ProcessCommand();
         rig.Frame();
-        Assert.Equal(["stop", "auto"], calls);
+        Assert.Equal(["stop", "auto", "check", "reload"], calls);
         Assert.Contains("the stop answer", chat.Main.LogText, StringComparison.Ordinal);
         Assert.Contains("the auto answer", chat.Main.LogText, StringComparison.Ordinal);
-        Assert.Equal((0, 3, 1), (chat.TalkSent, chat.CommandsRun, chat.CommandsDeclined)); // nothing went to the server; only the unwired /stop was a line alone
+        Assert.Contains("the reload answer", chat.Main.LogText, StringComparison.Ordinal);
+        Assert.Equal((0, 5, 1), (chat.TalkSent, chat.CommandsRun, chat.CommandsDeclined)); // only the unwired /stop was declined
         Assert.Null(chat.LastTalk);
     }
 
     private sealed class Controls(List<string> calls) : IAutopilotChatControls
     {
+        public IReadOnlyList<string> Settings(string action)
+        {
+            calls.Add(action);
+            return [$"the {action} answer"];
+        }
+
         public string Stop()
         {
             calls.Add("stop");

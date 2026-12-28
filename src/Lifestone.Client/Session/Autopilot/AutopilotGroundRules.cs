@@ -46,12 +46,14 @@ public sealed class AutopilotGroundRules
         var cheatFree = policy.CheatFree;
         Restock = settings.Restock == AutopilotRestock.Grant && cheatFree ? AutopilotRestock.Trip : settings.Restock;
         SalvageWants = settings.SalvageWants.Where(w => w.Value is not null).ToDictionary(w => w.Key, w => w.Value!);
+        Figures = Contracts.OwnerFigures.Of(settings);
         _committed = committed;
         _catalog = catalog;
         _holdOverride = holdOverride;
         _questDefaults = AutopilotSettingsFile.QuestDefaults(policy.Role).ToDictionary(q => q.Key, q => q.Value, StringComparer.Ordinal);
         var notes = new List<string>();
         Ladder = Banded(committed, settings, catalog, notes).WithPlanCastChance(settings.PlanCastChance); // her plan cast chance, the settings file's
+        RefusedRanges = [.. notes];
         if (holdOverride is not null)
         {
             notes.Add($"{AutopilotOptions.HoldGroundsOption}={string.Join(",", holdOverride.Order(StringComparer.Ordinal))} overrides the settings file {file} for the ladder this run: the ladder holds the grounds it names, and no others");
@@ -107,6 +109,8 @@ public sealed class AutopilotGroundRules
     /// <summary>The materials of <c>[Salvage]</c> not set to <c>off</c>, by ACE's material id.</summary>
     public IReadOnlyDictionary<uint, Quartermaster.SalvageWant> SalvageWants { get; }
 
+    internal Contracts.OwnerFigures Figures { get; }
+
     /// <summary>The settings file's name, for the lines.</summary>
     public string File { get; }
 
@@ -126,6 +130,8 @@ public sealed class AutopilotGroundRules
     public string? QuestsLeftOut => QuestCatalog.NotFor(Policy.Role) is { Count: > 0 } left
         ? $"quests left out for {Policy.Role.Title}, whoever asks for them: {string.Join("; ", left.Select(n => $"{n.Quest.Key}: {n.Why}"))}"
         : null;
+
+    internal IReadOnlyList<string> RefusedRanges { get; }
 
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>
     public IReadOnlyList<string> LadderHeld { get; }
@@ -247,8 +253,7 @@ public sealed class AutopilotGroundRules
     public Ladder Over(Ladder ladder) => ReferenceEquals(ladder, _committed) ? Ladder : ladder;
 
     /// <summary>
-    /// Notes each of <see cref="LadderHeld"/> in <paramref name="holds"/> as held for the process (<see cref="ApproachHolds.NoteLaunch"/>), as a ground named by <c>--autopilot-hold-grounds</c> is: every check and way out of
-    /// the ladder then holds it by name and hunts the rung's next allowed alternate or the rung below. Under that option's override its own grounds are noted already. Returns the grounds noted now.
+    /// Replaces the file's restrictions, leaving the command line's holds in force. Returns newly held grounds.
     /// </summary>
     /// <param name="holds">The process's holds (<see cref="AutopilotOptions.ApproachHolds"/>).</param>
     public IReadOnlyList<string> NoteHolds(ApproachHolds holds)
@@ -259,16 +264,8 @@ public sealed class AutopilotGroundRules
             return [];
         }
 
-        var noted = new List<string>();
-        foreach (var ground in LadderHeld)
-        {
-            if (holds.LaunchHeldOf(ground) is null)
-            {
-                holds.NoteLaunch(ground, Refusal(ground, GroundTaker.Ladder)!);
-                noted.Add(ground);
-            }
-        }
-
+        var noted = LadderHeld.Where(g => holds.LaunchHeldOf(g) is null).ToList();
+        holds.SetFileHolds(LadderHeld.ToDictionary(g => g, g => Refusal(g, GroundTaker.Ladder)!, StringComparer.Ordinal));
         return noted;
     }
 

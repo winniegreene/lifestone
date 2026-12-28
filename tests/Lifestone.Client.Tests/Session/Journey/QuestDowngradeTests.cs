@@ -133,6 +133,8 @@ public sealed class QuestDowngradeTests
 
         public void Holds(uint guid, uint wcid, string name) => Rig.PackItem(guid, wcid, name);
 
+        public bool HerbsReserved { get; private set; }
+
         public (QuestRun Run, ScenarioStatus Status) Run(Quest? quest = null, bool jobsDone = true, Lifestone.Client.Session.Travel.TravelRoutes? routes = null)
         {
             var context = Rig.Context(routes: routes);
@@ -145,6 +147,7 @@ public sealed class QuestDowngradeTests
             }
 
             var (run, status) = Rig.Run(new QuestRun(context, quest ?? DowngradeSkills.Of(Row, Way), JourneyPlans.FromHome, null), pump: Shops.Pump);
+            HerbsReserved = context.QuestTimersInUse.TempleHerbsPending;
             return ((QuestRun)run, status);
         }
 
@@ -167,6 +170,7 @@ public sealed class QuestDowngradeTests
 
         Assert.True(status == ScenarioStatus.Succeeded, t.Dump);
         Assert.True(run.QuestDone);
+        Assert.False(t.HerbsReserved);
         Assert.Single(t.Rig.Lines("downgrade: the way in: 1 of 2 herbs held, 1 to buy from Archmage Cindrue at 14 each (14; coin 1000, notes 0)"));
         Assert.Equal(1, t.Shops.Buys); // Bistort bought; Comfrey held, not bought
         Assert.Single(t.Rig.Lines("buy: Comfrey (767) is held (1): not bought"));
@@ -213,6 +217,7 @@ public sealed class QuestDowngradeTests
         var wrong = new Temple(MageTemplate.Alchemy, 2) { GuardianWants = "Comfrey" }; // he names Yanoi (Bistort) but his stamp asks for another
         var (given, _) = wrong.Run();
         Assert.True(given.FailName == "downgrade:wrong-herb", wrong.Dump);
+        Assert.True(wrong.HerbsReserved);
         Assert.Equal("The Guardian of the Temple of Forgetfulness turned her away: \"That is not what I asked for! Try again!\"", wrong.Said(given));
         Assert.False(wrong.GemUsed);
     }
@@ -304,6 +309,32 @@ public sealed class QuestDowngradeTests
         var (taken, _) = placed.Run(QuestCatalog.Get("downgrade-alchemy"));
         Assert.NotEqual("downgrade:no-route", taken.FailName);
         Assert.Contains(placed.Rig.Lines("downgrade"), l => l.Contains("downgrade: check before: Alchemy", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Sanctum_taken_on_contact_or_before_a_resume_never_sends_her_back_to_the_portal(bool resume)
+    {
+        var t = new Temple(MageTemplate.Alchemy, 2);
+        var drop = t.Way.SanctumDrop;
+        var start = resume ? drop : t.Way.Drop;
+        t.Rig.Put(start.Cell, start.Point!.Value);
+        t.Rig.Travel.TakenOnContact = request =>
+        {
+            if (request.ObjectGuid != Sanctum) return false;
+            t.Rig.Teleport(drop.Cell, drop.Point!.Value);
+            return true;
+        };
+
+        var (run, status) = t.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded, t.Dump);
+        Assert.True(run.QuestDone);
+        Assert.Equal(resume ? 0 : 1, t.Rig.Travel.Requests.Count(r => r.ObjectGuid == Sanctum));
+        Assert.DoesNotContain("use:75D483EC", t.Rig.Events);
+        Assert.Contains(t.Rig.Travel.Requests, r => r.ObjectGuid == Warden);
+        Assert.Single(t.Rig.Lines("use: already at the drop of Inner Sanctum"));
     }
 
     [Fact]

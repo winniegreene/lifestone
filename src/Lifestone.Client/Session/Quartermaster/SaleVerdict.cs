@@ -96,8 +96,10 @@ public sealed record SaleContext
     /// <summary>Why her gear rules need a caster (<see cref="CasterKeep"/>, by guid), or null when they do not.</summary>
     public required Func<uint, string?> CasterNeed { get; init; }
 
-    /// <summary>A Fire Rending spare for Wren. The handoff checks all other sale rules independently.</summary>
+    /// <summary>A rending spare for Wren. The handoff checks all other sale rules independently.</summary>
     public Func<WorldObject, bool> FireReserve { get; init; } = static _ => false;
+    internal Func<WorldObject, bool> CombatCloak { get; init; } = static _ => false;
+    internal Func<uint, bool> SigilSurplus { get; init; } = static _ => false;
 
     /// <summary>Armor for Wren to wear while tinkering, after Qwinnie's own wardrobe has first choice.</summary>
     public Func<WorldObject, bool> WorkArmor { get; init; } = static _ => false;
@@ -253,6 +255,8 @@ public sealed record SaleContext
                 saleBurden,
                 (guid, item) => !book.Memory.KeptAside.Contains(guid) && book.OrderKept(item.Weenie.WeenieClassId) is null && !book.OrderPinned(guid) && SaleVerdict.Unsellable(guid, item, noCasters) is null); // a kept or pinned drink is no surplus: the trip skips its cut too
         });
+        var reserve = new Lazy<HashSet<uint>>(() => Scenarios.WrenCasters.Shortlist(state).Select(c => c.Id).ToHashSet());
+        var sigils = new Lazy<HashSet<uint>>(() => GrowingEquipment.SigilSurplus(state));
         plain = new SaleContext
         {
             Ground = ground,
@@ -261,7 +265,10 @@ public sealed record SaleContext
             SpellName = id => spells.TryGetValue(id, out var info) ? info.Name : null,
             Cantrips = CantripJudge.Of(state),
             CasterNeed = guid => keeps.Value.Casters(guid),
-            FireReserve = item => Scenarios.WrenCasters.Held(state, item),
+            FireReserve = item => (item.ItemType & SelfEquipJudge.CasterType) != 0 &&
+                Scenarios.WrenCasters.Active(state) && reserve.Value.Contains(item.Guid),
+            CombatCloak = item => state.Policy.WarLadder && GrowingEquipment.KeepsCloak(state, item),
+            SigilSurplus = guid => state.Policy.WarLadder && sigils.Value.Contains(guid),
             WorkArmor = item => Scenarios.WrenArmor.Held(state, item),
             StoneKept = guid => keeps.Value.Stones(guid),
             FloorCaster = guid => keeps.Value.Kept.Contains(guid),
@@ -527,7 +534,8 @@ public static class SaleVerdict
         ArgumentNullException.ThrowIfNull(book);
         var caster = (item.ItemType & SelfEquipJudge.CasterType) != 0;
         var gearKeep = caster ? null : book.GearKeep(guid);
-        if (inSidePack && !SoldFromSidePack(item) && gearKeep is not { Held: false })
+        var surplus = GrowingEquipment.SigilSlotFor(item.Weenie.WeenieClassId) != 0 && book.SigilSurplus(guid);
+        if (inSidePack && !surplus && !SoldFromSidePack(item) && gearKeep is not { Held: false })
         {
             return Row("side-pack-held", SaleStep.SidePack); // a piece the gear keep lets go is read where it lies: a side pack shields no gear the keep judged
         }
@@ -562,7 +570,7 @@ public static class SaleVerdict
             }
             if (book.FireReserve(item))
             {
-                return Row("fire-reserve", SaleStep.KeptAside, "Fire Rending spare for Wren");
+                return Row("fire-reserve", SaleStep.KeptAside, "rending spare for Wren");
             }
         }
         else
@@ -573,10 +581,24 @@ public static class SaleVerdict
                 return Row("kept-aside-match", SaleStep.KeptAside, matched);
             }
 
+            if (surplus && appraisal is { Success: true }
+                && (item.Name == "Aetheria" || GrowingEquipment.SealedBlueCap(item, appraisal) == 1)
+                && book.Ground.Vendors.Any(v => v.Buys(item.ItemType)) && !GearScore.Bonded(appraisal))
+            {
+                return Unsellable(guid, item, book) is { } guard
+                    ? Row(GuardRow(guard), SaleStep.Unsellable, guard)
+                    : Row("gear-loot", SaleStep.Table, item.Name == "Aetheria"
+                        ? "reviewed Aetheria beyond the two best spares"
+                        : "sealed blue cap 1 with a full higher-cap starter set");
+            }
+
             if (ResupplyRun.QuestKeepReason(item, appraisal, book.QuestItems) is { } quest)
             {
                 return Row("quest-item", SaleStep.KeptAside, quest);
             }
+
+            if (book.CombatCloak(item))
+                return Row("combat-cloak", SaleStep.KeptAside, "Growing combat cloak retained for outfit review");
 
             if (book.ScrollKeep(item) is { } scroll)
             {

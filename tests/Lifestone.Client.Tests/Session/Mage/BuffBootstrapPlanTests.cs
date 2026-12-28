@@ -252,6 +252,19 @@ public sealed class BuffBootstrapPlanTests
     }
 
     [Fact]
+    public void Upper_level_order_requests_the_Holtburg_scroll_for_the_last_portal()
+    {
+        var ground = GroundCatalog.Get(Outskirts);
+        var needs = ScrivenerLearnPlan.Needs(ground, ScrivenerLearnPlan.RungOf(L, Outskirts, 16)!, L.PlanCastChance,
+            Winnie(itemTrained: true, level: 16, item: 150), FirstScrollsBook(), C, L,
+            orderLines: ScrivenerLearnPlan.UpperLevelLines);
+        var last = Assert.Single(needs, n => n.Line.Name == "Portal Recall");
+        Assert.Equal(LearnNeedKind.Due, last.Kind);
+        Assert.Equal(2645u, last.Spell!.SpellId);
+        Assert.DoesNotContain("Portal Recall", ScrivenerLearnPlan.TravelLines);
+    }
+
+    [Fact]
     public void M6_7_AS_The_travel_lines_save_for_the_first_scrolls_and_only_the_primary_portal_lines_are_planned()
     {
         var needs = Needs(Winnie(itemTrained: true, level: 16, item: 150), Book(), 16);

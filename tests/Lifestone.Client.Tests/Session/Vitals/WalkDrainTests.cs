@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
@@ -15,15 +16,15 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// <summary>
 /// M6 14 walk drains (the owner, 2026-11-15: the runs drain as the grounds do; the target's health and kind are known data; live ladder23 02:51:43 UTC: the walk's heal pick said "Heal Self VI h/s=9.407 vs Heal Self h/s=9.407 (no drain
 /// offered) ... no target of known health in reach" with Reedshark Ravagers on her): the travel vitals guard offers Drain Health Other on the walk's fight-back target, its health known from its facts (<see cref="KnownTargetHealth"/>:
-/// the world database's 375 for a Reedshark Ravager, less what she dealt it). On that shape the pick is a drain, not Heal Self; on a kind that lets no drain through (an Armored Tusker, wcid 11540, resistance 0) it stays Heal Self.
+/// the world database's 375 for a Reedshark Ravager, less what she dealt it). The guard compares a reliable drain with Heal Self. An Armored Tusker's zero transfer resistance multiplier or a target's high Magic Defense leaves no drain to compare.
 /// </summary>
 public sealed class WalkDrainTests
 {
     private const uint Guid = 0x80006001;
 
-    private static (FightManaTests.Rig Rig, AutopilotVitalsGuard Guard, HostileWatch Watch) Shape(uint wcid, string name, Action<FightManaTests.Rig>? before = null)
+    private static (FightManaTests.Rig Rig, AutopilotVitalsGuard Guard, HostileWatch Watch) Shape(uint wcid, string name, Action<FightManaTests.Rig>? before = null, int? magicDefence = null)
     {
-        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true);
+        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true, lifeMagicRanks: 400);
         rig.Caster.ManaRegenPerSecond = 0;
         AutopilotF30Tests.Settle(rig);
         rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
@@ -34,7 +35,7 @@ public sealed class WalkDrainTests
         rig.R.Tick();
         before?.Invoke(rig); // M6 16 Q5: what happened to it before it became the fight-back's target
         var max2 = CreatureFacts.All.MaxHealthOf(wcid, out var source)!.Value;
-        var known = new KnownTargetHealth(Guid, wcid, name, max2, Lifestone.Client.Session.Grounds.CreatureTable.Find(wcid)!.MagicDefence, source, rig.R.H.State.Chat.Total);
+        var known = new KnownTargetHealth(Guid, wcid, name, max2, magicDefence ?? Lifestone.Client.Session.Grounds.CreatureTable.Find(wcid)!.MagicDefence, source, rig.R.H.State.Chat.Total);
         var watch = new HostileWatch(rig.View, rig.Fight.GroundProfile, 20);
         var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log) { WalkTarget = () => known };
         return (rig, guard, watch);
@@ -61,19 +62,20 @@ public sealed class WalkDrainTests
     [Fact]
     public void On_the_Ravager_walk_shape_the_guard_offers_a_drain_on_the_fight_back_target_and_picks_the_faster_heal()
     {
-        var (rig, guard, watch) = Shape(22746, "Reedshark Ravager");
+        var (rig, guard, watch) = Shape(22746, "Reedshark Ravager", before: r =>
+        {
+            var h = r.R.H;
+            h.R.Reducer.OnUpdateHealth(h.R.Context, h.Header, new UpdateHealthEvent(Guid, 0.18f));
+        });
         using (watch)
         {
             var pick = FirstPick(rig, guard);
 
-            // The drain is offered on the walk's fight-back target (its health the world database's 375). M6 14 tactics: the pick is by the health a landed cast gives her a second (HealPick.ChooseNow), no longer charging Heal
-            // Self VI its 70 mana's ceiling at 0.09 s a point: the faster of the two is the pick. Which drain level is best is the cast-second seeds' (MeasuredHeals.DrainSecondsSeed), not this rule's: with ACE's own seeds
-            // Drain Health Other I gives 14.6 a second against Heal Self VI's 26.6.
+            // The wounded Ravager leaves enough for a reliable drain, but a Heal Self gives more health per second.
             var drain = System.Text.RegularExpressions.Regex.Match(pick, @"best drain (Drain Health Other [IV]+) on 0x80006001 h/s=([0-9.]+)\)");
-            var heal = System.Text.RegularExpressions.Regex.Match(pick, @"heal pick: (Heal Self [IV]+) h/s=([0-9.]+) ");
+            var heal = System.Text.RegularExpressions.Regex.Match(pick, @"heal pick: Adja's Intervention h/s=([0-9.]+) ");
             Assert.True(drain.Success && heal.Success, pick);
-            Assert.Equal("Heal Self VI", heal.Groups[1].Value);
-            Assert.True(double.Parse(heal.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) > double.Parse(drain.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), pick);
+            Assert.True(double.Parse(heal.Groups[1].Value, CultureInfo.InvariantCulture) > double.Parse(drain.Groups[2].Value, CultureInfo.InvariantCulture), pick);
         }
     }
 
@@ -86,6 +88,21 @@ public sealed class WalkDrainTests
             var pick = FirstPick(rig, guard);
             Assert.DoesNotContain("Drain Health Other", pick, StringComparison.Ordinal);
             Assert.Contains("no target of known health in reach", pick, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_high_magic_defense_on_the_same_walk_target_leaves_Heal_Self()
+    {
+        var (rig, guard, watch) = Shape(22746, "Reedshark Ravager", magicDefence: 600);
+        using (watch)
+        {
+            var pick = FirstPick(rig, guard);
+            Assert.Contains("heal pick: Adja's Intervention", pick, StringComparison.Ordinal);
+            Assert.Contains("no drain offered", pick, StringComparison.Ordinal);
+            Assert.Contains("95% chance to land", pick, StringComparison.Ordinal);
+            Assert.DoesNotContain("no target of known health in reach", pick, StringComparison.Ordinal);
+            Assert.DoesNotContain("best drain", pick, StringComparison.Ordinal);
         }
     }
 
@@ -107,9 +124,10 @@ public sealed class WalkDrainTests
             var pick = FirstPick(rig, guard);
             var read = Lifestone.Client.Session.Threat.ThreatBoard.For(rig.View).Health.Read(Guid, rig.Now);
             Assert.Equal(370.0, read.Dealt); // the picture holds the earlier 370
-            Assert.Contains(" on 0x80006001 h/s=0.", pick, StringComparison.Ordinal); // now: the 5 left (plus what it mended) give her under 1 a second (Drain Health Other I at 0.45 when written)
-            Assert.DoesNotContain("best drain Drain Health Other I on 0x80006001 h/s=14.", pick, StringComparison.Ordinal); // before: the facts' 375, Drain Health Other I at 14.6 a second
-            Assert.Contains("heal pick: Heal Self VI h/s=26.", pick, StringComparison.Ordinal);
+            var drain = System.Text.RegularExpressions.Regex.Match(pick, @"best drain Drain Health Other [IV]+ on 0x80006001 h/s=([0-9.]+)\)");
+            Assert.True(drain.Success, pick);
+            Assert.InRange(double.Parse(drain.Groups[1].Value, CultureInfo.InvariantCulture), 0.01, 2); // five health left, rather than a full Ravager's transfer
+            Assert.Contains("heal pick: Adja's Intervention", pick, StringComparison.Ordinal);
             Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("health-shadow: ", StringComparison.Ordinal)); // the guard's lanes are gone
         }
     }

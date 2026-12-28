@@ -19,6 +19,55 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 /// </summary>
 public sealed class SaleVerdictTests
 {
+    [Theory]
+    [InlineData(40100u, 20, 1)]
+    [InlineData(40101u, 1, 1)]
+    [InlineData(40102u, 10, 10)]
+    [InlineData(40432u, 1, 1)]
+    public void Crystalline_shards_are_kept_until_Ando_can_accept_a_complete_set(uint wcid, int limit, int units)
+    {
+        var book = new Trip().Book;
+        var shard = Item(2, wcid, "Crystalline Shard", Gem, 0);
+        Assert.Equal("quest-item", SaleVerdict.Of(2, shard, false, book).Rule);
+        Assert.False(SaleVerdict.WillSell(2, shard, false, book));
+        Assert.Equal(limit, CrystallineCrag.Limit(wcid));
+        Assert.False(CrystallineCrag.CanRedeem(wcid, units - 1));
+        Assert.True(CrystallineCrag.CanRedeem(wcid, units));
+        Assert.False(CrystallineCrag.PaidReply(wcid, "I have enough of these crystals for now."));
+    }
+
+    [Fact]
+    public void Monroe_stipends_stay_in_the_pack_even_without_a_keep_order()
+    {
+        var book = new Trip().Book;
+        var item = Item(2, 46423, "Stipend", Misc, 1);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, item, false, book).Action);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, item, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, item, false, book));
+    }
+
+    [Fact]
+    public void A_Gem_of_Knowledge_is_protected_without_a_keep_order_even_after_a_restart()
+    {
+        var book = new Trip().Book;
+        var gem = Item(2, 43185, "Gem of Knowledge", Gem, 20);
+        Assert.Equal("quest-item", SaleVerdict.Of(2, gem, false, book).Rule);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, gem, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, gem, false, book));
+    }
+
+    [Fact]
+    public void Combat_cloak_review_resolves_a_keep_rule_even_when_appraising_a_different_drop()
+    {
+        var trip = new Trip();
+        var cloak = Item(2, 44850, "Chevron Cloak", 4, 10000);
+        var book = trip.Book with { CombatCloak = o => o.Guid == cloak.Guid };
+        Assert.Equal("combat-cloak", SaleVerdict.Of(2, cloak, false, book).Rule);
+        trip.Salvage[2] = (SalvageGoals.HeldRow, "material");
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, cloak, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, cloak, false, book));
+    }
+
     [Fact]
     public void A_fire_spare_survives_sale_and_immediate_salvage_and_a_gear_claim_wins_first()
     {
@@ -70,6 +119,7 @@ public sealed class SaleVerdictTests
         public Dictionary<uint, Appraisal> Appraisals { get; } = [];
 
         public HashSet<uint> WorkArmor { get; } = [];
+        public HashSet<uint> CombatCloaks { get; } = [];
 
         public HashSet<uint> FireSpares { get; } = [];
 
@@ -126,6 +176,7 @@ public sealed class SaleVerdictTests
             HandsNeed = g => HandsNeeds.GetValueOrDefault(g),
             FireReserve = o => FireSpares.Contains(o.Guid),
             WorkArmor = o => WorkArmor.Contains(o.Guid),
+            CombatCloak = o => CombatCloaks.Contains(o.Guid),
             StoneKept = StonesKept.Contains,
             FloorCaster = FloorCasters.Contains,
             QuestItems = ResupplyRun.QuestItemWcids,
@@ -193,6 +244,7 @@ public sealed class SaleVerdictTests
         new("fire-reserve", PackAction.Keep, SaleStep.KeptAside, t => { t.FireSpares.Add(54); return Item(54, 29262, "Fire Sceptre", Caster, 500); }),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
         new("quest-item", PackAction.Keep, SaleStep.KeptAside, _ => Item(4, QuestWcid, "Quest Thing", Misc, 100), Detail: "quest item: a hunt-until, expected or done item of a quest file"),
+        new("combat-cloak", PackAction.Keep, SaleStep.KeptAside, t => { t.CombatCloaks.Add(56); return Item(56, 44850, "Chevron Cloak", 4, 10000); }),
         new("scrolls-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.Scrolls[5] = "her book can use it"; return Item(5, 9005, "Scroll of Infernae", Writable, 2000); }, Detail: "her book can use it"),
         new("gear-review", PackAction.Keep, SaleStep.KeptAside, t => { t.Packs.WearReview.Add(6); return Item(6, 9006, "Covenant Sollerets", Armor, 9000); }, Detail: "the wear pick keeps it for the next visit's review (pack rule gear-review)"),
         new("kept-aside-noted", PackAction.Keep, SaleStep.KeptAside, t => { t.Memory.KeptAside.Add(7); return Item(7, 9007, "Odd Find", Misc, 300); }, Detail: "noted by the loot step"),

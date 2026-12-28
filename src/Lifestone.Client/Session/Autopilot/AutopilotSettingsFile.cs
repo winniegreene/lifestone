@@ -284,6 +284,9 @@ public sealed class AutopilotSettings
     /// <summary>When to train Melee Defense and release any XP banked since the scheduled Alchemy downgrade.</summary>
     public int? MeleeDefenseFromLevel { get; set; }
 
+    /// <summary>Optional training only. The quest still checks and buys its own required ranks when ordered.</summary>
+    public int? LockpickFromLevel { get; set; }
+
     /// <summary>The <c>taper_keep_with_bot</c> setting: the Prismatic Taper keep while she works with the buff bot.</summary>
     public int TaperKeepWithBot { get; set; } = DefaultTaperKeepWithBot;
 
@@ -674,23 +677,17 @@ public sealed class AutopilotSettings
                 return bands;
             }
 
-            var top = ranged.Max(r => r.Range!.To);
-            List<string>? open = null;
-            var from = 0;
-            for (var level = 1; level <= top + 1; level++)
+            // Preview runs on the game thread. Only range boundaries can change the ordered list,
+            // even if a mistyped upper level is very large.
+            var edges = ranged.SelectMany(r => new long[] { r.Range!.From, (long)r.Range.To + 1 }).Distinct().Order().ToArray();
+            for (var i = 0; i + 1 < edges.Length; i++)
             {
-                var here = level > top ? [] : ranged.Where(r => r.Range!.Holds(level)).Select(r => r.Key).ToList();
-                if (open is not null && here.SequenceEqual(open, StringComparer.Ordinal))
+                var from = (int)edges[i];
+                var here = ranged.Where(r => r.Range!.Holds(from)).Select(r => r.Key).ToList();
+                if (here.Count > 0)
                 {
-                    continue;
+                    bands.Add(new AutopilotLadderBand(from, (int)(edges[i + 1] - 1), here.AsReadOnly()));
                 }
-
-                if (open is { Count: > 0 })
-                {
-                    bands.Add(new AutopilotLadderBand(from, level - 1, open.AsReadOnly()));
-                }
-
-                (open, from) = (here, level);
             }
 
             return bands;
@@ -883,6 +880,8 @@ public enum AutopilotSettingsProblemKind
 /// <param name="Text">What is wrong, in words, with the line's text.</param>
 public sealed record AutopilotSettingsProblem(int Line, AutopilotSettingsProblemKind Kind, string Text)
 {
+    internal bool Retired { get; init; }
+
     /// <inheritdoc/>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"line {Line}: {Text}");
 }
@@ -943,7 +942,7 @@ public static partial class AutopilotSettingsFile
 
     private const string LootComment =
         "; smallest_coin_pile = off | pyreals: a coin pile under it is left on the corpse (0 = every pile is taken, off = none is).\r\n" +
-        "; ground-key = least payout an item must fetch, least payout a burden unit [| the same once she buffs herself and no longer visits the buff bot]. default = the line of a ground with none; with neither, the loot rule's own default floor stands.\r\n" +
+        "; ground-key = minimum sale payout, minimum payout per burden [| the same once she buffs herself]. An unlisted ground uses default. Without either line, a climber on a quest uses the hunting ground for her level if listed.\r\n" +
         "; tools\\loot-table.ps1 floors works the lines out from the grounds' loot tables (docs/loot-table.md).\r\n" +
         "; The Redoubt's, the Outskirts', the Retreat's and the Burrow's lines (0, 9) and the Sho den's (4000, 54) are their old ground figures: the value a burden unit (10; 60) times the home buyers' buy price 0.9 (Renald and Cindrue; ACE Vendor.cs 591-598, payout = floor(rate x Value + 0.1)), the least payout as it was.";
 
@@ -1129,18 +1128,23 @@ public static partial class AutopilotSettingsFile
         settings.Loot = true;
         // Qwinnie's replenishable stock for Wren. See docs/wren.md for the roll and pack budgets.
         settings.SalvageWants.Clear();
-        settings.SalvageWants[SalvageMaterials.ByName("Peridot")!.Id] = new SalvageWant(6, 25);
-        settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16);
-        settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6);
-        settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(6, 20);
+        settings.SalvageWants[SalvageMaterials.ByName("Peridot")!.Id] = new SalvageWant(4, 25);
+        settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16, 6);
+        settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6, 2);
+        settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(4, 20);
+        settings.SalvageWants[SalvageMaterials.ByName("White Sapphire")!.Id] = new SalvageWant(4, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Opal")!.Id] = new SalvageWant(8, 2);
-        settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(4, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Linen")!.Id] = new SalvageWant(8, 2);
-        settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(4, 9);
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
-        settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
-        settings.SetQuestWord("aidene-iron-spined-chittick-kill-task", AutopilotQuestUse.Command);
+        // Keep unproved routes available for explicit trials without scheduling them on the climb.
+        foreach (var quest in new[] { Quests.WhisperingBlade.Key, "burun-history", "diamond-heart-trade",
+            "oorjit-crystalline-wisp-kill-task", "aidene-iron-spined-chittick-kill-task" })
+        {
+            settings.SetQuestWord(quest, AutopilotQuestUse.Command);
+        }
         foreach (var (quest, from, to) in SprintWindows)
         {
             settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));
@@ -1218,6 +1222,8 @@ public static partial class AutopilotSettingsFile
         ("tusker-retreat", "0, 9"),
         ("tusker-burrow", "0, 9"),
         ("crater-caves", "10500, 50"),
+        ("crystalline-crag", "12500, 10 | 21000, 20"),
+        ("crystalline-portal-70", "12500, 10 | 21000, 20"),
     ];
 
     /// <summary>
@@ -1288,11 +1294,12 @@ public static partial class AutopilotSettingsFile
     public const string SprintCashQuest = "worcer-heirlooms";
 
     /// <summary>
-    /// The levels Qwinnie's file runs each repeatable kill task at, first and last (docs/autopilot-rules.md, "Repeats by level window", holds the numbers and their sources):
+    /// The first and last levels for each repeatable quest in Qwinnie's file. See docs/autopilot-rules.md, "Repeats by level window".
     /// the Male, Female and Crimsonback tusks to the last level her measured experience an hour is under what their turn-in pays an hour (39, 41, 60);
     /// the Tusker Guard kill task from the Barracks' gate (40) to the last level her own ground pays under the round's rate (57), because her hunting rate climbs to the Armory's after it;
     /// Massein from 35 with an early readiness check and Zahir from 45 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
     /// Rothe's daily from level 40, the floor that section rules, to <see cref="SprintTopLevel"/>.
+    /// Qwinnie repeats the ten-field Menhir route through level 150 even after the sprint's hunting ladder ends.
     /// </summary>
     public static readonly IReadOnlyList<(string Quest, int From, int To)> SprintWindows =
     [
@@ -1301,6 +1308,7 @@ public static partial class AutopilotSettingsFile
         ("tusk-crimsonback", 12, 60),
         ("tusker-guard-kill-task", 40, 57),
         ("massein-mosswart-kill-task", 35, SprintTopLevel),
+        ("menhir-research", 50, 150),
         ("zahir-elemental-kill-task", 45, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
     ];
@@ -1537,7 +1545,7 @@ public static partial class AutopilotSettingsFile
         string written;
         try
         {
-            written = Write(text, settings);
+            written = Write(text, settings, knownGrounds);
         }
         catch (ArgumentException e)
         {
@@ -1672,11 +1680,15 @@ public static partial class AutopilotSettingsFile
     /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
     /// not hold is.
     /// </summary>
-    public static AutopilotSettingsRead Parse(string? text, IReadOnlySet<string>? knownGrounds = null, IReadOnlySet<string>? knownQuests = null)
+    public static AutopilotSettingsRead Parse(string? text, IReadOnlySet<string>? knownGrounds = null, IReadOnlySet<string>? knownQuests = null) =>
+        ParseProfile(text, knownGrounds, knownQuests, out _);
+
+    internal static AutopilotSettingsRead ParseProfile(string? text, IReadOnlySet<string>? knownGrounds, IReadOnlySet<string>? knownQuests, out bool hasValues)
     {
         var problems = new List<AutopilotSettingsProblem>();
         var settings = new AutopilotSettings();
         var lines = Scan(text ?? string.Empty, knownGrounds, problems, knownQuests);
+        hasValues = lines.Any(l => l.Good);
         if (lines.Any(l => l.Header == SalvageSection))
         {
             settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
@@ -1713,7 +1725,8 @@ public static partial class AutopilotSettingsFile
                     settings.Items[line.Key!] = ParseWord<AutopilotItemKeep>(line.Canonical!)!.Value;
                     break;
                 case SalvageSection:
-                    settings.SalvageWants[SalvageMaterials.ByName(line.Key!)!.Id] = ParseSalvage(line.Canonical!).Want;
+                    var salvageId = SalvageMaterials.ByName(line.Key!)!.Id;
+                    settings.SalvageWants[salvageId] = ParseSalvage(line.Canonical!, salvageId).Want;
                     break;
                 case QuestCashSection:
                     settings.QuestCash[line.Key!] = new QuestCashWant(line.Canonical == QuestCashWant.GateWord ? null : long.Parse(line.Canonical!, CultureInfo.InvariantCulture));
@@ -1752,11 +1765,13 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     /// <exception cref="ArgumentException">A value the file cannot hold: a ground name that is not a key, an item name with '=', a line break or a leading '[', ';' or '#', a bad level range, or a negative
     /// count.</exception>
-    public static string Write(string? text, AutopilotSettings settings)
+    public static string Write(string? text, AutopilotSettings settings, IReadOnlySet<string>? knownGrounds = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         Check(settings);
-        var lines = Scan(text ?? Template, null, []);
+        // A generated ground can disappear for one launch while its walk is being
+        // re-proved. Preserve the same inactive lines that Parse left out of play.
+        var lines = Scan(text ?? Template, text is null ? null : knownGrounds, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
         var bare = Parse($"[Settings]\n{PlaysAsKey} = {Word(settings.PlaysAs)}\n").Settings; // what a file of this role reads for a key it has no line for
         var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
@@ -1834,8 +1849,9 @@ public static partial class AutopilotSettingsFile
     public static string? WithCatalog(string? text, AutopilotSettings settings, IEnumerable<string> catalog, IEnumerable<KeyValuePair<string, AutopilotQuestUse>>? quests = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var added = settings.AddMissingGrounds(catalog) + (quests is null ? 0 : settings.AddMissingQuests(quests));
-        return added == 0 ? null : Write(text, settings);
+        var keys = catalog as IReadOnlySet<string> ?? catalog.ToHashSet(StringComparer.Ordinal);
+        var added = settings.AddMissingGrounds(keys) + (quests is null ? 0 : settings.AddMissingQuests(quests));
+        return added == 0 ? null : Write(text, settings, keys);
     }
 
     /// <summary>True for a file with no <c>[Salvage]</c> section, one written before it: the start saves it, so its materials and the <c>salvage</c> key are there to edit.</summary>
@@ -1903,10 +1919,12 @@ public static partial class AutopilotSettingsFile
         return RowByKey.TryGetValue(key, out var row) ? row.Value.Text(settings) : throw new ArgumentException($"no key {key} in [Settings] or [{DisplaySection}]", nameof(key));
     }
 
-    private static string SalvageText(SalvageWant? want) => want is null ? SalvageOffWord : string.Create(CultureInfo.InvariantCulture, $"{want.MinWorkmanship}, {want.FullBags}");
+    private static string SalvageText(SalvageWant? want) => want is null ? SalvageOffWord :
+        want.LowerBags == 0 ? FormattableString.Invariant($"{want.MinWorkmanship}, {want.FullBags}") :
+        FormattableString.Invariant($"{want.MinWorkmanship}, {want.FullBags}, {want.LowerBags}");
 
-    // A [Salvage] line's value: its canonical text, or null when it is neither 'off' nor 'workmanship, bags'; the want is null for 'off'.
-    private static (string? Canonical, SalvageWant? Want) ParseSalvage(string value)
+    // Steel and Green Garnet can add a separate WM4–7 target after the WM8+ target.
+    private static (string? Canonical, SalvageWant? Want) ParseSalvage(string value, uint material)
     {
         if (string.Equals(value, SalvageOffWord, StringComparison.OrdinalIgnoreCase))
         {
@@ -1914,14 +1932,17 @@ public static partial class AutopilotSettingsFile
         }
 
         var parts = value.Split(',');
-        if (parts.Length != 2
+        var lower = 0;
+        if (parts.Length is not (2 or 3)
             || !int.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var workmanship) || workmanship is < 1 or > MaxSalvageWorkmanship
-            || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bags) || bags is < 1 or > MaxSalvageBags)
+            || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bags) || bags is < 1 or > MaxSalvageBags
+            || (parts.Length == 3 && (material is not (23 or 64) || workmanship != 8
+                || !int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out lower) || lower is < 1 or > MaxSalvageBags)))
         {
             return (null, null);
         }
 
-        var want = new SalvageWant(workmanship, bags);
+        var want = new SalvageWant(workmanship, bags, lower);
         return (SalvageText(want), want);
     }
 
@@ -2047,7 +2068,7 @@ public static partial class AutopilotSettingsFile
 
         foreach (var (material, want) in settings.SalvageWants)
         {
-            if (SalvageMaterials.ById(material) is null || ParseSalvage(SalvageText(want)).Canonical is null)
+            if (SalvageMaterials.ById(material) is null || ParseSalvage(SalvageText(want), material).Canonical is null)
             {
                 throw new ArgumentException($"salvage of material {material} = {SalvageText(want)} is not a value the file can hold", nameof(settings));
             }
@@ -2121,7 +2142,8 @@ public static partial class AutopilotSettingsFile
             var number = index + 1;
             var line = lines[index];
             var trimmed = line.Content.Trim();
-            void Problem(AutopilotSettingsProblemKind kind, string what) => problems.Add(new AutopilotSettingsProblem(number, kind, $"{what}: '{trimmed}'"));
+            void Problem(AutopilotSettingsProblemKind kind, string what, bool retired = false) =>
+                problems.Add(new AutopilotSettingsProblem(number, kind, $"{what}: '{trimmed}'") { Retired = retired });
             if (trimmed.Length == 0 || trimmed[0] is ';' or '#')
             {
                 lines[index] = line with { IsComment = trimmed.Length > 0 };
@@ -2198,7 +2220,7 @@ public static partial class AutopilotSettingsFile
                     {
                         if (RetiredKeys.TryGetValue((section, normal), out var retired))
                         {
-                            Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}");
+                            Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}", retired: true);
                             continue;
                         }
 
@@ -2396,7 +2418,7 @@ public static partial class AutopilotSettingsFile
                     normal = key.ToLowerInvariant();
                     if (RetiredKeys.TryGetValue((section, normal), out var retiredLoot))
                     {
-                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retiredLoot}");
+                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retiredLoot}", retired: true);
                         continue;
                     }
 
@@ -2449,10 +2471,10 @@ public static partial class AutopilotSettingsFile
                     }
 
                     normal = material.Name.ToLowerInvariant();
-                    canonical = ParseSalvage(value).Canonical;
+                    canonical = ParseSalvage(value, material.Id).Canonical;
                     if (canonical is null)
                     {
-                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a material is {SalvageOffWord} or a lowest workmanship (1 to {MaxSalvageWorkmanship}) and a number of full bags (1 to {MaxSalvageBags}), as '8, 5'");
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a material is {SalvageOffWord} or a lowest workmanship (1 to {MaxSalvageWorkmanship}) and a number of full bags (1 to {MaxSalvageBags}), as '8, 5'. Steel and Green Garnet may add a WM4–7 bag target after '8, 5'");
                         continue;
                     }
 

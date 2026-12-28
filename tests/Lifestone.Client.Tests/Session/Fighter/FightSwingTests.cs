@@ -568,6 +568,20 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Clean(rig);
     }
 
+    /// <summary>A mage who lost to a group draws it to a corner on her next approach. A bolt begins that and bolts end it, so he remembers no such room.</summary>
+    [Fact]
+    public void A_room_he_lost_in_is_not_remembered_for_the_pull_to_a_corner()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt());
+        rig.Run(15); // the arrival is over
+        Slave(rig, First, 12);
+        Slave(rig, Second, 12, east: 1);
+        rig.Run(1);
+
+        Assert.Null(rig.Fight.RecordLostRoom(rig.Session));
+        Assert.True(rig.Logged("role: the pull of a group to a corner, "), "all else would have let him remember it" + rig.Tail(30));
+    }
+
     /// <summary>What attacks him is fought back, whatever the rule says of it.</summary>
     [Fact]
     public void An_attacker_is_fought_back_though_the_group_rule_would_leave_it_alone()

@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Autopilot.Instructions;
 
 /// <summary>
 /// M7 S5 (decisions E6, E8): where an order can stand to act: a target (an NPC or object a catalog quest step names) or a vendor (the ground profiles' vendors and town stock, the scrivener catalog), each with its cell, point and
-/// travel place; and a travel place by key. Read from the catalogs only, once, at the first use (<see cref="Lazy{T}"/>: no per-frame work).
+/// travel place and a travel place by key. Built once per catalog on first use.
 /// <list type="bullet">
 /// <item>A target's key is the slug of its name (<see cref="Slug"/>), from the go, use and give steps of every catalog quest (<see cref="QuestCatalog.All"/>); two weenies of one name carry their weenie (<c>surface-4966</c>). Its stand is the
 /// first catalog go step that walks to it (its place, cell and point), else the go step before the first use or give that names it; its place is the travel place holding the stand's landblock (<see cref="TravelRoutes.PlaceAt"/>).
@@ -27,7 +27,7 @@ public static class PlaceStands
     /// <summary>The longest key an argument of type <see cref="ArgType.Key"/> takes (<see cref="InstructionKinds.IsKey"/>).</summary>
     public const int KeyMax = 64;
 
-    private static readonly Lazy<Index> Built = new(Build);
+    private static readonly GroundLibrary.Index<Index> Built = new(Build);
 
     /// <summary>Every target a catalog quest step names (go, use, give), routed or not, in the catalog's order.</summary>
     public static IReadOnlyList<TargetListing> Targets => Built.Value.TargetList;
@@ -180,10 +180,10 @@ public static class PlaceStands
         ? string.Create(CultureInfo.InvariantCulture, $"{name} ({wcid}): no catalog go step stands at it ({source}), so no route reaches it")
         : string.Create(CultureInfo.InvariantCulture, $"{name} ({wcid}) stands in cell 0x{cell:X8} ({source}), whose landblock is in no place of {TravelRoutes.FileName}: no route reaches it");
 
-    private static Index Build()
+    private static Index Build(GroundLibrary.Snapshot snapshot)
     {
-        var routes = TravelRoutes.Default;
-        return new Index(BuildTargets(routes), BuildVendors(routes), routes.StartPlace);
+        var routes = snapshot.Routes;
+        return new Index(BuildTargets(routes), BuildVendors(routes, snapshot.Grounds), routes.StartPlace);
     }
 
     private static List<TargetListing> BuildTargets(TravelRoutes routes)
@@ -239,10 +239,10 @@ public static class PlaceStands
         return list;
     }
 
-    private static VendorBuild BuildVendors(TravelRoutes routes)
+    private static VendorBuild BuildVendors(TravelRoutes routes, IReadOnlyList<HuntingGround> grounds)
     {
         var build = new VendorBuild(routes);
-        foreach (var ground in GroundCatalog.All)
+        foreach (var ground in grounds)
         {
             for (var i = 0; i < ground.Vendors.Count; i++)
             {
@@ -251,7 +251,7 @@ public static class PlaceStands
             }
         }
 
-        foreach (var ground in GroundCatalog.All)
+        foreach (var ground in grounds)
         {
             foreach (var line in ground.TownStock)
             {

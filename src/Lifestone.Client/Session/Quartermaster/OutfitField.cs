@@ -100,7 +100,7 @@ public sealed class OutfitField
     {
         ArgumentNullException.ThrowIfNull(piece);
         ArgumentNullException.ThrowIfNull(skills);
-        if ((piece.ItemType & SelfEquipJudge.CasterType) != 0 || GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is not (GearSlot.Armour or GearSlot.Jewellery))
+        if (!ArmourStore.IsWeighed(piece))
         {
             why = "not armour, clothing or jewellery";
             return false;

@@ -25,6 +25,10 @@ public sealed class SelfState
     /// <summary>Where the player is between entering the world, teleports and materialising.</summary>
     public SelfTravel Travel { get; internal set; }
 
+    // Counts accepted F751 announcements in this session, regardless of
+    // how the server numbers position updates during a single crossing.
+    internal int TeleportAnnouncements { get; set; }
+
     /// <summary>The player's position as the server last set it (its CreateObject, a teleport, an echo or a blip), or null.</summary>
     public CellFrame? Position { get; internal set; }
 

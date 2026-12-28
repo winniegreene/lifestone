@@ -785,6 +785,9 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Report a blocked lane as soon as planning confirms that a body closes it, without waiting to replan.</summary>
     public bool SkipNpcLaneWait { get; set; }
 
+    /// <summary>Short walks for a firing position must leave jumps and drops to the calling route.</summary>
+    public bool WalkOnly { get; set; }
+
     /// <summary>Keep the client's walk pace through the rooms of a crowded building.</summary>
     public bool WalkIndoors { get; set; }
 
@@ -849,6 +852,10 @@ public sealed partial class NavRunner : IDisposable
     /// the stop within <see cref="NavRunnerOptions.DoorUseReachMetres"/> of the shut door Uses it from there (M5 7 P7l, D141), never a rung or a replan into the same shut door.
     /// </summary>
     public INavDoorFeed? Doors { get; set; }
+
+    /// <summary>When a quest is walking up to a door to act on it, leave that door to the caller.
+    /// Other doors along the way still have to be traversable.</summary>
+    public Func<NavDoor, bool>? IsDoorTarget { get; set; }
 
     /// <summary>The doors the current route crosses, in route order (empty without a feed or when it crosses none).</summary>
     public IReadOnlyList<DoorStep> DoorSteps => _doorSteps;
@@ -1946,6 +1953,11 @@ public sealed partial class NavRunner : IDisposable
             new LogField("stop_m", step.StopArc),
             new LogField("stop_straight_m", step.StopStraightMetres),
             new LogField("stop_rule", step.StopRule));
+        if (IsDoorTarget?.Invoke(door) == true)
+        {
+            return true;
+        }
+
         if (DoorCrossings.LockedAgainst(step, door))
         {
             EndLocked(step, door, "the route crosses", now);
@@ -2134,6 +2146,22 @@ public sealed partial class NavRunner : IDisposable
             _doorIndex++;
             ResetDoorState();
             return false;
+        }
+
+        // The lock can first become known during the walk. Never send a bare Use for
+        // the quest's own target, even if that appraisal is late or it is already open.
+        if (IsDoorTarget?.Invoke(door) == true)
+        {
+            var here = _body.Position;
+            if (here.CellId >> 16 != door.At.CellId >> 16 ||
+                Vector3.Distance(here.Origin, door.At.Origin) > Options.DoorUseReachMetres)
+            {
+                return false;
+            }
+
+            ReleaseAll();
+            End(NavRunState.Arrived, null, now);
+            return true;
         }
 
         if (_doorOpening)
@@ -2769,6 +2797,14 @@ public sealed partial class NavRunner : IDisposable
 
             // An empty path is a named failure, never an exception (m5-nav-one-waypoint: the sibling edge of the one-waypoint route).
             End(NavRunState.Blocked, "no path: " + (path.Reason ?? "empty-path (the path source returned no waypoints)") + (path.WorldRouteNote is { } note ? " (world route: " + note + ")" : string.Empty) + CreatureWallsNote() + gaveUp, now);
+            return false;
+        }
+
+        // The room graph can reuse a previously discovered drop on a replan.
+        // Check every proposed route before playing any part of it.
+        if (WalkOnly && path.Waypoints.Any(w => w.Leg is not null || w.Jump is not null))
+        {
+            End(NavRunState.Blocked, "walk-only: reaching the firing position requires a jump or drop", now);
             return false;
         }
 

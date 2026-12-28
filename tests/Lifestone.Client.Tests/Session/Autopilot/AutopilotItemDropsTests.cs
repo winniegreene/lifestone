@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -36,6 +37,30 @@ public sealed class AutopilotItemDropsTests
 
     /// <summary>The owner's word on two guids: 13 pinned, 14 kept (the steer desk's pin and keep).</summary>
     private static string? OwnerHold(uint guid) => guid switch { 13 => AutopilotItemDropRule.Pinned, 14 => AutopilotItemDropRule.Kept, _ => null };
+
+    [Fact]
+    public void Temple_retry_keeps_only_the_herbs_across_login_until_refund_or_new_character()
+    {
+        var timers = new QuestTimers("Qwinnie");
+        timers.BindTo(123);
+        timers.SetTempleHerbsPending(true);
+        var resume = QuestTimers.Parse(timers.ToJson(), timers.Character);
+        Assert.Empty(resume.Entries);
+        var facts = Facts() with { TempleHerbsPending = resume.TempleHerbsPending };
+        var settings = Settings();
+        foreach (var h in DowngradeSkills.Way.Herbs)
+        {
+            settings.Items[h.Herb.Name] = AutopilotItemKeep.Drop;
+            var item = new PackThing(1, h.Herb.Wcid!.Value, h.Herb.Name, 1, false);
+            Assert.Equal("temple-herb", AutopilotItemDropRule.Judge(item, settings, facts)?.Token);
+            Assert.True(AutopilotItemDropRule.Judge(item, settings, Facts())?.Drop);
+        }
+        Assert.True(AutopilotItemDropRule.Judge(new PackThing(1, Junk, "Old Boot", 1, false), settings, facts)?.Drop);
+        resume.BindTo(124);
+        Assert.False(resume.TempleHerbsPending);
+        timers.SetTempleHerbsPending(false);
+        Assert.False(QuestTimers.Parse(timers.ToJson(), timers.Character).TempleHerbsPending);
+    }
 
     public static TheoryData<string, PackThing, bool, string?, string?> JudgeTable() => new()
     {

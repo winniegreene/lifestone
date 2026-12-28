@@ -102,7 +102,7 @@ public sealed partial class ResupplyRun
 
         var later = Context.Facts.BuffBotOn?.Invoke() == true;
         var give = later ? 0 : BankBook.Deposits(S.State, id => Context.Spells.TryGetValue(id, out var info) ? info.Name : null, static _ => { }, plan, memory.Released).Count;
-        var deliver = !later && WrenArmor.DeliveryDue(S, ground);
+        var deliver = !later && (WrenArmor.DeliveryDue(S, ground) || WrenWorkshop.BankUpgradeDue(S.State, plan));
         if (back + worn + give == 0 && !deliver)
         {
             Log("town visit: no bank touch: the bot holds no piece the gear keep lets go and none this outfit wears" + (later ? string.Empty : ", and she carries none to leave with him"));

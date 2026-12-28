@@ -672,7 +672,7 @@ public static class AutoGround
 
     /// <summary>
     /// The doorways shut to her: each door of <paramref name="placed"/> the server places locked (PropertyBool Locked 3 or DefaultLocked 35, <see cref="PlacedObjects.DoorOf"/>) and not standing open (DefaultOpen 34), matched
-    /// to the room portal it stands in by the live walk's own rule (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>: the nearest doorway sill within the door's extent). The ground's walk
+    /// to the nearest doorway sill within the door's extent (<see cref="DoorCrossings.RoomPortals"/>). The ground's walk
     /// opens no lock and carries no key (<c>NavRunner</c> ends at a locked door it meets from the front, <c>door-locked</c>). A locked door in no doorway is named and shuts nothing.
     /// </summary>
     /// <param name="all">Every cell of the landblock.</param>
@@ -698,7 +698,7 @@ public static class AutoGround
 
         var graph = new RoomGraph(all, doorwayLean);
         var doors = locked.Select(o => new NavDoor(o.Guid, o.At, extentOf?.Invoke(o.SetupId) is { } r and > 0f ? r * o.Scale : DoorCrossings.UnknownRadiusMetres, Open: false, Locked: true, Unusable: !o.Door!.Usable, Name: o.Name, UseRadius: o.Door.UseRadius)).ToArray();
-        var crossings = DoorCrossings.Map(doors, graph, null);
+        var crossings = DoorCrossings.RoomPortals(doors, graph);
         var shut = new List<ShutDoor>();
         foreach (var o in locked)
         {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -7,7 +8,7 @@ using Lifestone.Data.Magic;
 namespace Lifestone.Client.Session.Autopilot.Instructions;
 
 /// <summary>
-/// M7 S5 (decision E3): where an ordered item can come from, read from the catalogs only, once, at the first use: a catalog vendor she can reach that sells it (<see cref="PlaceStands.VendorsSelling"/>: the given places' first, in the sources' order)
+/// M7 S5 (decision E3): where an ordered item can come from, read once per catalog on first use. A catalog vendor she can reach that sells it (<see cref="PlaceStands.VendorsSelling"/>: the given places' first, in the sources' order)
 /// or a catalog quest's buy step (with the go step before it as the stand); and its name, from the carriers that name items, in this order: the vendors' wares (the profiles, the town stock, the scrivener catalog), the quests' things
 /// (each step's item, expected item and fail item, each quest's done item), the components (<see cref="ComponentWeenies"/>) and the trade notes. A name is data, not a promise the item is obtainable. Everything else is refused by name:
 /// <list type="bullet">
@@ -25,7 +26,7 @@ public static class ItemSources
     /// <summary>The sources a <c>get</c> names: <c>vendor</c>, <c>quest</c>, <c>ground</c> (the row's <c>from</c>).</summary>
     public static IReadOnlyList<string> Froms { get; } = ["vendor", "quest", "ground"];
 
-    private static readonly Lazy<Index> Built = new(Build);
+    private static readonly GroundLibrary.Index<Index> Built = new(Build);
 
     /// <summary>Every weenie a carrier names, in the carriers' order, with its sellers and the quests that yield it (the MCP's <c>items</c> catalog).</summary>
     public static IReadOnlyList<ItemListing> Items => Built.Value.Items;
@@ -129,7 +130,7 @@ public static class ItemSources
         return new InstructionBind(null, string.Create(c, $"no-source:{wcid}"), string.Create(c, $"{item} is a reward of quest {reward.Quest.Key} ({reward.How}): the quest order (do quest) runs the whole quest"));
     }
 
-    private static Index Build()
+    private static Index Build(GroundLibrary.Snapshot snapshot)
     {
         var index = new Index();
         foreach (var vendor in PlaceStands.Vendors)
@@ -140,7 +141,7 @@ public static class ItemSources
             }
         }
 
-        var routes = TravelRoutes.Default;
+        var routes = snapshot.Routes;
         foreach (var quest in QuestCatalog.All)
         {
             QuestStep? lastGo = null;

@@ -279,6 +279,39 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         };
 
     [Fact]
+    public void A_temple_order_at_the_facility_hub_recalls_before_the_hunting_portal()
+    {
+        JourneyContext? context = null;
+        var w = new ApWorld(Temple, output)
+        {
+            Prime = c =>
+            {
+                context = c;
+                c.Facts.LifestoneTied = true;
+                c.Facts.SetPortalTie(Temple, PortalTie.Untied);
+            }
+        };
+        w.OwnKit();
+        w.Level(45);
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        book.IsKnown = true;
+        book.Learn(Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell);
+        var pilot = w.Autopilot(new AutopilotOptions());
+        var order = new ScenarioOrder("chat-4", ScenarioOrderKind.Quest, "downgrade-alchemy");
+        w.Factory.Script = spec => spec.Kind != StationKinds.RungChange ? null : new ScriptedRun(spec.Name, _ =>
+        {
+            w.Trip.Vendor.StandAt(0x8A020212, new Vector3(60, -85, 6));
+            Assert.False(context!.Facts.ReturnForOrder!());
+            Assert.Null(pilot.AskOrder(order));
+            Assert.True(context.Facts.ReturnForOrder());
+            return ScenarioStatus.Succeeded;
+        }, () => "turn_back=order ok=yes fail=none direction=out");
+        w.Run(pilot, _ => order.WentHome);
+        Assert.True(order.WentHome);
+        Assert.DoesNotContain("den-fight", Kinds(w));
+    }
+
+    [Fact]
     public void A_routed_ground_known_untied_runs_the_rung_change_and_the_fight_after_the_check()
     {
         var w = new ApWorld(Temple, output) { Prime = c => { c.Facts.LifestoneTied = true; c.Facts.SetPortalTie(Temple, PortalTie.Untied); } };

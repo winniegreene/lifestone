@@ -20,7 +20,7 @@ internal sealed class WrenStorage(ILogSink log)
         ["Peridot"],
         ["Zircon", "Yellow Topaz"],
         ["Red Garnet"],
-        ["Green Garnet", "Opal"],
+        ["Green Garnet", "Opal", "White Sapphire"],
         ["Steel", "Linen"],
     ];
 

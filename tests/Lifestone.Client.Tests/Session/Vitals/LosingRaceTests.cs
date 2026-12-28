@@ -21,6 +21,175 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// </summary>
 public sealed class LosingRaceTests
 {
+    [Fact]
+    public void A_finishing_blow_on_a_two_percent_Wisp_counts_as_a_hit_without_sizing_the_next_bolt()
+    {
+        var rate = new KillRate(new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        rate.NoteCast(10, 3);
+        rate.NoteKill(11, 14, "Wisp", 720);
+        Assert.Equal((1, 0), rate.Of("Wisp"));
+        Assert.Equal(1, rate.KillsIn(12));
+        Assert.False(rate.TryBolt(12, out _, out _, out _, out _));
+        rate.NoteHit(13, 400, "Wisp");
+        Assert.True(rate.TryBolt(14, out var damage, out _, out _, out _));
+        Assert.Equal(400, damage);
+    }
+
+    [Fact]
+    public void Crag_burst_with_low_measured_loss_can_buy_a_safe_direct_heal_but_never_an_extra_bolt()
+    {
+        var crag = new LosingRaceInput(201, 21.1, 24, 12.1, 3.2, 5.28)
+        {
+            TrendPerSecond = -0.8, HitsPerSecond = 24, IncomingAllPerSecond = 2.4,
+            Attackers = 4, AttackersHealth = 2605, KillPerSecond = 215.4, RecoverableHealth = 90,
+        };
+        Assert.True(LosingRace.Forecast(crag).Lost);
+        var decision = LosingRace.Decide(crag);
+        Assert.False(decision.Lost);
+        Assert.False(decision.FightsOn);
+        Assert.True(decision.HealFirst);
+        Assert.True(decision.Held);
+        Assert.True(LosingRace.Decide(crag with { RecoverableHealth = 0 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 148 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { TrendPerSecond = -13 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { IncomingAllPerSecond = 14 }).Lost);
+
+        // The slow recall allowance is already in the escape checks. Only the heal's
+        // own 3.3 seconds of damage need to be covered by the 76 missing health.
+        var secondRoom = crag with { Health = 215, BiggestHit = 48, NextCastSeconds = 3.3,
+            WayOutSeconds = 5.07, BusySeconds = 0.62, TrendPerSecond = -3.6, IncomingAllPerSecond = 7.6,
+            RecoverableHealth = 76 };
+        Assert.True(LosingRace.Forecast(secondRoom).Lost);
+        Assert.False(LosingRace.Decide(secondRoom).Lost);
+        Assert.True(LosingRace.Decide(secondRoom with { RecoverableHealth = 69 }).Lost);
+    }
+
+    [Fact]
+    public void Crag_at_165_finishes_the_direct_heal_when_it_can_outlast_both_remaining_Wisps()
+    {
+        var crag = new LosingRaceInput(165, 13.4, 72, 12.2, 3.2, RecallWayOut.Seconds)
+        {
+            TrendPerSecond = -14, HitsPerSecond = 33.4, IncomingAllPerSecond = 14.4,
+            Attackers = 2, AttackersHealth = 1440, KillPerSecond = 179.2, RecoverableHealth = 80,
+        };
+        Assert.True(LosingRace.Forecast(crag).Lost);
+        var decision = LosingRace.Decide(crag);
+        Assert.True(decision.HealFirst);
+        Assert.False(decision.Lost);
+        Assert.False(decision.FightsOn);
+        Assert.True(LosingRace.Decide(crag with { KillPerSecond = null }).Lost);
+        Assert.True(LosingRace.Decide(crag with { KillPerSecond = 90 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { RecoverableHealth = 44 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 140 }).Lost);
+    }
+
+    [Fact]
+    public void Crag_rechecks_the_uninterruptible_cast_without_presuming_a_kill_or_spending_recall_mana()
+    {
+        var busy = new LosingRaceInput(198, 23, 43, 12, 3.3, RecallWayOut.Seconds + 2.74)
+        {
+            BusySeconds = 2.74, TrendPerSecond = -9.6, HitsPerSecond = 25, IncomingAllPerSecond = 9.3,
+            Attackers = 4, AttackersHealth = 2605, KillPerSecond = 215, RecoverableHealth = 92,
+            CommittedBoltTarget = 91,
+        };
+        Assert.True(LosingRace.Forecast(busy).Lost);
+        var waiting = LosingRace.Decide(busy);
+        Assert.True(waiting.AwaitingBolt);
+        Assert.False(waiting.FightsOn);
+        Assert.False(waiting.Lost);
+        Assert.True(LosingRace.Decide(busy with { Health = 119 }).Lost);
+        Assert.True(LosingRace.Decide(busy with { RecoverableHealth = 0 }).Lost);
+        Assert.True(LosingRace.Decide(busy with { CommittedBoltTarget = 0, BusySeconds = 0,
+            WayOutSeconds = RecallWayOut.Seconds, IncomingAllPerSecond = 18 }).Lost);
+    }
+
+    [Fact]
+    public void Committed_bolt_rechecks_a_Pillar_while_recall_cannot_start_without_granting_a_kill_or_another_cast()
+    {
+        var pillar = new RaceAttacker(1, "Shivering Pillar", 71, 0, 402, 8.8);
+        var wisp = new RaceAttacker(2, "Crystalline Wisp", 720, 0, 417, 4);
+        var crag = new LosingRaceInput(200, 16.8, 37, 10.9, 4.2, RecallWayOut.Seconds + 3.37)
+        {
+            BusySeconds = 3.37, TrendPerSecond = -11.8, HitsPerSecond = 15.9, IncomingAllPerSecond = 9,
+            Attackers = 3, AttackersHealth = 1511, KillPerSecond = 125.2, BoltSeconds = 3.37,
+            Each = new[] { pillar, wisp, wisp with { Guid = 3 } },
+            CommittedBoltTarget = 1,
+        };
+        var forecast = LosingRace.Forecast(crag);
+        Assert.True(forecast.Lost);
+        var during = LosingRace.Decide(crag);
+        Assert.True(during.AwaitingBolt);
+        Assert.False(during.Lost);
+        Assert.False(during.FightsOn);
+        Assert.Equal(0, during.NearKills);
+        Assert.Equal(forecast.Need, during.Need);
+        Assert.Contains("awaiting-bolt", LosingRace.Words(crag, during), StringComparison.Ordinal);
+
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 0 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 2 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 4 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 185 }).Lost); // less than one second of margin
+        Assert.True(LosingRace.Decide(crag with { HealPaid = false }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Each = default }).Lost);
+        var miss = crag with { Health = 144, BusySeconds = 0, WayOutSeconds = RecallWayOut.Seconds };
+        Assert.True(LosingRace.Decide(miss).Lost);
+        Assert.False(LosingRace.Decide(miss with { IncomingPerSecond = 8, TrendPerSecond = -8,
+            Attackers = 2, AttackersHealth = 1440, Each = crag.Each[1..] }).Lost);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(7, 7)]
+    public void A_wisp_volley_counts_clear_lines_and_keeps_the_attacker_when_all_lines_close(int clear, int expected)
+    {
+        var (rig, watch) = Shape(health: 162);
+        using (watch)
+        {
+            var here = rig.R.H.State.Self.Position!.Value;
+            const uint first = 0x800011D0;
+            for (var i = 0u; i < 7; i++)
+            {
+                Spawn(rig.R.H, first + i, 40134, "Crystalline Wisp", here.Origin + new Vector3(12f + i, 1f, 0));
+            }
+            var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log)
+            {
+                Times = CreatureAttackTimes.Fixed([new AttackTiming(40134, "Crystalline Wisp", 2, 0.5, 1,
+                    [new SpellAttack(138, "Frost Volley VI", 0.5, 22, 30, 0x8, null)], "two seconds per attack in this test")]),
+                ClearAttackLine = (_, guid) => guid >= first + 7 - clear,
+            };
+            guard.Sample(rig.View, rig.Now);
+            rig.R.H.ServerMessage("Crystalline Wisp numbs you for 22 points with Frost Volley VI.", (int)FightTally.MagicChatType);
+            rig.R.Tick(0.005);
+            Assert.True(guard.Race(rig.View, rig.Now, out var input, out _));
+            Assert.Equal(expected, input.Attackers);
+            Assert.True(input.IncomingPerSecond >= 2.2);
+            if (clear > 0)
+            {
+                Assert.Equal(expected, input.Each.Length);
+                Assert.All(input.Each.ToArray(), attacker => Assert.True(attacker.Guid >= first + 7 - clear));
+            }
+
+            // Six hits in the last ten seconds. Even a complete window of damage
+            // cannot tell us that the rooms on the far side of a wall are attacking.
+            for (var i = 0; i < 6; i++)
+            {
+                for (var j = 0; j < 18; j++)
+                {
+                    rig.R.Tick(0.1);
+                    guard.Sample(rig.View, rig.Now);
+                }
+                rig.R.H.ServerMessage("Crystalline Wisp numbs you for 22 points with Frost Volley VI.", (int)FightTally.MagicChatType);
+                rig.R.Tick(0.005);
+            }
+            Assert.True(guard.Race(rig.View, rig.Now, out var measured, out _));
+            // Seven attacks in 10.8 seconds need at least two attackers at this cadence.
+            Assert.Equal(Math.Max(2, clear), measured.Attackers);
+            Assert.Equal(13.2, measured.IncomingPerSecond, 4);
+        }
+    }
+
     private const uint HealthMax = 206; // the climber at level 69
 
     private const double DrainOneSeconds = 1.6; // Drain Health Other I, measured live 1.56 to 1.6 s (the log's "landed after 1 tries ... 1.57 s")
@@ -356,6 +525,50 @@ public sealed class LosingRaceTests
     }
 
     [Fact]
+    public void East_can_recheck_a_committed_bolt_with_a_self_heal_in_reserve_even_when_a_drain_won_the_pick()
+    {
+        var east = new LosingRaceInput(214, 14, 57, 19.5, 2.5, RecallWayOut.Seconds + 1.15)
+        {
+            TrendPerSecond = -21.9, HitsPerSecond = 14, IncomingAllPerSecond = 14,
+            Attackers = 6, AttackersHealth = 3853, KillPerSecond = 98.7, BusySeconds = 1.15,
+            CommittedBoltTarget = 0x80008534, SelfHealAvailable = true,
+        };
+        Assert.True(LosingRace.Forecast(east).Lost);
+        var decision = LosingRace.Decide(east);
+        Assert.True(decision.AwaitingBolt);
+        Assert.False(decision.Lost || decision.FightsOn || decision.HealFirst);
+        Assert.True(LosingRace.Decide(east with { SelfHealAvailable = false }).Lost);
+        Assert.True(LosingRace.Decide(east with { CommittedBoltTarget = 0 }).Lost);
+        Assert.True(LosingRace.Decide(east with { Health = 80 }).Lost);
+    }
+
+    [Fact]
+    public void West_cloak_hits_do_not_measure_the_bolt_still_in_flight()
+    {
+        var spell = WorldActionRig.Spell(2128, DatReaderWriter.Enums.SpellType.Projectile) with
+        { Name = "Disintegration", School = DatReaderWriter.Enums.MagicSchool.WarMagic };
+        var rate = new KillRate(new Dictionary<uint, Lifestone.Data.Magic.SpellInfo> { [2128] = spell });
+        var log = new ActionLog();
+        var chat = new ChatLog();
+        rate.Read(log, chat);
+        chat.Add(new ChatLine(33.889, ChatKind.System, 17, null, 0, "The cloak of Qwinnie weaves the magic of Horizon's Blades!"));
+        rate.Read(log, chat);
+        chat.Add(new ChatLine(34.272, ChatKind.System, 7, null, 0, "You cut Shivering Crystalline Wisp for 96 points with Horizon's Blades."));
+        chat.Add(new ChatLine(34.705, ChatKind.System, 7, null, 0, "You scratch Masonry Golem for 24 points with Horizon's Blades."));
+        chat.Add(new ChatLine(34.739, ChatKind.System, 7, null, 0, "You cut Shivering Crystalline Wisp for 87 points with Horizon's Blades."));
+        log.Add(new ActionLogEntry(1, ActionKind.CastSpell, ActionSource.Automation, "Cast spell=2128 target=0x8000856E",
+            new ActionOutcome(ActionOutcomeKind.Confirmed), 31.745, 34.795));
+        rate.Read(log, chat);
+        Assert.False(rate.TryBolt(34.795, out _, out _, out _, out _));
+        Assert.Equal((0, 0), rate.Of("Shivering Crystalline Wisp"));
+        chat.Add(new ChatLine(34.822, ChatKind.System, 7, null, 0, "You corrode Masonry Golem for 427 points with Disintegration."));
+        rate.Read(log, chat);
+        Assert.True(rate.TryBolt(34.83, out var mean, out _, out var hits, out var casts));
+        Assert.Equal((427d, 1, 1), (mean, hits, casts));
+        Assert.Equal((1, 0), rate.Of("Masonry Golem"));
+    }
+
+    [Fact]
     public void Her_damage_a_second_is_her_damage_lines_over_her_war_casts_seconds()
     {
         var spells = new Dictionary<uint, Lifestone.Data.Magic.SpellInfo> { [2128] = WorldActionRig.Spell(2128, DatReaderWriter.Enums.SpellType.Projectile) with { Name = "Ilservian's Flame", School = DatReaderWriter.Enums.MagicSchool.WarMagic }, [1237] = WorldActionRig.Spell(1237, DatReaderWriter.Enums.SpellType.Transfer) with { Name = "Drain Health Other I", School = DatReaderWriter.Enums.MagicSchool.LifeMagic } };
@@ -472,7 +685,7 @@ public sealed class LosingRaceTests
     [Fact]
     public void The_guard_measures_its_drain_s_gain_and_tells_the_target_the_take()
     {
-        var (rig, watch) = Shape(health: 80);
+        var (rig, watch) = Shape(health: 80, lifeMagicRanks: 400);
         using (watch)
         {
             var here = rig.R.H.State.Self.Position!.Value;
@@ -673,7 +886,7 @@ public sealed class LosingRaceTests
     [Fact]
     public void The_guard_drains_a_full_Tuskie_Gunner_heard_attacking_her_over_the_Assailer_drained_to_a_few_points()
     {
-        var (rig, watch) = Shape(health: 80);
+        var (rig, watch) = Shape(health: 80, lifeMagicRanks: 400);
         using (watch)
         {
             var here = rig.R.H.State.Self.Position!.Value;
@@ -1588,9 +1801,9 @@ public sealed class LosingRaceTests
         Assert.Equal(default, r.Api.CastHandsNow(null));
     }
 
-    private static (FightManaTests.Rig Rig, HostileWatch Watch) Shape(uint health)
+    private static (FightManaTests.Rig Rig, HostileWatch Watch) Shape(uint health, uint lifeMagicRanks = 0)
     {
-        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true);
+        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true, lifeMagicRanks: lifeMagicRanks);
         rig.Caster.ManaRegenPerSecond = 0;
         AutopilotF30Tests.Settle(rig);
         rig.Caster.SetHealth(health);

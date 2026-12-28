@@ -7,7 +7,9 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Physics;
 using Lifestone.Client.Scheduling;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Movement;
 using Lifestone.Client.Tests.Movement.Wayfinding;
@@ -179,10 +181,76 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         }
     }
 
-    /// <summary>The people who stand on a walk: in the player's world as the server's objects, and on the plan as the session's body feed gives them (a person's width).</summary>
-    private sealed class People((uint Guid, string Name, uint Setup, uint Cell, Vector3 At, float W, float Z)[] all) : INavBodyFeed
+    private static readonly Occupant Forge = new(0x800002E8, "Salvaging Forge", 0x0200124A, 0xA9B40016,
+        new(68.113f, 131.614f, 66.005f), 0.991445f, -0.130526f, 1.4f, 2.048f);
+
+    [RequiresDatsFact]
+    public void Smithy_door_joins_the_street_outside_the_forges_full_disc_in_both_directions()
     {
-        public (uint Guid, string Name, uint Setup, uint Cell, Vector3 At, float W, float Z)[] All => all;
+        var planner = new JourneyLegPlanner(Dats);
+        var map = Map();
+        var post = BotPost.Wren.Frame;
+        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(Dats, post, WrenSupplies.Smith));
+        var road = new CellFrame(0xA9B40014, new AcFrame(new(69.47f, 77.73f, 79.67f), Quaternion.Identity));
+        var centre = new NavPoint(0xA9B40000, Forge.At).Global;
+        var radius = NpcBodies.DiscRadius(Forge.Radius);
+        // Replay the outdoor bodies on the failed plan. The runner can fall back to an
+        // unstamped route, so check the actual planner result with all eight present.
+        var scars = new NavScars();
+        scars.SetBodies([
+            (centre, radius),
+            (new(32559.295f, 34691.410f), NpcBodies.DiscRadius(0.238f)),
+            (new(32520.992f, 34698.441f), NpcBodies.DiscRadius(0.679f)),
+            (new(32542.598f, 34716.031f), NpcBodies.DiscRadius(0.946f)),
+            (new(32538.119f, 34717.801f), NpcBodies.DiscRadius(0.625f)),
+            (new(32535.270f, 34716.113f), NpcBodies.DiscRadius(0.679f)),
+            (new(32542.514f, 34717.723f), NpcBodies.DiscRadius(0.679f)),
+            (new(32552.711f, 34690.180f), NpcBodies.DiscRadius(1.880f)),
+        ]);
+        foreach (var (from, to) in new[] { (road, shop), (shop, post) })
+        {
+            var goal = NavGoal.ToPoint(NavMap.FromCellFrame(to), to.CellId);
+            var path = planner.SourceFor(from.CellId, to.CellId, map).Plan(from, goal, scars);
+            Assert.True(path.Status == NavPathStatus.Found, path.Reason);
+            Assert.Contains(path.Waypoints, p => p.At.CellId == 0xA9B4010B);
+            foreach (var (a, b) in path.Waypoints.Zip(path.Waypoints.Skip(1)))
+                Assert.True(NpcBodies.SegmentDistance(centre, a.Point.Global, b.Point.Global) >= radius);
+        }
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Wren_walks_past_the_salvaging_forge_through_both_smithy_doors_and_back(bool replanning)
+    {
+        var post = BotPost.Wren.Frame;
+        var smith = WrenSupplies.Smith;
+        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(Dats, post, smith));
+        // The forge entered Wren's plan partway down the road. Replay her post and the
+        // failed replan using the live radius, the scaled collision shape and the shopkeeper.
+        var people = new People([
+            Forge,
+            new(smith.Guid, smith.Name, OfflineWalker.HumanSetupId, smith.Cell, smith.Point, 1, 0),
+        ]);
+        var start = replanning ? (0xA9B40014u, new Vector3(69.47f, 77.73f, 79.67f)) : (post.CellId, post.Origin);
+        var failed = new List<string>();
+        var there = Walk("Wren to Sedor", 215, start, (shop.CellId, shop.Origin), 0, true, DoorUseRadius, failed, people: people);
+        Assert.True(there.State == NavRunState.Arrived, there.Why);
+        Assert.Equal(2, there.DoorsOpened);
+        Assert.True(ShopWindow.For(Dats)!.Visible(there.End, new CellFrame(smith.Cell, new AcFrame(smith.Point, Quaternion.Identity))));
+        var back = Walk("Wren to post", 215, (there.End.CellId, there.End.Origin), (post.CellId, post.Origin), 0, true, DoorUseRadius, failed, people: people, postRange: BotPost.WalkRange);
+        Assert.True(back.State == NavRunState.Arrived, back.Why);
+        Assert.True(BotPost.Wren.Contains(back.End));
+        Assert.Empty(failed);
+    }
+
+    private sealed record Occupant(uint Guid, string Name, uint Setup, uint Cell, Vector3 At, float W, float Z,
+        float Scale = 1f, float Radius = NpcBodyFeed.PersonRadiusMetres);
+
+    /// <summary>Shop occupants in both the collision world and the planner's body feed.</summary>
+    private sealed class People(Occupant[] all) : INavBodyFeed
+    {
+        public Occupant[] All => all;
 
         public void Fill(Vector2 from, float maxMetres, List<NavBody> into)
         {
@@ -192,7 +260,7 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
                 var centre = NavMap.FromCellFrame(new CellFrame(person.Cell, new AcFrame(person.At, Quaternion.Identity))).Global;
                 if (Vector2.Distance(centre, from) <= maxMetres)
                 {
-                    into.Add(new NavBody(person.Guid, person.Name, centre, NpcBodyFeed.PersonRadiusMetres, person.At.Z, Outdoor: false));
+                    into.Add(new NavBody(person.Guid, person.Name, centre, person.Radius, person.At.Z, Outdoor: LandDefs.IsOutdoorCell(person.Cell)));
                 }
             }
         }
@@ -219,9 +287,9 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
 
     private static People Hall() => new(
     [
-        (AgentGuid, "Agent of the Arcanum", 0x02000001, 0xA9B40172, new Vector3(163.152f, 5.80392f, 94.005f), 0.978524f, 0.206132f),
-        (0x7A9B4041, "Wedding Planner", 0x0200004E, 0xA9B40172, new Vector3(163.045f, 8.72678f, 94.005f), -0.465144f, -0.885235f),
-        (0x7A9B46AB, "Arcanum Refurbisher", 0x0200004E, 0xA9B40172, new Vector3(159.717f, 5.48342f, 94.005f), 0.899383f, -0.437162f),
+        new(AgentGuid, "Agent of the Arcanum", 0x02000001, 0xA9B40172, new Vector3(163.152f, 5.80392f, 94.005f), 0.978524f, 0.206132f),
+        new(0x7A9B4041, "Wedding Planner", 0x0200004E, 0xA9B40172, new Vector3(163.045f, 8.72678f, 94.005f), -0.465144f, -0.885235f),
+        new(0x7A9B46AB, "Arcanum Refurbisher", 0x0200004E, 0xA9B40172, new Vector3(159.717f, 5.48342f, 94.005f), 0.899383f, -0.437162f),
     ]);
 
     private static readonly (uint Cell, Vector3 At) Lifestone = (0xA9B40019, new Vector3(81.3f, 11.8f, 94.005f));
@@ -322,7 +390,7 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         public CellFrame End { get; init; }
     }
 
-    private Leg Walk(string name, int runSkill, (uint Cell, Vector3 At) from, (uint Cell, Vector3 At) to, uint open, bool pilotDoors, float useRadius, List<string> farUses, uint goalObject = 0, People? people = null, double useReach = 0, bool walkIndoors = false)
+    private Leg Walk(string name, int runSkill, (uint Cell, Vector3 At) from, (uint Cell, Vector3 At) to, uint open, bool pilotDoors, float useRadius, List<string> farUses, uint goalObject = 0, People? people = null, double useReach = 0, bool walkIndoors = false, double? postRange = null)
     {
         var world = ServerObjectPhysicsTests.HoltburgWorld(Dats);
         var host = new ServerObjectPhysicsHost(world, Dats, log: NullLogSink.Instance);
@@ -338,7 +406,7 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         foreach (var person in people?.All ?? [])
         {
             host.Create(
-                new ServerObjectDescription(person.Guid, person.Setup, 1f, (uint)PhysicsState.ReportCollisions, IsCreature: true, IsSelf: false, DescriptionFlags: 0),
+                new ServerObjectDescription(person.Guid, person.Setup, person.Scale, (uint)PhysicsState.ReportCollisions, IsCreature: true, IsSelf: false, DescriptionFlags: 0),
                 new CellFrame(person.Cell, new AcFrame(person.At, new Quaternion(0f, 0f, person.Z, person.W))));
             Assert.True(host.Hosts(person.Guid), $"{person.Name} stands in the world");
         }
@@ -348,6 +416,7 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         var goalCell = to.Cell == 0 ? ServerObjectPhysicsTests.OutdoorAt(to.At).CellId : to.Cell;
         var planner = new JourneyLegPlanner(Dats);
         var request = new TravelRequest(new TeleportDestination(name, [], new WorldLocation(name, new CellPosition(goalCell, to.At), HasHeight: true, HeadingDegrees: 0), "shop walks test"), TravelPurpose.Vendor);
+        if (postRange is { } range) request = new TravelRequest(request.Destination, TravelPurpose.Spot, Range: range);
         if (goalObject != 0)
         {
             request = new TravelRequest(request.Destination, TravelPurpose.Cell, goalObject, QuestStepLeg.UseRange);

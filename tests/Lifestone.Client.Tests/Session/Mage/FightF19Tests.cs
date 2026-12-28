@@ -70,8 +70,8 @@ public sealed class FightF19Tests
         var one = heals.ExpectedFromRatio("Drain Health Other I", 60);
         Assert.True(one < 10, $"level I's expected heal is {one} after five zeros");
         Assert.Equal(78, heals.ExpectedFromRatio("Drain Health Other VI", 78)); // a level never measured keeps the formula
-        var self = new HealCandidate("Heal Self VI", 0, 87.5, 0, 0.9, 45, 3.0);
-        HealCandidate[] drains = [new("Drain Health Other I", 1, one, 0, 0.9, 20, 1.6), new("Drain Health Other VI", 1, 78, 20, 0.9, 45, 3.0)];
+        var self = new HealCandidate("Heal Self VI", 0, 87.5, 0, 0.97, 45, 3.0);
+        HealCandidate[] drains = [new("Drain Health Other I", 1, one, 0, 0.97, 20, 1.6), new("Drain Health Other VI", 1, 78, 20, 0.97, 45, 3.0)];
         Assert.Equal(1, HealPick.Choose(in self, false, drains, 0.09, 0.25, out _, out _, out _)); // no Heal Self paid for: VI, not the level that measured zero
         Assert.Equal(HealPick.HealSelf, HealPick.Choose(in self, true, drains.AsSpan(0, 1), 0.09, 0.25, out _, out _, out _));
     }
@@ -79,7 +79,7 @@ public sealed class FightF19Tests
     [Fact]
     public void Under_the_line_a_tusker_the_server_says_is_nearly_dead_is_not_drained_Heal_Self_is_cast()
     {
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
         r.Caster.HealthPerCast = 20;
         r.Caster.ManaRegenPerSecond = 20;
         var tusker = r.AddTusker(40);
@@ -94,13 +94,13 @@ public sealed class FightF19Tests
 
         Assert.Contains(r.Caster.Answered, a => VitalsMeans.HealSelf.Contains(a.Spell));
         Assert.DoesNotContain(r.Caster.Answered, a => DrainPicker.Ids.Contains(a.Spell));
-        Assert.Contains(r.Log.Lines, l => l.Contains("emergency: heal pick: Heal Self", StringComparison.Ordinal) && l.Contains("best drain Drain Health Other", StringComparison.Ordinal));
+        Assert.Contains(r.Log.Lines, l => l.Contains("emergency: heal pick: Adja's Intervention", StringComparison.Ordinal) && l.Contains("best drain Drain Health Other", StringComparison.Ordinal));
     }
 
     [Fact]
     public void An_unknown_health_is_asked_of_the_server_before_the_choice_and_never_read_as_full()
     {
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
         r.Caster.ManaRegenPerSecond = 20;
         var tusker = r.AddTusker(40); // no health answer yet
         r.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
@@ -117,7 +117,7 @@ public sealed class FightF19Tests
     public void The_ladders_character_asks_no_health_first_a_creature_is_full_until_she_is_told_otherwise_M6_8()
     {
         // The owner, 2026-11-11: assume a tusker is full, track it as she fights, and correct the count only when told (a drain that returns less tells her). The same rig as the test above, with the ladder's name.
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
         r.R.H.State.Policy = Policies.Climber();
         r.Caster.ManaRegenPerSecond = 20;

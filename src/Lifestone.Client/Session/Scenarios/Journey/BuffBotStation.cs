@@ -504,8 +504,9 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             Require(at is not null, $"buff-bot: absent: {BuffBotWire.Name} (a player of that name on landblock 0x{BuffBotWire.Landblock:X4}) is not in view within {BuffBotStation.FindSeconds:0} s of {Where()}: he stands there while his own client runs (--scenario=bot-run)");
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             var level = S.State.Self.Qualities.Level;
-            _pays = BuffBotRule.Pays(level);
-            Log(string.Create(CultureInfo.InvariantCulture, $"check before: {BuffBotWire.Name} stands in cell 0x{at!.Value.CellId:X8} ({at.Value.Origin.X:0.#}, {at.Value.Origin.Y:0.#}); the profile '{profile.Key}' has {_lines} lines, {BuffBotRule.CountWith(_reads, 1)} of them up, the least {BuffBotRule.MinRemaining(_reads):0} s left; level {level}: {(_pays ? $"a round costs a credit (the fee from level {BuffBotWire.FeeLevel}), {Held()} {BuffBotWire.FeeName}(s) in the pack" : $"a round is free (under level {BuffBotWire.FeeLevel})")}"));
+            var waived = BuffBotWire.WaivesFee(S.State.Self.Name, profile);
+            _pays = BuffBotRule.Pays(level) && !waived;
+            Log(string.Create(CultureInfo.InvariantCulture, $"check before: {BuffBotWire.Name} stands in cell 0x{at!.Value.CellId:X8} ({at.Value.Origin.X:0.#}, {at.Value.Origin.Y:0.#}); the profile '{profile.Key}' has {_lines} lines, {BuffBotRule.CountWith(_reads, 1)} of them up, the least {BuffBotRule.MinRemaining(_reads):0} s left; level {level}: {(_pays ? $"a round costs a credit (the fee from level {BuffBotWire.FeeLevel}), {Held()} {BuffBotWire.FeeName}(s) in the pack" : waived ? "fee waived for Wren" : $"a round is free (under level {BuffBotWire.FeeLevel})")}"));
 
             // D138, a fallback: the bot off its post is at the shop for tapers (in normal play she is gone before it leaves).
             if (BuffBotRule.Away(at.Value))
@@ -550,7 +551,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon, Log))
+            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon, Log, FetchPeridot))
             {
                 yield return action;
             }
@@ -987,12 +988,15 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             foreach (var h in WearAfterBank()) { yield return h; }
         }
 
+        private IEnumerable<ActionHandle?> FetchPeridot(int number, Action<uint> received) =>
+            AskAll([(number, "Wren's Peridot upgrade")], [], [], null, received: received);
+
         /// <summary>
         /// Each ask (<c>giveback n</c>), one free pack slot each, read from the bot's gave-back line. A give lands in any pack with a free slot: ACE's <c>Player.GiveObjectToPlayer</c> asks <c>Container.CanAddToInventory</c>,
         /// which counts the side packs (<c>Container.cs</c> 411-420, <c>GetFreeInventorySlots</c>), so the room read is <see cref="PackView.ReceiveRoom"/>. A piece the gear keep asked back (<paramref name="keepAsks"/>) is no longer held: the guids it comes back under join the keep's
         /// let-go, so the sale takes it; one let go for the fill target (<paramref name="trims"/>) joins <see cref="GearKeepMemory.Trimmed"/> too, for the sale's sentence.
         /// </summary>
-        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null, HashSet<int>? rereads = null)
+        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null, HashSet<int>? rereads = null, Action<uint>? received = null)
         {
             var c = CultureInfo.InvariantCulture;
             var book = BankBook.Shared;
@@ -1035,6 +1039,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                         _backs++;
                         var arrived = AllHeld().Except(before).ToList();
                         _backGuids.UnionWith(arrived);
+                        if (arrived.Count == 1) received?.Invoke(arrived[0]);
                         if (unknown.Contains(number))
                         {
                             unknownBack.UnionWith(arrived);

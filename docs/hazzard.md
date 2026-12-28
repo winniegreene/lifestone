@@ -23,7 +23,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
 | Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
-| Buffs of his or her own | the climber's lines | the same, without the wand's and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
+| Buffs of his or her own | the climber's lines | the same, without the wand's, the loyalty line and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
@@ -1031,8 +1031,8 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 ## His goals
 
 **Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
-a quest is for"). He is given 30 of the 35 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
-level. His steps are walks, talks, uses, gifts, pick-ups and fights: no spell, no roll and no lock. Two of the files are his
+a quest is for"). He is given 38 of the 43 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
+level. His steps are walks, talks, uses, gifts, answers, pick-ups and fights: no spell, no roll and no lock. Two of the files are his
 ladder's first steps, the way out of the Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 
 | Quest | How it starts | His levels |
@@ -1044,14 +1044,21 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
 | The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
 | The other three Minor Stones | for the villa (`villa`, on) | any |
+| Monroe's Stipend | by himself, every six days | any |
 | The Four Stones of Jojii | by an order | 1 to 20 |
 | The Blood Shreth and the Tusker Guard kill tasks | by an order | from 1 |
 | Kleeoh's Waterfall Access | by an order | from 80 |
 | The Shield of Yanshi | by an order | from 100 |
+| Monty's Golden Chest | by an order | any |
+| Menhir Research | by an order | from 50 |
+| The Whispering Blade, Blue Aetheria, Chasing Oswald, Sir Bellas's gem, Yellow Aetheria | by an order | from 5, 75, 90, 125 and 150 |
 | The full Academy route, a skill downgrade | by an order | any |
 
 The words are those of the `[Quests]` section in his settings file, which can say another for each. A file he already has
 keeps its words.
+
+The five of the last row have their legs in code (`MageMilestones`, `WhisperingBlade`), and their files hold one walk. So the
+rule cannot read there what they ask. They are proved with the war mage alone and stay at `command` for him.
 
 **Five quests are not his,** and an order for one is refused with the reason:
 

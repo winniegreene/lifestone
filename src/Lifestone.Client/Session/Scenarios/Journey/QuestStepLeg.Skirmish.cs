@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Tools;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
@@ -216,7 +217,10 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         }
 
         name = NameOf(guid);
-        metres = Distance(guid);
+        // The quest interaction distance is local to one landblock. A pull can
+        // cross its edge, so use the same world distance as NearestAttacker.
+        metres = S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && S.Live.At(o) is { } at
+            ? PositionAgreement.DistanceMetres(in here, in at) : double.NaN;
         return true;
     }
 
@@ -256,7 +260,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// The kill of one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the defence against the attackers only, with the skirmish casting (see the class). Each turn: an attacker on her is fought first; else
     /// the step's creature is found, walked to and handed over for the shot check; the skirmish fights until none is left to fight or its way out is due (the step's failure by name).
     /// </summary>
-    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim)
+    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds)
     {
         foreach (var h in ReadyToFight()) { yield return h; }
 
@@ -272,7 +276,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
             Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
         }
 
-        var deadline = S.Clock.Now + KillSeconds;
+        var deadline = S.Clock.Now + seconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
         var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take
         (_killWcid, _victim, _armed, _fightRest) = (wcid, wcid == 0 ? null : victim, 0, restedForMana);

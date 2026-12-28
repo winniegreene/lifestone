@@ -284,9 +284,10 @@ public static class CasterSpend
         foreach (var k in s.Skills)
         {
             var name = SelfEquipJudge.SkillName(k.Skill);
-            if (!raises(MageStatKind.Skill, k.Skill))
+            // A caster may request a magic skill early. Defense ranks belong to the ordinary share.
+            if (!MageTemplate.IsMagicPlanSkill(k.Skill) || !raises(MageStatKind.Skill, k.Skill))
             {
-                refused = $"{name} is not a skill her spend raises";
+                refused = $"{name} is not a skill the caster can request";
                 return false;
             }
 

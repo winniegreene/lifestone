@@ -203,12 +203,16 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         var task = new LadderKillTask(QuestCatalog.Get(key)) { DailyOn = DailyQuests.Is(key) }; // the option builds a daily as the daily rule's
         task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, counter), Lifestone.Client.Diagnostics.NullLogSink.Instance);
         var (c, _) = Climb(task, (_, step, x) => Talk(x, step), key, more: o => o with { DailyQuests = DailyQuestMode.On }, level: level); // a daily steers only while daily_quests is on
+        JourneyFacts? facts = null;
+        c.World.Prime += context => facts = context.Facts;
 
         c.Press();
         c.Run(x => x.FightsOn(ground), frames: 4000);
 
         Assert.True(c.FightsOn(ground), string.Join('\n', c.Lines.Where(l => l.StartsWith("ladder:", StringComparison.Ordinal) && !l.Contains("bolt", StringComparison.Ordinal)).Take(30)));
         var fight = c.World.Factory.Made.Last(s => s.Kind == StationKinds.DenFight);
+        Assert.True(facts?.HuntPlan?.Invoke(ground).KillTask);
+        Assert.False(facts?.HuntPlan?.Invoke(Armory).KillTask);
         Assert.False(fight.Arguments.ContainsKey(JourneyPlans.TargetMarginArgument));
         Assert.Contains(c.Lines, l => l.StartsWith("ladder: targets: the kill task's hunt on " + ground + " is not banded by the rung's target_margin", StringComparison.Ordinal));
     }

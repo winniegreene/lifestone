@@ -92,6 +92,7 @@ public sealed class CasterKeepTests
         var why = verdicts.ToDictionary(v => v.Guid, v => v.KeptFor);
 
         Assert.Equal("the caster she wields", why[1]);
+        Assert.Equal([2u, 3u], verdicts.Where(v => v.CombatPick).Select(v => v.Guid));
         Assert.Equal("the best caster for the fire line the fight uses (score 3)", why[2]);
         Assert.Equal("the best caster for the acid line the fight uses (score 2.5)", why[3]);
         Assert.Equal("the mana rule's charged spare (500/1000 mana, the most of the spares)", why[4]);

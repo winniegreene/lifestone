@@ -140,13 +140,14 @@ public sealed partial class QuestRun
 
         if (inside && _quest.Steps.Select((st, i) => (st, i)).FirstOrDefault(t => t.st.Kind == QuestStepKind.Go && t.st.Target?.Wcid == way.Sanctum.Wcid) is { st: not null } sanctum && _first < sanctum.i)
         {
-            // TODO(temple-resume-sanctum): begun past the Inner Sanctum, in the wardens' rooms, the walk to it finds no way back up the drops and stops by name
-            _first = sanctum.i;
-            Log(string.Create(CultureInfo.InvariantCulture, $"quest: resume: she stands in the temple's landblock 0x{here:X4}: the run starts at step {sanctum.i} ({sanctum.st.What})"));
+            // At the far end of the portal, resume with its arrival check.
+            _first = AtPortalDrop(way.SanctumDrop) ? sanctum.i + 1 : sanctum.i;
+            Log(string.Create(CultureInfo.InvariantCulture, $"quest: resume: she stands in the temple's landblock 0x{here:X4}: the run starts at step {_first} ({_quest.Steps[_first].What})"));
         }
 
         var cost = specialised ? entry!.SpecializedCost - entry.TrainedCost : entry!.TrainedCost; // ACE passes UpgradeCostFromTrainedToSpecialized (SpecializedCost - TrainedCost, SkillBase.cs) or TrainedCost
         _ = SkillRules.TryBase(q, down.Skill, entry.Formula, entry.MinLevel, out var baseNow);
+        KeepTempleHerbs(true);
         _downgradeBefore = (held.AdvancementClass, q.AvailableSkillCredits, q.AvailableExperience, held.Experience, cost, baseNow);
         Log(string.Create(CultureInfo.InvariantCulture, $"downgrade: check before: {name} {ClassWord(held.AdvancementClass)} base {baseNow} ranks {held.Ranks} experience spent {held.Experience:N0}; credits {q.AvailableSkillCredits}, unassigned {q.AvailableExperience:N0}; the gem lowers it to {ClassWord(held.AdvancementClass - 1)} for {cost} credits and {held.Experience:N0} experience back ({down.Source})"));
         Say(AutopilotPlain.DowngradesSkill(name, ClassWord(held.AdvancementClass), ClassWord(held.AdvancementClass - 1), DowngradeSkills.Temple, cost, held.Experience));
@@ -282,7 +283,10 @@ public sealed partial class QuestRun
 
     /// <summary>A portal inside one landblock is taken: her body left the cell it stood in for the drop's cell, or for a point within <see cref="DropArrivalMetres"/> of the drop.</summary>
     private bool ArrivedWithin(QuestPlace drop, uint cellBefore) =>
-        S.State.Self.Position is { } now && now.CellId != cellBefore
+        S.State.Self.Position is { } now && now.CellId != cellBefore && AtPortalDrop(drop);
+
+    private bool AtPortalDrop(QuestPlace drop) =>
+        S.State.Self.Position is { } now
         && (now.CellId == drop.Cell || (drop.Point is { } p && now.CellId >> 16 == drop.Cell >> 16 && Vector3.Distance(now.Frame.Origin, p) <= DropArrivalMetres));
 
     /// <summary>
@@ -356,11 +360,24 @@ public sealed partial class QuestRun
             yield break;
         }
 
+        KeepTempleHerbs(false);
         Say(AutopilotPlain.SkillDowngraded(down.Name, ClassWord(after.AdvancementClass), before.Cost, before.Spent));
         if (MageTemplate.ClimberCreationOrder.Contains(down.Skill) || down.Skill is MageTemplate.WarMagic or MageTemplate.LifeMagic or MageTemplate.Alchemy)
         {
             // docs/autopilot-rules.md, "Downgrading a skill": her climb may train it or buy its ranks again.
             Log($"downgrade: {down.Name} is a skill her own climb trains or raises: her next level-ups may train it or buy its ranks again");
+        }
+    }
+
+    private void KeepTempleHerbs(bool pending)
+    {
+        var timers = Context.QuestTimersInUse;
+        if (!timers.SetTempleHerbsPending(pending)) return;
+        Log(pending ? "Temple herbs reserved until the skill refund is confirmed." : "Temple herb reservation released after the skill refund.");
+        if (Context.QuestStore is { } store)
+        {
+            try { timers.Save(store); }
+            catch (IOException e) { Warn("temple herbs", $"The reservation changed in memory only: {e.Message}"); }
         }
     }
 

@@ -13,6 +13,36 @@ namespace Lifestone.Client.Tests.Session;
 public sealed class WrenStorageTests
 {
     [Fact]
+    public void Field_shopping_uses_her_cash_and_rechecks_the_kit_after_each_purchase()
+    {
+        var rig = new VendorRig(9560);
+        rig.Tick();
+        var purchases = new List<uint>();
+        var coins = 9560;
+        for (var i = 0; i < 12 && WrenSupplies.Next(rig.State) is { } visit; i++)
+        {
+            var request = WrenSupplies.Order(rig.State, visit.Vendor)!;
+            Assert.False(request.ChangeNotes);
+            coins -= request.CataloguePrice!.Value * request.Count;
+            Assert.True(coins >= 0);
+            purchases.Add(request.Wcid);
+            for (var j = 0; j < request.Count; j++)
+            {
+                var id = rig.NextGuid();
+                rig.Arrive(id, request.WareName!, request.Wcid, 0x80, 10);
+                rig.Put(id);
+            }
+            rig.Coins(coins);
+            rig.Tick();
+        }
+        Assert.Equal([628u, 377u, 331u, 91u, 46u, 42u, 63u, 84u, 89u, 38u, 59u], purchases);
+        Assert.Null(WrenSupplies.Next(rig.State));
+        var broke = new VendorRig(0);
+        broke.Tick();
+        Assert.Null(WrenSupplies.Next(broke.State));
+    }
+
+    [Fact]
     public void Caster_reserve_opens_at_twenty_only_on_paired_climbs()
     {
         Assert.False(WrenCasters.Active(true, 19));
@@ -21,22 +51,36 @@ public sealed class WrenStorageTests
     }
 
     [Theory]
-    [InlineData(31823, 16, 6, 1, 0, 0, 0, true)]
+    [InlineData(31823, 16, 6, 9, 10, 8, 1, false)]
+    [InlineData(31821, 4, 5, 4, 0, 0, 0, true)]
+    [InlineData(29260, 4, 5, 3, 10, 8, 1, false)]
+    [InlineData(37225, 4, 5, 7, 0, 0, 0, true)]
+    [InlineData(37225, 4, 5, 6, 0, 0, 0, false)]
+    [InlineData(31821, 16, 5, 4, 8, 6, 0, false)]
+    [InlineData(31823, 4, 5, 4, 8, 6, 0, false)]
     [InlineData(29262, 16, 1, 0, 8, 6, 1, false)]
-    [InlineData(29262, 16, 7, 3, 7, 5, 0, true)]
-    [InlineData(31823, 16, 7, 2, 7, 6, 0, false)]
-    [InlineData(31823, 16, 8, 2, 8, 6, 0, true)]
-    [InlineData(31823, 16, 8, 2, 7, 6, 1, true)]
-    [InlineData(31823, 16, 9, 6, 10, 8, 1, false)]
-    [InlineData(37220, 16, 10, 7, 8, 6, 0, true)]
+    [InlineData(29262, 16, 5, 4, 7, 5, 0, true)]
+    [InlineData(37220, 16, 5, 7, 8, 6, 0, true)]
     [InlineData(37220, 16, 1, 6, 10, 8, 1, false)]
-    [InlineData(2472, 0, 5, 0, 10, 8, 0, true)]
+    [InlineData(2472, 0, 5, 0, 10, 8, 0, false)]
     [InlineData(2472, 0, 6, 0, 10, 8, 0, false)]
     [InlineData(2472, 32, 2, 0, 10, 8, 0, false)]
     [InlineData(12748, 0, 2, 0, 10, 8, 0, false)]
     public void Only_qualifying_bases_enter_the_reserve(int wcid, int element, int work, int bonus, int defence, int mana, int useful, bool keep)
     {
         Assert.Equal(keep, WrenCasters.Rate(1, (uint)wcid, element, work, bonus, defence, mana, useful) != null);
+    }
+
+    [Fact]
+    public void Each_element_has_three_slots_even_when_the_other_is_empty()
+    {
+        var fire = Enumerable.Range(1, 10).Select(i => WrenCasters.Rate((uint)i, 31823, 16, 3, 8, 8, 6, 1)!);
+        var blunt = Enumerable.Range(11, 10).Select(i => WrenCasters.Rate((uint)i, 31821, 4, 5, 4, 2, 1, 0)!);
+        var mixed = WrenCasters.Best(fire.Concat(blunt));
+        Assert.Equal(6, mixed.Count);
+        Assert.Equal(3, mixed.Count(c => c.Element == WrenCasters.Bludgeon));
+        Assert.Equal(3, WrenCasters.Best(fire.Append(blunt.First())).Count(c => c.Element == WrenCasters.Fire));
+        Assert.Equal(mixed, WrenCasters.Best(blunt.Concat(fire)));
     }
 
     [Theory]
@@ -52,7 +96,7 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
-    public void Only_the_best_ten_distinct_casters_go_into_the_sixth_pack_in_score_order()
+    public void Only_the_best_three_distinct_fire_casters_go_into_the_sixth_pack_in_score_order()
     {
         var rig = new VendorRig();
         for (var i = 0; i < 5; i++) Pack(rig);
@@ -62,21 +106,21 @@ public sealed class WrenStorageTests
             var id = rig.NextGuid();
             rig.Arrive(id, "Fire Baton", 31823, 32768, 1);
             rig.Put(id);
-            roster.Add(WrenCasters.Rate(id, 31823, 16, 5, i, 8, 6, 0)!);
+            roster.Add(WrenCasters.Rate(id, 31823, 16, 5, 4, i, 6, 0)!);
         }
         rig.Tick();
         var state = rig.State;
         Assert.Null(WrenCasters.File(state, roster));
         Pack(rig);
         var sixth = PackLayout.SidePacks(state)[5].Guid;
-        var expected = roster.Skip(2).Reverse().Select(c => c.Id).ToList();
+        var expected = roster.Skip(9).Reverse().Select(c => c.Id).ToList();
         roster.Add(roster[^1]);
         Assert.Equal(expected, WrenCasters.Best(roster).Select(c => c.Id));
         var inv = state.Self.Inventory;
         var moves = 0;
         while (WrenCasters.File(state, roster) is { } move)
         {
-            Assert.True(++moves <= 10);
+            Assert.True(++moves <= 3);
             Assert.Equal(sixth, move.Container);
             inv.PutInContainer(move.Item, 0, move.Container, (int)move.Slot);
         }
@@ -210,7 +254,7 @@ public sealed class WrenStorageTests
         return guid;
     }
 
-    private static uint Bag(VendorRig rig, string name, uint container, int workmanship = 8, ushort units = 100)
+    private static uint Bag(VendorRig rig, string name, uint container, float workmanship = 8, ushort units = 100)
     {
         var guid = rig.NextGuid();
         var material = SalvageMaterials.ByName(name)!;
@@ -246,7 +290,89 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
-    public void All_89_bags_fit_and_a_restart_has_nothing_to_move()
+    public void Rending_uses_only_a_full_bag_of_the_matching_material()
+    {
+        var rig = new VendorRig();
+        var red = Bag(rig, "Red Garnet", VendorRig.Player, 10);
+        Bag(rig, "Sapphire", VendorRig.Player, 10);
+        Bag(rig, "White Sapphire", VendorRig.Player, 10, 99);
+        rig.Tick();
+        Assert.Equal(0u, WrenCasters.BestBag(WrenWorkshop.Stock(rig.State), 4).Guid);
+        Bag(rig, "White Sapphire", VendorRig.Player, 6);
+        var white = Bag(rig, "White Sapphire", VendorRig.Player, 8);
+        rig.Tick();
+        var stock = WrenWorkshop.Stock(rig.State);
+        Assert.Equal(white, WrenCasters.BestBag(stock, 4).Guid);
+        Assert.Equal(red, WrenCasters.BestBag(stock, 16).Guid);
+        Assert.Equal(21086u, WrenCasters.MaterialFor(4).BagWcid);
+    }
+
+    private static uint Scrap(VendorRig rig, string name, float workmanship)
+    {
+        var guid = rig.NextGuid();
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Scrap", itemType: 1);
+        rig.H.R.Reducer.OnCreateObject(rig.H.R.Context, basis with
+        {
+            Weenie = basis.Weenie with
+            {
+                Header = WeenieHeaderFlags.Container, WeenieClassId = 53308, ContainerId = VendorRig.Player,
+                Workmanship = workmanship, MaterialType = SalvageMaterials.ByName(name)!.Id,
+            },
+        }, isUpdate: false);
+        rig.Put(guid);
+        return guid;
+    }
+
+    [Theory]
+    [InlineData("Steel")]
+    [InlineData("Green Garnet")]
+    public void Existing_partials_only_join_their_own_tier_and_each_tier_closes_independently(string name)
+    {
+        var rig = new VendorRig();
+        var state = rig.State;
+        var id = SalvageMaterials.ByName(name)!.Id;
+        var pack = Pack(rig);
+        var low = Bag(rig, name, pack, 7.99f, 48);
+        var high = Bag(rig, name, pack, 8, 40);
+        Bag(rig, name, pack, 3, 7);
+        var first = Scrap(rig, name, 4);
+        var second = Scrap(rig, name, 8);
+        var ignored = Scrap(rig, name, 3);
+        rig.Tick();
+        var goals = SalvageGoals.For(state);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [id] = new(8, 1, 1) });
+        uint[] candidates = [first, second, ignored];
+        Assert.False(goals.Takes(state, id, 3.99f));
+        Assert.True(goals.Takes(state, id, 4));
+        var press = goals.NextPress(state, candidates)!;
+        Assert.Equal([high, second], press.Listed);
+        Bag(rig, name, pack, 9);
+        rig.Tick();
+        Assert.False(goals.Takes(state, id, 8));
+        Assert.True(goals.Takes(state, id, 7));
+        Assert.Equal([low, first], goals.NextPress(state, candidates)!.Listed);
+        Bag(rig, name, pack, 5.75f);
+        rig.Tick();
+        Assert.False(goals.Open(state, id));
+        Assert.Null(goals.NextPress(state, candidates));
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [id] = new(8, 3) });
+        Assert.Equal([high, second], goals.NextPress(state, candidates)!.Listed);
+    }
+
+    [Fact]
+    public void The_manifest_keeps_fractional_bag_work_and_deduplicates_a_handoff()
+    {
+        var material = SalvageMaterials.ByName("Steel")!;
+        var stock = WrenWorkshop.Manifest([new(1, material, 7.999f), new(2, material, 8), new(3, material, 3)]);
+        var bands = new SalvageWant(8, 16, 6).Bands.ToArray();
+        Assert.Equal(1, WrenOffice.CountBags([2], 64, stock, bands[0]));
+        Assert.Equal(1, WrenOffice.CountBags([], 64, stock, bands[1]));
+        Assert.Equal(0, WrenOffice.CountBags([], 64, "64 2", bands[1]));
+        Assert.Equal(3, WrenOffice.CountBags([], 64, stock));
+    }
+
+    [Fact]
+    public void All_106_bags_fit_and_a_restart_has_nothing_to_move()
     {
         var rig = new VendorRig();
         for (var i = 0; i < 6; i++) Pack(rig);
@@ -254,25 +380,29 @@ public sealed class WrenStorageTests
         var state = rig.State;
         var partial = Bag(rig, "Steel", VendorRig.Player, units: 99);
         foreach (var (id, want) in AutopilotSettingsFile.Sprint().SalvageWants)
+        {
             for (var i = 0; i < want!.FullBags; i++)
                 Bag(rig, SalvageMaterials.ById(id)!.Name, VendorRig.Player, 10 - i % 3);
+            for (var i = 0; i < want.LowerBags; i++)
+                Bag(rig, SalvageMaterials.ById(id)!.Name, VendorRig.Player, 4 + i % 4);
+        }
         rig.Tick();
 
         Assert.Null(WrenStorage.Order(state));
-        Assert.Equal(89, WrenWorkshop.Stock(state).Count);
-        Assert.Equal(89, Sort(state));
+        Assert.Equal(106, WrenWorkshop.Stock(state).Count);
+        Assert.Equal(106, Sort(state));
         Assert.Equal(0, Sort(state));
         var inv = state.Self.Inventory;
         Assert.Empty(inv.ItemsIn(focus));
         Assert.Equal(InventoryPlaceKind.MainPack, inv.Find(partial).Kind);
         var stock = WrenWorkshop.Stock(state).ToDictionary(b => b.Guid);
         var packs = PackLayout.SidePacks(state);
-        Assert.Equal([24, 19, 20, 8, 18, 0], packs.Select(p => p.Count));
+        Assert.Equal([24, 19, 20, 19, 24, 0], packs.Select(p => p.Count));
         string[] Names(int index) => [.. inv.ItemsIn(packs[index].Guid).Select(e => stock[e.Guid].Material.Name).Distinct()];
         Assert.Equal(["Peridot"], Names(0));
         Assert.Equal(["Peridot", "Yellow Topaz", "Zircon"], Names(1));
         Assert.Equal(["Red Garnet"], Names(2));
-        Assert.Equal(["Green Garnet", "Opal"], Names(3));
+        Assert.Equal(["Green Garnet", "Opal", "White Sapphire"], Names(3));
         Assert.Equal(["Linen", "Steel"], Names(4));
         foreach (var pack in packs)
             foreach (var group in inv.ItemsIn(pack.Guid).Select(e => stock[e.Guid]).GroupBy(b => b.Material))
