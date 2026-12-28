@@ -969,7 +969,7 @@ the bot's round, against one creature of his ground at a time (`OutfitScore.Lone
 | Chainmail Hauberk, armour level 256, the plate's | 6.1 | 8.8 | 3.6 | 7.9 | 2.4 |
 | Platemail Gauntlets, 304, the plate's | 1.0 | 1.4 | 0.6 | 1.3 | 0.4 |
 | Studded Leather Boots, 181, the sollerets | 0.08 | 0.46 | 0.20 | 0.16 | 0.05 |
-| a ring with an Epic Coordination, no ring | 9.8 | 25.6 | 10.3 | 20.3 | 6.3 |
+| a ring with an Epic Coordination and an Epic Focus, no ring | 9.8 | 25.6 | 10.3 | 20.3 | 6.3 |
 | a bangle with five lines of mana, no bangle | 0 | 0 | 0 | 0 | 0 |
 
 A swap asks a gain of more than 0.1 (`wear_score.swap_margin` of `fighter.json`), so the boots are worn at levels 20, 30 and
