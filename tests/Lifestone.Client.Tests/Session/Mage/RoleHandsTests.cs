@@ -279,6 +279,25 @@ public sealed partial class RoleHandsTests
         Assert.Contains($"cannot go on: 'Training Wand' 0x{wand:X8} is pinned in the hand", run.Why, StringComparison.Ordinal);
     }
 
+    /// <summary>One free slot is enough to change both hands: what leaves one goes where the piece for it lay.</summary>
+    [Fact]
+    public void A_better_weapon_and_a_better_shield_go_on_with_one_free_slot()
+    {
+        var w = new World();
+        var shield = HandItem.RoundShield with { Protections = [1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f] };
+        w.Hands.Wear(HandItem.TrainingDirk);
+        w.Hands.Wear(shield);
+        w.Hands.Give(HandItem.AcademyDirk);
+        w.Hands.Give(shield with { Name = "Kite Shield", ArmorLevel = 100 });
+        while (PackView.MainPackFree(w.State) > 1)
+        {
+            w.Hands.Give(HandItem.TrainingWand with { Name = "Loot", ItemType = 0x80, Valid = 0 });
+        }
+
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal("Academy Dirk + Kite Shield", w.Hands.Hands);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

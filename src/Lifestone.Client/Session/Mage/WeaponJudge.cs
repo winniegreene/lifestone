@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Mage;
@@ -13,14 +14,10 @@ public readonly record struct WeaponAuras(int Damage, int Time)
     // ACE's PropertyInt ids: an aura is stored under the weapon's own property or under the aura's (EnchantmentManager.cs GetDamageBonus and GetWeaponSpeedMod, 964-1020 @95ef426d).
     private const uint AuraDamage = 360, AuraTime = 361;
 
-    /// <summary>The auras on the character now.</summary>
-    /// <param name="state">The read model.</param>
-    public static WeaponAuras Of(GameState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        var all = state.Self.Qualities.Enchantments;
-        return new WeaponAuras(Sum(all, AppraisalIds.Damage) + Sum(all, AuraDamage), Sum(all, AppraisalIds.WeaponTime) + Sum(all, AuraTime));
-    }
+    /// <summary>The auras among the enchantments on a character.</summary>
+    /// <param name="on">The enchantments, with what the weapon itself casts in the hand and without what another one there casts (<see cref="WeaponWorth.Wielding"/>).</param>
+    public static WeaponAuras Of(ImmutableArray<EnchantmentDesc> on) =>
+        new(Sum(on, AppraisalIds.Damage) + Sum(on, AuraDamage), Sum(on, AppraisalIds.WeaponTime) + Sum(on, AuraTime));
 
     /// <summary>ACE's <c>GetAdditiveMod</c> of an int property (EnchantmentManager.cs 814-823): the strongest of each spell category, summed, no skill enchantment among them.</summary>
     private static int Sum(ImmutableArray<EnchantmentDesc> all, uint key) => all.IsDefaultOrEmpty

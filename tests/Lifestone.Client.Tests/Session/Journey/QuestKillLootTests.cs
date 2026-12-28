@@ -83,6 +83,90 @@ public sealed class QuestKillLootTests
         }
     }
 
+    /// <summary>A swordsman's leg: the loot of a kill, or two fights with a creature on him before the first.</summary>
+    private sealed class SwordsmanProbe(JourneyContext context, QuestRig rig, HandsServer server, bool attacked) : QuestStepLeg("swordsman-probe", context)
+    {
+        /// <summary>What he held after the loot, or as each fight began.</summary>
+        public List<string> Held { get; } = [];
+
+        protected override IEnumerable<ActionHandle?> Script()
+        {
+            if (!attacked)
+            {
+                ((ISkirmishHost)this).Killed(Reaver, ReaverName);
+                foreach (var h in LootSlain()) { yield return h; }
+
+                Held.Add(server.Hands);
+                yield break;
+            }
+
+            const uint Drudge = 0x80001951;
+            rig.Attacker(Drudge, "Drudge Skulker", 4f);
+            foreach (var h in Until(() => LiveAttacker() != 0, 3)) { yield return h; }
+
+            foreach (var h in ReadyToFight()) { yield return h; }
+
+            Held.Add(server.Hands);
+            rig.Kill(Drudge);
+            foreach (var h in Until(() => LiveAttacker() == 0, 3)) { yield return h; }
+
+            foreach (var h in ReadyToFight()) { yield return h; }
+
+            Held.Add(server.Hands);
+        }
+    }
+
+    /// <summary>
+    /// The swordsman takes a better sword off the corpse of a quest's kill and has it in hand before the leg's next fight, as on a hunt. While a creature is on him he fights with what he holds, and takes the sword up before the
+    /// fight after.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_better_sword_of_a_quests_kill_is_in_his_hand_before_the_next_fight(bool attacked)
+    {
+        var rig = new QuestRig();
+        rig.R.H.Describe(SwordsmanSheet.Description());
+        rig.R.H.State.Policy = Policies.Swordsman();
+        var hands = new HandsServer(rig.R);
+        hands.Wear(HandItem.AcademyDirk);
+        var audit = new HandsRun(); // as a run's start reads what he holds
+        while (audit.Step(rig.Session, rig.Now) == HandsStatus.Running)
+        {
+            Tick();
+        }
+
+        var sword = new HandItem("Broad Sword", 31133, 0x1, EquipMask.MeleeWeapon, 450, 40, 20, 44) { Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 }, Value = 10 };
+        if (attacked)
+        {
+            rig.R.Api.Identify(hands.Give(sword), ActionSource.Automation);
+            Tick();
+        }
+        else
+        {
+            rig.Corpse(Corpse, ReaverName, 1.6f);
+            rig.OnOpen[Corpse] = () =>
+            {
+                rig.ChestOpens(Corpse, hands.Next);
+                hands.Give(sword, Corpse);
+            };
+        }
+
+        var leg = new SwordsmanProbe(Context(rig, true), rig, hands, attacked);
+        var (_, status) = rig.Run(leg, pump: hands.Pump);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(attacked ? ["Academy Dirk", "Broad Sword"] : ["Broad Sword"], leg.Held);
+        Assert.Single(rig.R.H.Log.Lines, l => l.Contains("choose 'Broad Sword'", StringComparison.Ordinal));
+
+        void Tick()
+        {
+            rig.R.Tick(0.25);
+            hands.Pump();
+            rig.R.Tick();
+        }
+    }
+
     private sealed class QueuedLootProbe(JourneyContext context) : QuestStepLeg("queued-loot-probe", context)
     {
         public double DrainSeconds { get; private set; }

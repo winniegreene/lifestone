@@ -741,16 +741,19 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
 - **He is a swordsman.** A sword or the dirk his Academy made goes before every other weapon of his skill, however hard
   that hits. An axe or a fist weapon is for the day he holds neither. A weapon the server names no kind for goes by its
   name: the world's data gives the Atlan Swords none, nor the Isparian staves (SELECT `weenie_properties_int` type 353).
-- **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he hunts
-  there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he climbs"): the
-  weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the other hand. What
-  the weapon casts in his hand counts too, while it has mana and he may light it: the auras (Blood Drinker, Heart Seeker,
-  Swift Killer, Defender), the cantrips and a line on an attribute (`SwingItemSpells`, `OutfitSheet.AddOwn`). Of an aura
-  and the bot's of the same kind the stronger stands.
-- **Before he has hunted,** and where one of two weapons has no such figure, the mean hit times the swing speed decides
-  (`WeaponJudge`). A hit is drawn evenly between the least and the most (`DamageEvent.cs`). The speed is
-  1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and 2 (`Creature.GetAnimSpeed`). The auras on him count
-  in both.
+- **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he
+  hunts there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he
+  climbs"): the weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the
+  other hand. What the weapon casts in his hand counts too, while it has mana and he may light it: the auras (Blood
+  Drinker, Heart Seeker, Swift Killer, Defender), the cantrips and a line on an attribute (`SwingItemSpells`,
+  `OutfitSheet.AddOwn`). A looted one asks a Heavy Weapons skill for that (`TryMutate_ItemSkillLimit`). Of an aura and
+  the bot's of the same kind the stronger stands. What the weapon in his hand casts leaves the hand with it, so it
+  counts for no other (`WeaponWorth.Wielding`).
+- **The ground is stated from the first step of a run** and by each town trip's gear phase, so the first trip after a
+  start chooses by it too. Seven outdoor grounds of the catalog name no creatures, Holtburg's outskirts among them.
+  There the mean hit times the swing speed decides (`WeaponJudge`), and no sword is sold on that word. A hit is drawn
+  evenly between the least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150),
+  held between 0.5 and 2 (`Creature.GetAnimSpeed`).
 - **A better sword on a corpse is his, whatever it sells for** (`RoleHands.JudgeFound`; `found_weapons` in the settings
   file, on). He has the server read each one-handed melee weapon there. He takes a sword of his skill that he may wield now
   and that fells his creatures faster than the sword or the dirk he holds. While he holds neither, he takes the first he may
@@ -760,9 +763,9 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   skill he reaches within ten levels, and that beats the sword or the dirk he holds. The skill ten levels on is worked out from the share
   of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
   stays and the other is sold.
-- **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
-  attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
-  exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
+- **It goes into his hand between two fights,** on a hunt and on a quest's walk alike (`HandsTakeUp`): at the corpse he
+  took it from or at the next one, and before a quest's next fight, but only with nothing attacking him. Who comes
+  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands.
 - **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
   and is out of that exchange.
 - **The shield** is the one that lets the least of a blow through on his ground (`WeaponWorth.Passes`), then the one that
@@ -770,10 +773,14 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   the skill is trained and not specialised, and nothing of a blow from behind him (`Creature.GetShieldMod`).
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
-- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
-  weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk. It is bonded, so no death
-  takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered appraisal, a pinned
-  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the
+  best weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk.
+  It is bonded, so no death takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered
+  appraisal, a pinned piece in the way or a full pack leaves his hands empty, and the next try finds both still in his
+  pack. One free slot is enough to change both hands.
+- **What his hands do not need is loot, whatever it casts** (`RoleHands.Judges`). The wear judges and the keep of great
+  pieces have no say in a weapon or a shield, so a shield with a Major is sold when a better one is on his arm, and a
+  worse one stays on its corpse.
 - **A hand left empty is filled again** (`RoleHands.Missing`). Before each station the run asks whether a hand of his
   lacks a weapon or a shield that lies in his pack, and puts it there first. What the server refuses is tried again
   after 30 s, three times in a row at most, then before the next station. A fight does not begin while his weapon lies
@@ -962,6 +969,13 @@ can buy is not for him (`CharacterRole.BuysLeatherSet`).
 the gear keep and the sale all ask it. Armour, Melee Defense, his weapon skill, health and stamina count by what they change
 there. He has no points for anything his fight does not feel, as a mage has for her lines.
 
+- **The field judges at a glance, the trip in full.** The loot and the gear phase score a piece against the pack of the
+  ground's best spot (`OutfitScore.Fast`). The search and the keep score the whole hour on the ground's map
+  (`OutfitScore.Exact`), and the keep asks the next two grounds of his ladder too. So a piece he took can lose at the
+  trip: where the creatures that come back bound the hour, a shorter fight adds nothing to it. On Tusker Abode at level
+  20 he takes the hauberk below and carries it for Tusker Barracks; in the Barracks at level 60 he takes it and sells
+  it. With `outfit_armour = on` he puts it on in both: of two sets with the same hour, the one that costs him at least
+  5% less health a fight wins (`OutfitHealthTie`; [autopilot-rules.md](autopilot-rules.md), "Out of the robe").
 - **What the bot's round and his own buffs hold already is worth nothing on a piece.** The registry is worked out for each
   outfit: the bot's round while it covers him, then every line of his own that this outfit lets him cast, then the piece's
   spells (`GearBuffs.Regrow`). So the plate's five lines on his attributes cost him nothing under the round. Without it they count
@@ -981,8 +995,9 @@ there. He has no points for anything his fight does not feel, as a mage has for 
   this visit (`GearKeepMemory.SearchStands`). With none he keeps what he wears and sells the rest, but for a great piece of
   use to him, which waits for a visit that can weigh it.
 
-`ResupplyStationTests.Each_caller_judges_a_found_piece_by_his_fight` holds the verdicts on thirteen pieces of the server's
-own at levels 10, 20, 30, 40 and 60. These are the model's gains for some of them, in percent of the experience an hour under
+`ResupplyStationTests.Each_caller_judges_a_found_piece_by_his_fight` holds the verdicts on thirteen pieces of the
+server's own at levels 10, 20, 30, 40 and 60, and `Found_gear_on_a_grounds_own_map_is_worn_or_carried_or_sold` those of
+seven on his grounds' own maps. These are the model's gains for some of them, in percent of the experience an hour under
 the bot's round, against one creature of his ground at a time (`OutfitScore.Lone`), on his sheets from the simulator:
 
 | Piece, in place of | 10 | 20 | 30 | 40 | 60 |

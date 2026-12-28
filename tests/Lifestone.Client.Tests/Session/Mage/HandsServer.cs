@@ -1,7 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
@@ -69,7 +71,10 @@ internal sealed class HandsServer
     private const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
 
     private readonly WorldActionRig _r;
+    private static readonly uint[] ProtectionKeys = [13, 14, 15, 16, 17, 18, 165, 19]; // as HandItem.Protections orders them
+
     private readonly Dictionary<uint, (HandItem Item, uint Location)> _items = [];
+    private readonly List<(uint Guid, uint Spell, ushort Layer, uint Key, double Value)> _cast = [];
     private uint _guid;
     private int _seen;
 
@@ -82,8 +87,11 @@ internal sealed class HandsServer
     /// <summary>What the server was asked, in order: <c>read:</c>, <c>wield:</c>, <c>refused:</c>, <c>pack:</c> and <c>mode:</c>.</summary>
     public List<string> Ops { get; } = [];
 
-    /// <summary>The auras on the character, folded into the appraisal of a wielded weapon.</summary>
+    /// <summary>The auras the bot or he himself cast on the character, folded into the appraisal of a wielded weapon.</summary>
     public (int Damage, int Time) Auras { get; set; }
+
+    /// <summary>The SpellTable: a piece put on casts its spells on its wearer (Player_Inventory.cs <c>TryActivateSpells</c> 324 @95ef426d), and they end when it comes off. Null: no piece casts any.</summary>
+    public IReadOnlyDictionary<uint, SpellInfo>? SpellTable { get; set; }
 
     /// <summary>The items whose wield the server refuses.</summary>
     public HashSet<string> Refuses { get; } = [];
@@ -178,6 +186,7 @@ internal sealed class HandsServer
     public void Unwield(HandItem item)
     {
         var guid = _items.First(i => i.Value.Item.Name == item.Name && i.Value.Location != 0).Key;
+        Dispel(guid);
         Dropped(guid);
         _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, p, 0, 0));
     }
@@ -236,6 +245,7 @@ internal sealed class HandsServer
                 case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var put):
                     Ops.Add("pack:" + put.Item.Name);
                     _items[send.Guid] = (put.Item, 0);
+                    Dispel(send.Guid);
                     var into = uint.Parse(send.Target!, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
                     _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, send.Guid, into, 0, 0));
                     Shuffle(CombatModes.Melee);
@@ -250,6 +260,47 @@ internal sealed class HandsServer
     {
         _items[guid] = (_items[guid].Item, location);
         _r.Server((p, s) => AceM3Writers.WieldObject(p, s, guid, (int)location));
+        Cast(guid);
+    }
+
+    /// <summary>Its spells are on while it is worn: it has mana, and its wearer the skill and the lore it asks (WorldObject.cs <c>CheckUseRequirements</c>).</summary>
+    private bool IsLit(HandItem item)
+    {
+        var skills = new QualitiesSkills(_r.H.State.Self.Qualities);
+        return item.Ints.GetValueOrDefault(107u) > 0
+            && (!item.Ints.TryGetValue(115, out var asks) || skills.Current((uint)item.Ints[176]) >= asks)
+            && (!item.Ints.TryGetValue(109, out var lore) || skills.Current(MageTemplate.ArcaneLore) >= lore);
+    }
+
+    private void Cast(uint guid)
+    {
+        var item = _items[guid].Item;
+        if (SpellTable is not { } table || !IsLit(item))
+        {
+            return;
+        }
+
+        foreach (var id in item.Spells)
+        {
+            (uint Type, uint Key, double Value)? row = AceCantripStatMods.Of(id) is { } cantrip ? (cantrip.Type, cantrip.Key, cantrip.Value) : SwingItemSpells.Of(id) is { } own ? (own.Type, own.Key, own.Value) : null;
+            if (row is not var (type, key, value) || !table.TryGetValue(id, out var spell))
+            {
+                continue;
+            }
+
+            var layer = (ushort)(1 + _cast.Count(c => c.Spell == id));
+            _cast.Add((guid, id, layer, key, value));
+            _r.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)id, layer, (ushort)spell.Category, 0, spell.Power, 0, -1, guid, 0f, 0f, 0.0, type, key, (float)value, 0)));
+        }
+    }
+
+    private void Dispel(uint guid)
+    {
+        foreach (var c in _cast.Where(c => c.Guid == guid).ToList())
+        {
+            _cast.Remove(c);
+            _r.Server((p, s) => AceM3Writers.MagicDispelEnchantment(p, s, (ushort)c.Spell, c.Layer));
+        }
     }
 
     /// <summary>In a combat mode ACE changes the mode with each weapon that comes or goes.</summary>
@@ -270,22 +321,33 @@ internal sealed class HandsServer
             ints[28] = level;
         }
 
-        // a worn piece holds its own armour spells: the server lists them as enchantments too, and names the armour level with them (AppraiseInfo.cs AddEnchantments, 408 @95ef426d)
-        uint[] on = location == 0 ? [] : [.. item.Spells.Where(ArmourSpellRows.ById.ContainsKey)];
-        foreach (var row in on.Select(id => ArmourSpellRows.ById[id]).Where(r => r.Key == ArmourSpellRows.ArmorLevelKey))
+        // a worn piece whose spells are on holds its own armour spells: the server lists them as enchantments too, and names the armour level and the protections with them
+        // (AppraiseInfo.cs AddEnchantments 408, ArmorProfile.cs 39-58 @95ef426d)
+        uint[] on = location == 0 || !IsLit(item) ? [] : [.. item.Spells.Where(ArmourSpellRows.ById.ContainsKey)];
+        float[]? protections = item.Protections is { } own ? [.. own] : null;
+        foreach (var row in on.Select(id => ArmourSpellRows.ById[id]))
         {
-            ints[28] += (int)row.Value;
+            if (row.Key == ArmourSpellRows.ArmorLevelKey)
+            {
+                ints[28] += (int)row.Value;
+            }
+            else if (protections is not null && Array.IndexOf(ProtectionKeys, row.Key) is >= 0 and var at)
+            {
+                protections[at] = Math.Clamp(protections[at] + (float)row.Value, -2f, 2f);
+            }
         }
 
-        var (damage, time) = location == 0 ? (0, 0) : Auras;
+        var (damage, time) = location == 0 ? (0, 0) : (Auras.Damage + Aura(360), Auras.Time + Aura(361));
         return new AceAppraisal
         {
             Success = true,
             Ints = ints,
             Floats = item.Floats,
-            Armor = item.Protections,
+            Armor = protections,
             SpellBook = [.. item.Spells, .. on.Select(id => id | 0x80000000)],
             Weapon = item.Damage is { } d ? new AceWeaponProfile(item.DamageType, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,
         };
     }
+
+    private int Aura(uint key) => (int)_cast.Where(c => c.Key == key).Sum(c => c.Value);
 }

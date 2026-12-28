@@ -118,6 +118,9 @@ public abstract partial class QuestStepLeg
                 }
 
                 foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+
+                foreach (var h in TakeUpFound()) { yield return h; }
+
                 if (Teleports != before)
                 {
                     _slain.Clear();
@@ -130,6 +133,15 @@ public abstract partial class QuestStepLeg
         {
             _looting = false;
         }
+    }
+
+    private HandsTakeUp? _found;
+
+    /// <summary>A better weapon or shield of the packs goes into the hands (<see cref="HandsTakeUp"/>): at the corpse that gave it, or before the next fight when he was attacked there.</summary>
+    private IEnumerable<ActionHandle?> TakeUpFound()
+    {
+        _found ??= new HandsTakeUp(Log, text => Warn(Stage, text));
+        while (_found.Step(S, S.Clock.Now, Context.Dungeon.Name, () => LiveAttacker() != 0)) { yield return null; }
     }
 
     private IEnumerable<ActionHandle?> LootCorpseOf(SlainCreature kill, LootRules rules)
