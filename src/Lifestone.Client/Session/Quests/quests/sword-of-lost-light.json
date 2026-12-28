@@ -330,7 +330,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "weenie_properties_generator row 79: object_Id 2613, weenie_Class_Id 2617, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "source": "weenie_properties_generator row 79: object_Id 2613, weenie_Class_Id 2617, probability 1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
       "todo": null
     },
     {
@@ -375,7 +375,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "weenie_properties_generator row 80: object_Id 2614, weenie_Class_Id 2618, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "source": "weenie_properties_generator row 80: object_Id 2614, weenie_Class_Id 2618, probability 1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
       "todo": null
     },
     {
@@ -420,58 +420,12 @@
         "stamp": null,
         "item": null
       },
-      "source": "weenie_properties_generator row 81: object_Id 3609, weenie_Class_Id 3610, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "source": "weenie_properties_generator row 81: object_Id 3609, weenie_Class_Id 3610, probability 1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
       "todo": null
     },
     {
       "kind": "go",
       "what": "to the Guardian of the Lost Light in the Halls of the Lost Light",
-      "place": {
-        "cell": "0x01CE011E",
-        "point": [
-          50.029,
-          -41.67,
-          -17.993
-        ],
-        "name": "the Guardian of the Lost Light's place in the Halls of the Lost Light"
-      },
-      "target": {
-        "wcid": 1404,
-        "name": "Guardian of the Lost Light"
-      },
-      "item": null,
-      "expect": {
-        "reply": null,
-        "stamp": null,
-        "item": null
-      },
-      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin",
-      "todo": null
-    },
-    {
-      "kind": "pick-up",
-      "what": "the Sword of Lost Light from the Guardian of the Lost Light",
-      "place": null,
-      "target": {
-        "wcid": 1404,
-        "name": "Guardian of the Lost Light"
-      },
-      "item": {
-        "wcid": 24598,
-        "name": "Sword of Lost Light"
-      },
-      "expect": {
-        "reply": null,
-        "stamp": null,
-        "item": null
-      },
-      "respawn_seconds": 480,
-      "source": "weenie_properties_create_list row 60100: object_Id 1404, weenie_Class_Id 24598, destination_Type 10 (WieldTreasure), shade 1: he always wields it, and it goes to his corpse (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CE061, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
-      "todo": null
-    },
-    {
-      "kind": "go",
-      "what": "to the Guardian of the Lost Light again, for his shield",
       "place": {
         "cell": "0x01CE011E",
         "point": [
@@ -514,6 +468,52 @@
       "respawn_seconds": 480,
       "source": "weenie_properties_create_list row 60101: object_Id 1404, weenie_Class_Id 1457, destination_Type 10 (WieldTreasure), shade 1: he always wields it, and it goes to his corpse (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CE061, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
       "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Guardian of the Lost Light again, for his sword",
+      "place": {
+        "cell": "0x01CE011E",
+        "point": [
+          50.029,
+          -41.67,
+          -17.993
+        ],
+        "name": "the Guardian of the Lost Light's place in the Halls of the Lost Light"
+      },
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Sword of Lost Light from the Guardian of the Lost Light",
+      "place": null,
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": {
+        "wcid": 24598,
+        "name": "Sword of Lost Light"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 480,
+      "source": "weenie_properties_create_list row 60100: object_Id 1404, weenie_Class_Id 24598, destination_Type 10 (WieldTreasure), shade 1: he always wields it, and it goes to his corpse (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CE061, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
     }
   ],
   "done": {
@@ -526,7 +526,7 @@
   },
   "timer_seconds": 72000,
   "ladder": {
-    "from_level": 28,
+    "from_level": 30,
     "before_level": 60,
     "once": true
   },
