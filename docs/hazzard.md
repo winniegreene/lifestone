@@ -1292,11 +1292,12 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **It is on in his first file:** `villa = on`, and `auto` for the four stone fetches. `villa = off` leaves the whole of it
   alone.
 
-**Under the buff bot's round all four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
-once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in the Pathwarden plate, under
-the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that chance stays under 1% against
-all that can come together. With the creation's dirk it does too, except against the Stinging cave's sixteen: his stamina
-runs out before they are dead, and at 0 ACE reads his defences as 0 (`Creature_Combat.cs` `GetEffectiveDefenseSkill`).
+**Under the buff bot's round all four caves are open to a sword at 50.** The table gives the health he loses of his 191
+with these guards on him at once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in
+the Pathwarden plate, under the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that
+chance stays under 1% against all that can come together. With the creation's dirk it does too, except against the Stinging
+cave's sixteen: his stamina runs out before they are dead, and at 0 ACE reads his defences as 0 (`Creature_Combat.cs`
+`GetEffectiveDefenseSkill`).
 
 | Cave | Guards | Sword of Lost Light, Superior Shield | Academy Dirk, Round Shield |
 |---|---|---|---|
