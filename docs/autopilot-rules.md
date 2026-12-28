@@ -519,7 +519,8 @@ its figures are [hazzard.md](hazzard.md).
   specialized, when a quest she may still run needs it, when she wields something that needs it, and when the
   warden has no gem for her that week. After a downgrade her climb goes on as before (2026-11-27): her credit order
   may train the skill again when credits allow, and her experience spend may buy back ranks in any skill still
-  trained. Nothing re-specializes.
+  trained. Only a role's credit plan specializes a skill later: a mage's names none, the swordsman's names Shield
+  (session.md section 80, "Specializing a skill").
 - **Lady Aerfalle on demand** (2026-11-27; session.md section 218). She runs the Lady Aerfalle quest only when ordered
   (an order, the menu, a start quest), never on her own climb. The easy version is the one written; the hard and uber
   versions come later as their own orders. Its Lockpick follows the Lockpick rule above, and a downgrade afterwards is
