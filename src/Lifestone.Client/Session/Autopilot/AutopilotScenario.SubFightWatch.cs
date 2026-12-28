@@ -121,8 +121,8 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// The counters over the station's fight, on the ground fight's cadence (<see cref="CounterCheckSeconds"/>). A stock line under its trip or stop line, a load over the burden line or a pack short of room, with no
     /// hold of the trigger's (<see cref="TripHeldBy"/>, the lull among them; a stop line is never held), leaves the fight by the name <c>supplies</c>. She goes home, the trip runs there first, and the quest is called
-    /// again after it from what she holds. The sale's schedule, the scrolls, the foci and the hour are the rung's ground's reasons and are not asked here. Live, 2026-11-22: a mote hunt ran 2 h 29 min with no trip,
-    /// her Prismatic Tapers fell to 2 (her log, 20:53 UTC), her buffs lapsed unrecast and the hunt ended in a retreat.
+    /// again after it from what she holds. The sale's schedule, the scrolls, the foci and the hour are the rung's ground's reasons and are not asked here; the buff bot's round is, for a role that casts nothing in the field
+    /// (<see cref="SubFightRoundDue"/>).
     /// </summary>
     private ScenarioStatus? SubFightTripDue(IGameSessionView session)
     {

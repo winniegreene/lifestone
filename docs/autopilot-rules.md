@@ -119,7 +119,8 @@ its figures are [hazzard.md](hazzard.md).
   his skill that he may wield off a corpse, though he kills slower with it than with what is in his hand.
 - **He takes a better sword or shield off a corpse, whatever it sells for,** and has it in hand before the next fight.
   Better is a sword that fells the creatures of his ground faster, and a shield that stops more of a blow there ("What his
-  hands hold"). One better sword that he can wield within ten levels is kept for then. `found_weapons` in his settings file
+  hands hold"). One better sword that he can wield within ten levels is kept for then, and the one an errand's hunt needs
+  until that hunt is over. `found_weapons` in his settings file
   turns all of it off.
 - **His first armour is the starting chest's plate** ("His first armour"). The robe and the leather set are hers. A piece of
   it goes when a better one is worn in its place, and no part of him is left bare for it ("What he wears"). It then goes

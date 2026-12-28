@@ -743,9 +743,17 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   skill he reaches within ten levels, and that beats the sword or the dirk he holds. The skill ten levels on is worked out from the share
   of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
   stays and the other is sold.
+- **The sword an errand's hunt needs stays too** (`RoleHands.ForHunts`): of those he may wield, the one that fells the
+  creature with the hunt's item soonest. It is taken off a corpse for that, and kept, while an errand of his level that he
+  runs by himself still hunts, however little it does on the ground he is on.
 - **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
   attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
   exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
+- **On a new ground the hands are judged before the first stance** (`FightScenario.HandsForTheGround`), unless he is attacked
+  already. And at the first swing at a creature that nothing in his hand hurts he takes from his pack the weapon that fells it
+  soonest, with the creature on him, for no quiet comes while it lives (`RoleHands.InPackAgainst`, `WeaponExchange`). The
+  hunt, an errand's hunt and a fight on the way ask the same rule. One that nothing he holds hurts is set aside until he
+  holds another weapon. `found_weapons = off` stops these exchanges too.
 - **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
   and is out of that exchange.
 - **The shield** is the one that lets the least of a blow through on his ground (`WeaponWorth.Passes`), then the one that
@@ -753,10 +761,11 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   the skill is trained and not specialised, and nothing of a blow from behind him (`Creature.GetShieldMod`).
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
-- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
-  weapon and the best shield he may wield, the sword for later, any piece not judged yet, and always his own dirk. It is bonded, so no death
-  takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered appraisal, a pinned
-  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the
+  best weapon and the best shield he may wield, the sword for later, the one for an errand's hunt, any piece not judged
+  yet, and always his own dirk. It is bonded, so no death takes it, and it is what he fights with when a sword is gone. A
+  refused wield, an unanswered appraisal, a pinned piece in the way or a full pack leaves his hands empty, and the next
+  try finds both still in his pack.
 - **A hand left empty is filled again** (`RoleHands.Missing`). Before each station the run asks whether a hand of his
   lacks a weapon or a shield that lies in his pack, and puts it there first. What the server refuses is tried again
   after 30 s, three times in a row at most, then before the next station. A fight does not begin while his weapon lies
@@ -854,6 +863,12 @@ takes the stop back, and he fights it (`IStoppableFight.WithdrawStop`). A rest b
 fight after the pass would not take it up again. The pass goes before the keeper's heal, which without a kit is minutes of
 rest, and that follows it. What attacks in the middle ends the pass: he takes weapon and shield back and fights, and the rest
 is cast later. That fight goes on as the hunt when at its lull something can still reach him.
+
+**In an errand's hunt** the same rule begins the pass (`AutopilotScenario.LinesDue`). The quest's station stands still for it
+where he is and fights on after it (`IStationSubFight.PauseFight`). The bot's round lasts an hour, and a hunt for motes
+ten. So the errand's fight is left for a new round when the ground's would be, and the errand is called again after the trip
+(`SubFightRoundDue`). While the latest stop at the bot failed and a line of its round is due, an errand with a fight still to
+come waits at home, and the panel says for what (`ErrandWaitsForRound`).
 
 **A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
@@ -1138,22 +1153,33 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
   a slash, a thrust and a blow, none of fire, 0.85 of cold, 0.8 of acid and all of lightning (`weenie_properties_float` 64 to
   70). So the hours are the weapon's (`fight-sim matchup 23082` at 60; no walk, heal or loot in them):
 
-  | In his hand | A golem falls in | 400 corpses |
-  |---|---|---|
-  | a sword of fire | never | never |
-  | Academy Dirk | 122.2 s | 13.6 h |
-  | Sword of Lost Light | 90.1 s | 10.0 h |
-  | Frost Takuba | 16.1 s | 1.8 h |
+  | In his hand | A golem falls in | 400 corpses | He dies with three on him, with four |
+  |---|---|---|---|
+  | a sword of fire | never | never | |
+  | Academy Dirk, Round Shield | 122.2 s | 13.6 h | 4.7%, 99.6% |
+  | Sword of Lost Light, Superior Shield | 90.1 s | 10.0 h | 0.2%, 5.5% |
+  | Frost Takuba, Superior Shield | 16.1 s | 1.8 h | 0.0%, 0.0% |
 
-  With a sword of fire in his hand he takes the dirk for it. A sword of cold stays in his pack there: the Cursed Wisps
-  between the golems take none.
+  The last column is under the bot's `sword` round, with no heal. With no line on him one golem kills him in 99.8% of the
+  fights with the dirk and in 13.9% with the Sword of Lost Light, so the round is kept up on the hunt ("His own buffs"). A
+  sword of cold stays in his pack there while he holds one that hurts both kinds, as his dirk does: the Cursed Wisps between
+  the golems take no cold.
+- **He sets out with a weapon that hurts the golem, or not at all** (`SwingHunt.Unhurt`). With a sword of fire alone the
+  errand waits, the panel says for what, and he runs the next errand that is due (`AutopilotScenario.WeaponWait`). An order's
+  hunt that finds itself there ends by name (`hunt-until:no-weapon-hurts`).
 - **The last combine rolls Alchemy against 150,** and a lost roll burns the 16 motes: the errand starts again at the hunt. He
   raises Alchemy to the point where one more rank costs more than the lost rolls it saves (`RollWorth`, session.md section
   131). With 6.87 M experience an hour given up and 170 Alchemy at rank 0, that is 249 (chance 0.951) for 299,911 experience
-  when a set takes 1.8 h, and 265 (0.969) for 890,401 when it takes 10.
+  when a set takes 1.8 h, and 265 (0.969) for 890,401 when it takes 10. The forge asks it again, on the skill as it stands
+  there after the hunt, and never rolls under 0.80. `rolls_to_worth = off` in his settings file leaves him the war mage's
+  two figures: 0.80 to set out, `plan_cast_chance` at the forge.
 - **The errand waits for his skill,** as the wand's does. One already under way, or ordered, goes on without it: the made
   sword then stays in his pack, where no sale takes it (every quest's done item is kept), and the panel says why. Once his
   base Heavy Weapons is 325 his hands take it between two fights, on any ground where it fells the creatures fastest.
+- **The Smoldering Stone is an errand of its own from 75,** with the sword made or not, as it is for a war mage. A stone left
+  over goes into a writ for the villa. The errand asks what the villa's fetch asks ("The villa beside Qwinnie's"): it waits
+  while a creature of the cave is one he cannot beat alone with the weapon in his hand. A Gout takes nothing from the sword's
+  fire.
 
 ### The villa beside Qwinnie's
 
@@ -1199,7 +1225,8 @@ sees him within 22 m: where the five Mosswarts stand, six to nine of the eleven 
 
 **A cave is passed by while one of its creatures is one he cannot beat alone** (`StoneCave.Guards`), by the measure that
 makes a creature a wall to his walks (`UnbeatableWalls.WhyNotAlone`). The rule is every climber's. A Gout takes nothing
-from fire, so with a fire weapon in his hand the Smoldering cave stays closed to him.
+from fire, so with a fire weapon in his hand the Smoldering cave stays closed to him, to the villa's fetch and to his errand
+alike.
 
 ## Starting him
 

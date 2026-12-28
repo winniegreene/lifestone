@@ -212,7 +212,8 @@ edit the fight's loot step or the outer loop's trip verdict, which wait their tu
   task and the villa's fetch are begun again by their own callers; the layer's own no-mana leave and a death fail the quest for the run as before; (4) the retreat rule's `aside=` in a sub-fight is the sub-fight's own emergency set-aside, as in a ground fight.
 - The supplies over a sub-fight (`AutopilotScenario.SubFightTripDue`): the counters' supply reasons (a stock line under its trip or stop line, the burden line, the pack's room) are asked on the ground fight's
   cadence and with its holds, the lull among them. A trip they call leaves the fight by the name `retreat:supplies`, counted nowhere, and the trip runs from home before the quest is called again from what she
-  holds. The sale's schedule, the scrolls, the foci and the hour stay the rung's ground's.
+  holds. The sale's schedule, the scrolls, the foci and the hour stay the rung's ground's. A role that casts nothing in the field cannot renew its lines between two kills, so its sub-fight asks for the buff bot's round too
+  (`SubFightRoundDue`), by the ground fight's lines, and leaves for it the same way; for its own pass the station pauses the fight in place (`IStationSubFight.PauseFight`).
 - `TODO(engine-survival-flip)`: the fight's deciders move under the layer one a slice, in the owner's order (D119), each by an option after a live gate read its site's `survival-shadow:` lines, then the old path goes:
   the mana loop and the stamina drain (site `mana-loop`), the drain rule and the heal (`drain`), the emergency (`emergency`), leaving and the one way-out line (`way-out`). The pairs of lines the two answer by today,
   which each flip settles for its question: heal, the fight's emergency line (floor 60%, safe 85%, margin 10%, raised by the recent hits) and its drain rule (50% to 75%) against the ladder's wait and back lines for
