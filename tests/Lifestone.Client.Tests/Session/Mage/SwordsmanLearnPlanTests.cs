@@ -20,6 +20,9 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
 {
     private const string WeaponMastery = "Heavy Weapon Mastery Self";
 
+    /// <summary>The points of the Focus Self II and the Willpower Self II the Pathwarden Helm casts on him.</summary>
+    private const int Helm = 15;
+
     /// <summary>The self buffs and the caster auras of the catalog that only the war mage casts.</summary>
     private static readonly string[] HersAlone = ["War Magic Mastery Self", "Mana Conversion Mastery Self", "Spirit Drinker", "Hermetic Link", "Defender"];
 
@@ -88,17 +91,20 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
 
     /// <summary>
     /// The level each scroll of the three lines that speak for his schools falls due at, with every trip made: the level its ranks are bought (<see cref="SwordsmanSpendTests"/>), none before it lands. Before 26 no mastery of his own
-    /// stands, so the chance is counted here by hand as ACE rolls it.
+    /// stands, so the chance is counted here by hand as ACE rolls it. In the helm he starts with, which casts on him while he wears it, each is due sooner: the levels the ranks come at.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 30")]
-    [InlineData("all", "Impenetrability II at 5; Impenetrability III at 10; Impenetrability IV at 20; Heavy Weapon Mastery Self IV at 26")]
-    [InlineData("off", "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 17; Impenetrability II at 17; Armor Self III at 22; Heavy Weapon Mastery Self III at 26; Impenetrability III at 26; Heavy Weapon Mastery Self IV at 33; Armor Self IV at 34; Impenetrability IV at 35")]
-    public void Each_scroll_of_his_own_buffs_falls_due_when_he_lands_it(string round, string expected)
+    [InlineData("sword", false, "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 30")]
+    [InlineData("sword", true, "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 30")]
+    [InlineData("all", false, "Impenetrability II at 5; Impenetrability III at 10; Impenetrability IV at 20; Heavy Weapon Mastery Self IV at 26")]
+    [InlineData("off", false, "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 17; Impenetrability II at 17; Armor Self III at 22; Heavy Weapon Mastery Self III at 26; Impenetrability III at 26; Heavy Weapon Mastery Self IV at 33; Armor Self IV at 34; Impenetrability IV at 35")]
+    [InlineData("off", true, "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 10; Impenetrability II at 14; Armor Self III at 21; Impenetrability III at 22; Heavy Weapon Mastery Self III at 26; Heavy Weapon Mastery Self IV at 33; Armor Self IV at 34; Impenetrability IV at 35")]
+    public void Each_scroll_of_his_own_buffs_falls_due_when_he_lands_it(string round, bool helm, string expected)
     {
         var bot = Round(round);
-        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot);
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot, helm: helm);
         int Bot(string line) => bot is not null && BuffBotCover.Covers(bot, line) ? BuffBotCover.Boost : 0;
+        int Stands(string line) => Math.Max(Bot(line), helm ? Helm : 0);
         uint Raw(uint attribute) => climb.Qualities.Attributes[attribute].Start + climb.Qualities.Attributes[attribute].Ranks;
         var due = new List<string>();
         for (var level = 2; level <= 60; level++)
@@ -117,7 +123,7 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
                 if (level < 26)
                 {
                     var skill = GearCasts.SkillOf(need.Line.School);
-                    var formula = Math.Round((Raw(MageTemplate.Focus) + Bot("Focus Self") + Raw(MageTemplate.Self) + Bot("Willpower Self")) / 4.0, MidpointRounding.AwayFromZero);
+                    var formula = Math.Round((Raw(MageTemplate.Focus) + Stands("Focus Self") + Raw(MageTemplate.Self) + Stands("Willpower Self")) / 4.0, MidpointRounding.AwayFromZero);
                     var current = formula + climb.Qualities.Skills[skill].Ranks + Bot(MageTemplate.SkillName(skill) + " Mastery Self") + 5; // an Aluvian's innate points (CreatureSkill.GetAugBonus_Current @95ef426d)
                     Assert.True(SpellPlan.Chance((uint)current, spell.Power) >= LadderLoader.For(His).PlanBuffChance, $"{due[^1]}: {current} against {spell.Power}");
                 }
@@ -132,12 +138,13 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
     /// no line that serves only his casts is planned at any level, by the plan or by the rule that files every spell of the shops.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 10; Heal Self II at 10; Health to Stamina Self III at 24; Heal Self III at 24; Health to Stamina Self IV at 38; Heal Self IV at 38")]
-    [InlineData("off", "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 17; Heal Self II at 17; Health to Stamina Self III at 22; Heal Self III at 22; Health to Stamina Self IV at 34; Heal Self IV at 34")]
-    public void He_learns_his_own_buffs_and_his_two_life_lines_and_nothing_else(string round, string expected)
+    [InlineData("sword", false, "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 10; Heal Self II at 10; Health to Stamina Self III at 24; Heal Self III at 24; Health to Stamina Self IV at 38; Heal Self IV at 38")]
+    [InlineData("off", false, "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 17; Heal Self II at 17; Health to Stamina Self III at 22; Heal Self III at 22; Health to Stamina Self IV at 34; Heal Self IV at 34")]
+    [InlineData("off", true, "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 10; Heal Self II at 10; Health to Stamina Self III at 21; Heal Self III at 21; Health to Stamina Self IV at 34; Heal Self IV at 34")]
+    public void He_learns_his_own_buffs_and_his_two_life_lines_and_nothing_else(string round, bool helm, string expected)
     {
         string[] life = ["Health to Stamina Self", "Heal Self"];
-        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), Round(round));
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), Round(round), helm: helm);
         var due = new List<string>();
         for (var level = 2; level <= 60; level++)
         {

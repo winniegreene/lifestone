@@ -268,8 +268,8 @@ public sealed record CharacterRole
     public required BuffBotProfile BuffBotRound { get; init; }
 
     /// <summary>
-    /// True when the plans count ACE's innate points on every skill (<see cref="Contracts.SkillRules.AugBonusCurrent"/>) where they read what its buffs land, as a cast rolls them. So it is for a role that buys its buffs' ranks first
-    /// (<see cref="SpendSplit.OwnBuffs"/>): the scroll of a level is bought when its ranks are. The war mage's plans leave them out.
+    /// True when the plans count ACE's innate points on every skill (<see cref="Contracts.SkillRules.AugBonusCurrent"/>) and what the worn pieces cast where they read what its buffs land, as a cast rolls them. So it is for a role that
+    /// buys its buffs' ranks first (<see cref="SpendSplit.OwnBuffs"/>): the scroll of a level is bought when its ranks are. The war mage's plans leave both out.
     /// </summary>
     public bool PlansCountInnate => Split.OwnBuffs is not null;
 

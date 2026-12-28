@@ -148,10 +148,12 @@ the helm's 15 points are the part that pays them. The log names each level that 
 and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
 recall or a mana line is never planned, whichever rule files the shop's scrolls (`CharacterRole.Casts`,
 `EverySpellVerdict.NotCast`), and a scroll of one from a corpse is neither kept nor read (`ScrollKeepRule.OutsideKit`).
-Each level is due when he lands it three times in four on the skill the round leaves him.
-Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the two life lines I at 9, II at 10,
-III at 24 and IV at 38 (`SwordsmanLearnPlanTests`). Heavy Weapon Mastery Self and Health to Stamina Self stand in the
-scrivener catalog as lines only his role learns (`role_lines`).
+Each level is due when he lands it three times in four on the skill the round and his worn pieces leave him, as the ranks are
+counted (`BuffReach.WalkUnder`). Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the
+two life lines I at 9, II at 10, III at 24 and IV at 38. With no round the helm he starts in brings the Life lines' II at 10
+and Impenetrability II at 14, and their III at 21 and 22: the levels their ranks come at (`SwordsmanLearnPlanTests`).
+Heavy Weapon Mastery Self and Health to Stamina Self stand in the scrivener catalog as lines only his role learns
+(`role_lines`).
 
 **The lines that serve only his casts are not his:** the three magic masteries, Mana Mastery and Mana Renewal
 (`BuffProfiles.Swordsman`). Each asks for the wand in his hand and changes no blow. Without them an hour at level 32 under
