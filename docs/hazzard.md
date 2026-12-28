@@ -748,9 +748,9 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   skill he reaches within ten levels, and that beats the sword or the dirk he holds. The skill ten levels on is worked out from the share
   of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
   stays and the other is sold.
-- **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
-  attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
-  exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
+- **It goes into his hand between two fights,** on a hunt and on a quest's walk alike (`HandsTakeUp`): at the corpse he
+  took it from or at the next one, and before a quest's next fight, but only with nothing attacking him. Who comes
+  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands.
 - **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
   and is out of that exchange.
 - **The shield** is the one that lets the least of a blow through on his ground (`WeaponWorth.Passes`), then the one that
