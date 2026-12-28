@@ -285,6 +285,32 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
     }
 
+    /// <summary>A kind that has attacked him for the whole of the hits' window counts as the ones that strike, and never as all of it that sleep within reach.</summary>
+    [RequiresDatsFact]
+    public void Those_that_sleep_in_reach_are_not_on_him_however_long_the_fight()
+    {
+        const uint crimsonback = 1627;
+        var (rig, view, guard) = Him(35, staminaRanks: true);
+        var name = Bestiary.Find(crimsonback)!.Identity.Name;
+        rig.Meets(First, crimsonback, name, 2);
+        for (var i = 1u; i < 17; i++)
+        {
+            rig.Meets(First + i, crimsonback, name, 20);
+        }
+
+        for (var attack = 0; attack < 7; attack++)
+        {
+            rig.Passes(2.5);
+            rig.Struck(name, 3);
+            guard.Sample(view, view.Clock.Now);
+        }
+
+        Assert.True(guard.Race(view, view.Clock.Now, out var race, out _));
+        output.WriteLine($"{race.Attackers} on him: {race.IncomingWhy}");
+
+        Assert.InRange(race.Attackers, 1, 2); // by his attacks heard: one makes seven in fifteen seconds only if it strikes every 2.5 s
+    }
+
     /// <summary>
     /// A way home that binds his hands is weighed on those that run at him too, each as if it were on him already. One that runs at another and one that stands are not counted, and one that struck him is not counted twice.
     /// </summary>

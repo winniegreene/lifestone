@@ -337,6 +337,12 @@ attacks on him take some ("His stamina", below), and his heartbeat gives some ba
 power read 0: every attack hits him, and his kills take longer. The race is walked creature by creature as they fall
 (`RaceStamina`), and his health must hold two things to the last one:
 
+**Who counts as on him.** The server names an attacker by its kind alone. Of a kind that strikes only in melee, the race
+that decides whether he stays counts the ones within melee reach or, when that is more, the fewest that make the attacks he
+hears (`KindIncoming.OnHer`), however long the fight has gone on. The ones that sleep in reach are not on him: in the
+Tusker Cave 17 lay within 40 m. For the war mage a kind whose attacks span the ten seconds of the measure still counts
+whole.
+
 - the largest hit, with all of them on him to the end. That is the margin for bad luck;
 - as they fall, what those that still stand deal him over the seconds of the way home. That is a reserve he fights on, and
   not what the way home costs ("The way home is the /lifestone command", below).
