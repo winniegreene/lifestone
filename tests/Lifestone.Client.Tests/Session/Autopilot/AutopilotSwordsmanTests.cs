@@ -430,13 +430,13 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
     }
 
     /// <summary>Every line of the round he asks of the bot is up on him.</summary>
-    private static void LandHisRound(ApWorld w)
+    private static void LandHisRound(ApWorld w, double seconds = 3600)
     {
         var round = BuffBotWire.ForRecipient(CharacterRole.Fighter.BuffBotRound, w.Trip.Vendor.State.Self.Name);
         for (var i = 0; i < round.Lines.Count; i++)
         {
             var (line, category) = (round.Lines[i], (ushort)(1000 + i));
-            w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, 3600, p, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+            w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, seconds, p, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
         }
     }
 

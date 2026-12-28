@@ -252,6 +252,32 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
+    /// A role that casts nothing in the field fights on the bot's round, which the town stop renews before the way out. While the latest stop at the bot failed and a line of the round is due, an errand with a fight still to come waits,
+    /// whatever else stands on him.
+    /// </summary>
+    private bool ErrandWaitsForRound(string key)
+    {
+        if (_session is not { } session || session.State.Policy.Role.CastsInTheField || !BuffBotApplies() || !_botUnavailable || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest
+            || !quest.Steps.Any(s => s.Kind == QuestStepKind.Kill || (s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s))))
+        {
+            return false;
+        }
+
+        BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _botReads);
+        if (!BuffBotRule.Due(_botReads))
+        {
+            return false;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: the errand waits for the bot's round: {BuffBotRule.CountWith(_botReads, 1)} of {_botReads.Count} lines of '{BotProfile.Key}' are up, the least {BuffBotRule.MinRemaining(_botReads):0} s left (under {BuffBotRule.RenewUnderSeconds:0}): it is asked again at the next way home"));
+        _story.Add(_clock, AutopilotPlain.WaitsForRound(QuestPlain(key)));
+        return true;
+    }
+
+    private bool StillHunts(IGameSessionView session, Quest quest, QuestStep hunt) =>
+        hunt.Item?.Wcid is not null && QuestCombineChain.HuntHeld(quest, hunt, w => GearInventory.CountOf(session.State, _huntScratch, w)) < hunt.Count;
+
+    /// <summary>
     /// The creature whose item the ladder errand <paramref name="key"/> still hunts and that no weapon he holds hurts (<see cref="Fighter.SwingHunt.Unhurt"/>), with the wait in words, or null. It logs nothing: the finish rule reads it
     /// too.
     /// </summary>
@@ -262,9 +288,9 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        foreach (var hunt in quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null))
+        foreach (var hunt in quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s)))
         {
-            if (QuestCombineChain.HuntHeld(quest, hunt, w => GearInventory.CountOf(session.State, _huntScratch, w)) < hunt.Count && Fighter.SwingHunt.Unhurt(session, hunt) is { } creature)
+            if (Fighter.SwingHunt.Unhurt(session, hunt) is { } creature)
             {
                 return (creature, $"no weapon he holds hurts the {creature} that carries the {hunt.Item!.Name} it hunts");
             }

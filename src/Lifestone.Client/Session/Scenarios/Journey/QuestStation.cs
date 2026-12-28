@@ -1873,10 +1873,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         foreach (var h in ToGround(ground, "kill", beforeFight: true)) { yield return h; }
 
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-kill-{step.Index}", ground.Key, null, QuestStation.UntilChat(step.Expect.Reply ?? QuestReads.TaskComplete));
-        foreach (var h in Fight(spec, ground)) { yield return h; }
+        List<QuestKillCounter> Counters() => [.. QuestReads.KillCounters(S.State.Chat, mark).Where(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal)))];
+        foreach (var h in Fight(spec, ground, () => Counters().Any(c => c.Complete))) { yield return h; }
 
         var lost = S.State.Chat.Total - mark > S.State.Chat.Count;
-        var counters = QuestReads.KillCounters(S.State.Chat, mark).Where(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))).ToList();
+        var counters = Counters();
         var last = counters.Count == 0 ? null : counters[^1];
         var server = last ?? QuestReads.KillCounters(S.State.Chat, 0).LastOrDefault(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))); // the server's own count: a round begun before this step keeps its kills
         var killed = server is { } read ? read.Killed.ToString(CultureInfo.InvariantCulture) : "?";
@@ -1941,7 +1942,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
         var carriers = step.Carriers?.Select(c => new WantCarrier(c.Wcid, item, c.Shade, step.Item.Name)).ToList(); // M6 14 want loot: their corpses are walked to whatever the distance
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-hunt-{step.Index}", ground.Key, [item], QuestStation.UntilItem(item, count), carriers, chain);
-        foreach (var h in Fight(spec, ground)) { yield return h; }
+        foreach (var h in Fight(spec, ground, () => Held() >= count)) { yield return h; }
 
         var after = Held();
         if (chain.Count > 1)
@@ -2214,8 +2215,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
     }
 
-    /// <summary>The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>, M6 14 errand lapse).</summary>
-    private IEnumerable<ActionHandle?> Fight(StationSpec spec, HuntingGround ground)
+    /// <summary>
+    /// The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>, M6 14 errand lapse). A fight that was
+    /// paused (<see cref="PauseFight"/>) goes on after the station it was paused for, unless <paramref name="complete"/> says the step has what it fights for.
+    /// </summary>
+    private IEnumerable<ActionHandle?> Fight(StationSpec spec, HuntingGround ground, Func<bool> complete)
     {
         if (_subRun is null)
         {
@@ -2223,19 +2227,36 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         Log($"fight: {spec.Name} kind={spec.Kind} {string.Join(" ", spec.Arguments.Select(a => a.Key + "=" + a.Value))}");
-        var run = _subRun!(spec, Context.WithDungeon(ground));
-        _subFightRun = run;
-        CutBetweenKills = false;
-        try
+        IStationRun run;
+        StationSpec? between;
+        do
         {
-            foreach (var h in SubRunOf(run)) { yield return h; }
+            run = _subRun!(spec, Context.WithDungeon(ground));
+            (_subFightRun, _pause) = (run, null);
+            CutBetweenKills = false;
+            try
+            {
+                foreach (var h in SubRunOf(run)) { yield return h; }
 
-            CutBetweenKills = SubFight?.StopReason == FightStopReason.HuntCut;
+                var ended = SubFight?.StopReason;
+                CutBetweenKills = ended == FightStopReason.HuntCut;
+                between = run.Ok && _pause is { } pause && pause.Reason == ended ? pause.Between : null;
+            }
+            finally
+            {
+                _subFightRun = null;
+            }
+
+            if (between is not null)
+            {
+                Log($"fight: {spec.Name} stands still for the {between.Name} station: {run.VerdictFields()}");
+                var pass = _subRun(between, Context.WithDungeon(ground));
+                foreach (var h in SubRunOf(pass)) { yield return h; }
+
+                Log($"fight: the {between.Name} station ended ok={Yes(pass.Ok)}: {pass.VerdictFields()}{(complete() ? "; the step has what it fights for" : "; the fight goes on")}");
+            }
         }
-        finally
-        {
-            _subFightRun = null;
-        }
+        while (between is not null && !complete());
 
         var fields = run.VerdictFields();
         UntilMet = (" " + fields + " ").Contains(" " + QuestStation.UntilMetField + " ", StringComparison.Ordinal);
@@ -2245,6 +2266,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     }
 
     private IStationRun? _subFightRun;
+    private (FightStopReason Reason, StationSpec Between)? _pause;
+
+    /// <inheritdoc />
+    public void PauseFight(FightStopReason reason, StationSpec between)
+    {
+        _pause = (reason, between);
+        SubFight?.RequestStop(reason);
+    }
 
     /// <inheritdoc />
     /// <remarks>M6 14 errand lapse: the hunt-until's and the kill's fight while it runs (the factory's den fight wraps a <see cref="FightScenario"/>).</remarks>

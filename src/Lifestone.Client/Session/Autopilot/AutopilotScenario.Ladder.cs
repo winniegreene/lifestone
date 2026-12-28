@@ -3108,6 +3108,11 @@ public sealed partial class AutopilotScenario
             return homeFirst; // an errand from home called on a ground goes home by the autopilot's way home first (AutopilotScenario.ErrandPending.cs)
         }
 
+        if (ladder && ErrandWaitsForRound(key))
+        {
+            return null; // asked here, after the town stop: only that renews the round
+        }
+
         if (ladder)
         {
             _again.AfterWayEnd(key, _wayEnds, "started since the last end of a logistics trip or a death"); // never a loop: no pick calls it again before that end

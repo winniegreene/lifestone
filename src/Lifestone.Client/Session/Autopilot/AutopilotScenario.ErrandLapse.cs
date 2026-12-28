@@ -45,6 +45,7 @@ public sealed partial class AutopilotScenario
 
         if (fight.StopReason is not null)
         {
+            PassStopTakenBack(session, fight);
             return;
         }
 
@@ -57,8 +58,33 @@ public sealed partial class AutopilotScenario
             ErrandFightStart(session, fight);
         }
 
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            ErrandFightPauses(session, station, fight);
+            return;
+        }
+
         ErrandFightKeepsLines(session, fight);
         ErrandUncoveredLines(session);
+    }
+
+    /// <summary>
+    /// For a role that casts nothing in the field: the errand's fight stops for his own pass on the questions the ground's fight stops on (<see cref="LinesDue"/>). The quest's station runs the pass where he stands and fights on, for
+    /// a way home and back for each pass would be most of the hunt. The bot's round is a leave (<see cref="SubFightRoundDue"/>).
+    /// </summary>
+    private void ErrandFightPauses(IGameSessionView session, IStationSubFight station, IStoppableFight fight)
+    {
+        if (_clock - _errandUpkeepAt < UpkeepCheckSeconds)
+        {
+            return;
+        }
+
+        _errandUpkeepAt = _clock;
+        if (LinesDue(session, fight) is { } reason)
+        {
+            _log.Info(LogCategory, $"autopilot quest: key={_questKey}: stop asked ({reason}): {_upkeepDetail}: the errand's fight stands still for his own pass and goes on after it");
+            station.PauseFight(reason, UpkeepSpec);
+        }
     }
 
     /// <summary>
@@ -67,6 +93,13 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void ErrandFightStart(IGameSessionView session, IStoppableFight fight)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _errandBotReads);
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={_questKey}: check before: the errand's fight: {BuffBotRule.CountWith(_errandBotReads, 1)} of {_errandBotReads.Count} lines of '{BotProfile.Key}' are up, the least {BuffBotRule.MinRemaining(_errandBotReads):0} s left: it is left for the bot's round and stands still for his own pass, as the ground's fight is"));
+            return;
+        }
+
         BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _errandBotReads);
         var self = session.State.Self;
         var own = session.State.Policy.Role.Buffs;
