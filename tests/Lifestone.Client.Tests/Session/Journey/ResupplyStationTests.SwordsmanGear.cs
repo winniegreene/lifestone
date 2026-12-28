@@ -40,7 +40,7 @@ public sealed partial class ResupplyStationTests
         [LootRows.Bracers.Name] = "PPPPP",
         [LootRows.AncientGauntlets.Name] = "---WW",
         [LootRows.PlateGauntlets.Name] = "WWWWW",
-        [LootRows.StuddedBoots.Name] = "-WWW-",
+        [LootRows.StuddedBoots.Name] = "-W---",
         [LootRows.LeatherBoots.Name] = "-----",
         [LootRows.Helm.Name] = "WWWWW",
         [LootRows.PoetsShirt.Name] = "WWWWW",
@@ -281,10 +281,10 @@ public sealed partial class ResupplyStationTests
     private static readonly IReadOnlyDictionary<string, string> HisVerdictsOnTheMaps = new Dictionary<string, string>
     {
         [LootRows.Hauberk.Name] = "NW WW SW",
-        [LootRows.PlateGauntlets.Name] = "NN WW SS",
-        [LootRows.StuddedBoots.Name] = "SS WW --",
+        [LootRows.PlateGauntlets.Name] = "SS WW SS",
+        [LootRows.StuddedBoots.Name] = "SS -- --",
         [LootRows.Helm.Name] = "NW WW SW",
-        [LootRows.PoetsShirt.Name] = "NN WW WW",
+        [LootRows.PoetsShirt.Name] = "NN WW SS",
         [LootRows.ProwessRing.Name] = "WW WW WW",
         [LootRows.LeatherBoots.Name] = "-- -- --",
     };

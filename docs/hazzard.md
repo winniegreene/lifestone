@@ -972,10 +972,10 @@ there. He has no points for anything his fight does not feel, as a mage has for 
 - **The field judges at a glance, the trip in full.** The loot and the gear phase score a piece against the pack of the
   ground's best spot (`OutfitScore.Fast`). The search and the keep score the whole hour on the ground's map
   (`OutfitScore.Exact`), and the keep asks the next two grounds of his ladder too. So a piece he took can lose at the
-  trip: where the creatures that come back bound the hour, a shorter fight adds nothing to it. On Tusker Abode at level
-  20 he takes the hauberk below and carries it for Tusker Barracks; in the Barracks at level 60 he takes it and sells
-  it. With `outfit_armour = on` he puts it on in both: of two sets with the same hour, the one that costs him at least
-  5% less health a fight wins (`OutfitHealthTie`; [autopilot-rules.md](autopilot-rules.md), "Out of the robe").
+  trip: where the creatures that come back bound the hour, a shorter fight adds nothing to it. So his file has
+  `outfit_armour = on`: of two sets with the same hour, the one that costs him at least 5% less health a fight wins
+  (`OutfitHealthTie`; [autopilot-rules.md](autopilot-rules.md), "Out of the robe"). With it off he takes the hauberk below
+  on Tusker Abode at level 20 and carries it for Tusker Barracks, and in the Barracks at level 60 he takes it and sells it.
 - **What the bot's round and his own buffs hold already is worth nothing on a piece.** The registry is worked out for each
   outfit: the bot's round while it covers him, then every line of his own that this outfit lets him cast, then the piece's
   spells (`GearBuffs.Regrow`). So the plate's five lines on his attributes cost him nothing under the round. Without it they count

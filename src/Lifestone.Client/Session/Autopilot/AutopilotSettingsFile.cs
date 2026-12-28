@@ -1271,6 +1271,7 @@ public static partial class AutopilotSettingsFile
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
+        settings.OutfitArmour = Quartermaster.GearJudgeMode.On; // his hour is often bound by the creatures that come back, and every set earns the same then
     }
 
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
