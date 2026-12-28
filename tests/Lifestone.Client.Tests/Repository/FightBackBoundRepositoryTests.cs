@@ -74,10 +74,9 @@ public sealed class FightBackBoundRepositoryTests
         if (station == "false")
         {
             Assert.Contains("Skirmish.OnWalk(S.State.OwnerFigures,", code, StringComparison.Ordinal);
-            // A quest can also meet a hostile in the lane before a walk starts.
-            var lane = "lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false)";
-            Assert.Equal(file == "QuestStepLeg.cs", code.Contains(lane, StringComparison.Ordinal));
-            Assert.DoesNotContain("Skirmish.FightBackCap(", code.Replace(lane, "", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.DoesNotContain("Skirmish.FightBackCap(", code, StringComparison.Ordinal);
+            // how many hostiles in the lane one walk fights is read once, for both walks
+            Assert.Contains("fought.Count >= Skirmish.FightBackCap(session.State.OwnerFigures, station: false)", CheckoutFiles.ReadCSharpCode(journey + "LaneRead.cs"), StringComparison.Ordinal);
             Assert.Contains("FightBackCap(figures, station: false)", CheckoutFiles.ReadCSharpCode(Owner), StringComparison.Ordinal);
         }
         else

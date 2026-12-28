@@ -72,13 +72,6 @@ internal abstract partial class TravelLeg
 
     private CellPosition _runGoalAt;
 
-    /// <summary>What stops a walk, asked on each of its frames.</summary>
-    private string? StopOnTheWalk()
-    {
-        _walkStops.Watch(S.State.Objects.WalkAwareness.Route, _runGoalAt);
-        return AttackerStops(atDoor: false);
-    }
-
     /// <summary>
     /// The run past's frame on a walk (see the class): null while she runs on; the stop's reason when an attacker must be fought, or when a safety line sets the retreat due (<see cref="_retreatWhy"/>). The attackers to fight are
     /// left in <see cref="_fightOnly"/>.

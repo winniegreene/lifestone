@@ -237,6 +237,13 @@ internal abstract partial class TravelLeg
         }
     }
 
+    /// <summary>What stops a walk, asked on each of its frames.</summary>
+    private string? StopOnTheWalk()
+    {
+        _walkStops.Watch(S.State.Objects.WalkAwareness.Route, _runGoalAt);
+        return AttackerStops(atDoor: false);
+    }
+
     /// <summary>The loop of <see cref="GuardedWalk"/>, inside the walk's portal run.</summary>
     private IEnumerable<ActionHandle?> GuardedWalkLoop(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, LifeMark life, bool retreating, uint? takenInto, PortalKeepOff? keepOff, IReadOnlyList<CellFrame>? way, string? moveWhat, bool door, NavUseTarget? use)
     {
