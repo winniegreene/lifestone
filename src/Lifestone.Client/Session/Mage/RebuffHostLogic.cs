@@ -53,15 +53,15 @@ public static class BuffProfiles
 
     /// <summary>
     /// The swordsman's buff profile (<see cref="CharacterRole.Fighter"/>): the climbers' lines in the climbers' order, each learned by play, with Heavy Weapon Mastery where theirs has War Magic Mastery. The war spells, the lines cast on a
-    /// caster in hand and Mana Conversion's mastery are left out: he trains neither skill. It teaches nothing.
+    /// caster in hand and Mana Conversion's mastery are left out, for he trains neither skill, and the loyalty line, for he has no patron. It teaches nothing.
     /// </summary>
     public static IBuffProfile Swordsman { get; } = SwordsmanOf(Climber, Fighter.FighterProfile.Brawler.WeaponMastery with { ByPlay = true });
 
     private static BuffProfile SwordsmanOf(IBuffProfile climber, ProfileLine weaponMastery)
     {
-        const string War = "War Magic Mastery Self", Conversion = "Mana Mastery Self";
+        const string War = "War Magic Mastery Self", Conversion = "Mana Mastery Self", Loyalty = "Fealty Self";
         IEnumerable<ProfileLine> His(IEnumerable<ProfileLine> lines) => lines
-            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && l.Name != Conversion)
+            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && l.Name is not (Conversion or Loyalty))
             .Select(l => l.Name == War ? weaponMastery : l);
         return new BuffProfile("swordsman", [.. His(climber.Lines)], [.. His(climber.BuffOrder).Select(l => l.Name)], []);
     }

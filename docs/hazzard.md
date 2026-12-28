@@ -23,7 +23,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
 | Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
-| Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
+| Buffs of his or her own | the climber's lines | the same, without the wand's, Mana Conversion's and the loyalty line, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
