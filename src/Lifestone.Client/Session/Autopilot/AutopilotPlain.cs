@@ -902,7 +902,7 @@ public static partial class AutopilotPlain
     /// <param name="creature">The creature's name.</param>
     public static string WaitsForWeapon(string what, string creature) => $"Putting off {what}: no weapon she has can hurt the {creature}. She sets out once she finds one that does.";
 
-    /// <summary>A quest leads to a creature that is too much for her with the weapon in her hand.</summary>
+    /// <summary>A quest leads to a creature that is too much for her with the weapon she has.</summary>
     /// <param name="what">The quest in a player's words.</param>
     /// <param name="creature">The creature's name.</param>
     public static string WaitsForCave(string what, string creature) => $"Putting off {what}: the {creature} there is too much for her with the weapon she holds. She sets out once she can beat one.";

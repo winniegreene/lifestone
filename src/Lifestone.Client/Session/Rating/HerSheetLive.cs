@@ -22,8 +22,23 @@ public static class HerSheetLive
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(tables);
-        var q = state.Self.Qualities;
+        return OfFrame(state, tables, HerFrame.Live(state, now), standing);
+    }
+
+    /// <summary>His sheet now with <paramref name="weapon"/> in his hand in place of what it holds (<see cref="Fighter.WeaponWorth.InHands"/>). Null when he swings no weapon, or this one is not appraised.</summary>
+    internal static HerSheet? WithWeapon(GameState state, HerTables tables, double now, GearCandidate weapon)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(tables);
         var frame = HerFrame.Live(state, now);
+        return frame.Hands is { } hands && Fighter.WeaponWorth.For(state).InHands(weapon) is { } him
+            ? OfFrame(state, tables, frame.WithHands(hands with { Weapon = him.Held }, him.Worn), him.On)
+            : null;
+    }
+
+    private static HerSheet OfFrame(GameState state, HerTables tables, HerFrame frame, ImmutableArray<EnchantmentDesc>? standing)
+    {
+        var q = state.Self.Qualities;
         var meter = Casting.CastCycleMeter.For(state);
         var cycles = ImmutableDictionary.CreateBuilder<uint, double>();
         foreach (var id in state.Self.Spellbook.Spells.Keys)

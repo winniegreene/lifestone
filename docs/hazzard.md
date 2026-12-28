@@ -1257,6 +1257,10 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
 - **He sets out with a weapon that hurts the golem, or not at all** (`SwingHunt.Unhurt`). With a sword of fire alone the
   errand waits, the panel says for what, and he runs the next errand that is due (`AutopilotScenario.WeaponWait`). An order's
   hunt that finds itself there ends by name (`hunt-until:no-weapon-hurts`).
+- **Without the buff bot he waits until he can beat a golem alone** (`AutopilotScenario.ErrandWeapon`, `SwingHunt.Priced`): on
+  the weapon his hands take there, by the walls' own measure, heals counted and the 1% bar (`RatedSpotHer.Unbeatable`). At 60
+  on his own lines with the dirk and a kit one Nubilous Golem kills him in every fight; under the round, in one in a thousand.
+  A run that visits the bot goes: each visit renews the round, and a failed one holds the errand (`ErrandWaitsForRound`).
 - **The last combine rolls Alchemy against 150,** and a lost roll burns the 16 motes: the errand starts again at the hunt. He
   raises Alchemy to the point where one more rank costs more than the lost rolls it saves (`RollWorth`, session.md section
   131). With 6.87 M experience an hour given up and 170 Alchemy at rank 0, that is 249 (chance 0.951) for 299,911 experience

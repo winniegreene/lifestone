@@ -108,18 +108,24 @@ internal sealed class WeaponWorth
 
     private uint[] KindsOf(HuntingGround ground) => [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
 
-    private SwingBook? BookOf(GearCandidate weapon)
+    private SwingBook? BookOf(GearCandidate weapon) =>
+        _motions is { } motions && InHands(weapon) is { } him && SwingSheetLive.Of(him.Held, _state.Self.Qualities, him.On, him.Worn, _skills).Sheet is { } sheet
+            ? SwingBook.For(sheet, _state.Policy.Swings.Margin, motions, _skills)
+            : null;
+
+    /// <summary>
+    /// Him with <paramref name="weapon"/> in his hand in place of what it holds, his other gear as worn now: the weapon as read, the enchantments on him with the weapon's own, and what he wears. Null for one not appraised.
+    /// </summary>
+    internal (WeaponRead Held, ImmutableArray<EnchantmentDesc> On, IReadOnlyList<WornPiece> Worn)? InHands(GearCandidate weapon)
     {
-        if (_motions is not { } motions || weapon.Appraisal is not { IsNotFound: false } shown)
+        if (weapon.Appraisal is not { IsNotFound: false } shown)
         {
             return null;
         }
 
-        var q = _state.Self.Qualities;
         var worn = SelfEquipJudge.Worn(_state).Where(p => (p.Location & RoleHands.MainHand) == 0).Append(InHand(weapon)).ToList();
         var stance = worn.Exists(p => (p.Location & (uint)EquipMask.Shield) != 0) ? CombatStances.SwordShieldCombat : CombatStances.SwordCombat;
-        var held = SwingSheetLive.Read(weapon.Name, shown, stance, weapon.Burden, q.Enchantments);
-        return SwingSheetLive.Of(held, q, Wielding(weapon), worn, _skills).Sheet is { } him ? SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills) : null;
+        return (SwingSheetLive.Read(weapon.Name, shown, stance, weapon.Burden, _state.Self.Qualities.Enchantments), Wielding(weapon), worn);
     }
 
     /// <summary>

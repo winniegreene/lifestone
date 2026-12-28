@@ -1,5 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -73,6 +75,49 @@ public sealed partial class AutopilotSwordsmanTests
             new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
     }
 
+    /// <summary>
+    /// The golem of the motes kills him on his own lines, whatever he holds. On a run without the buff bot the errand waits for the golem he can beat; with the bot, every visit renews the round he beats it under. The weapon judged is
+    /// the one his hands take there, not the fire sword in his hand, which cannot hurt it.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void The_swords_errand_waits_without_the_bot_while_its_golem_is_too_much_for_him(bool bot, bool tooMuch)
+    {
+        const string Key = "atlan-sword";
+        const uint NubilousGolem = 23082;
+        using var dats = DatSet.Open();
+        var hunt = QuestCatalog.Get(Key).Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [hunt] };
+        var (w, hands) = AfterHisFirstJourney();
+        (w.Trip.View.Dats, w.Trip.View.SkillTable) = (dats, SkillTableData.Load(dats));
+        hands.Lose(w.Trip.Vendor.State.Objects.All.Single(o => o.Weenie.WeenieClassId == HandItem.AcademyDirk.Wcid).Guid);
+        hands.Wear(Blade("Flaming Broad Sword", 0x10));
+        hands.Give(Blade("Lightning Broad Sword", 0x40));
+        var judged = new HashSet<string>();
+        w.Prime = c => c.Facts.WallDeath = (session, wcid) =>
+        {
+            if (wcid != NubilousGolem)
+            {
+                return 0;
+            }
+
+            judged.Add(SwingHunt.Priced(session, GroundCatalog.TryGet(hunt.Ground!)!, hunt) is { } p ? $"{p.Carrier.Name}: {p.Weapon.Name}" : "none");
+            return tooMuch ? 1 : 0;
+        };
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand, bot);
+
+        var waits = !bot && tooMuch;
+        Assert.Equal(waits ? [AnotherErrand] : [Key, AnotherErrand], started);
+        Assert.Equal(waits ? [AutopilotPlain.WaitsForCave("the quest A test errand", "Nubilous Golem")] : [], putOff);
+        Assert.Equal(bot ? [] : ["Nubilous Golem: Lightning Broad Sword"], judged);
+
+        static HandItem Blade(string name, uint type) =>
+            new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+    }
+
     /// <summary>The errand to a stone's cave goes by the villa's own rule: one he cannot beat alone stands there, so he leaves it, the story says so once, and the next due errand is taken.</summary>
     [Theory]
     [InlineData(false)]
@@ -94,13 +139,13 @@ public sealed partial class AutopilotSwordsmanTests
     private const string AnotherErrand = "nen-ai-pet-drudge";
 
     // the errands he starts from home before his next fight, and what the story says of the ones he puts off: the one given, and one with no fight in it that is due after it
-    private static (string[] Started, string[] PutOff) ErrandsOnTheWayOut(ApWorld w, HandsServer hands, Quest errand)
+    private static (string[] Started, string[] PutOff) ErrandsOnTheWayOut(ApWorld w, HandsServer hands, Quest errand, bool bot = true)
     {
         Quest[] quests = [errand, LadderErrandTests.Errand(from: 5, before: 40, key: AnotherErrand)];
         var timers = w.Quests = new QuestTimers("Hazzard");
         var station = w.Factory.Script!;
         w.Factory.Script = spec => spec.Kind != StationKinds.Quest ? station(spec) : LadderErrandTests.Completes(spec, quests.Single(q => q.Key == KeyOf(spec)), timers);
-        var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = false });
+        var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = false, BuffBot = bot });
         autopilot.TrophyQuests = quests;
         var told = new List<string>();
         autopilot.Story.Changed += () => told.Add(autopilot.Story.Back(0).Text);
