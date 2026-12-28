@@ -72,8 +72,14 @@ public sealed record SwingTarget(string Name, uint MeleeDefence, CreatureArmourR
     /// <summary>True for a creature of which nothing is known.</summary>
     public bool IsBare => ReferenceEquals(Body, BareBody);
 
+    /// <summary>What it holds against a strike, or null for its body alone (<see cref="Armed"/>).</summary>
+    public HeldGear? Held { get; private init; }
+
     /// <summary>True when these figures are all a strike meets: the creature is known, and its build holds nothing else that a strike reads.</summary>
-    public bool IsWhole => !IsBare && Body.Gear == StruckGear.None;
+    public bool IsWhole => !IsBare && (Held is not null || Body.Gear == StruckGear.None);
+
+    /// <summary>The same creature holding the most its build may: the least a swing does to one of its kind. This one where the table does not tell what it may hold, or it holds nothing.</summary>
+    public SwingTarget Armed() => Held is null && Body.Held is { } held ? this with { Held = held, MeleeDefence = (uint)Math.Round((MeleeDefence + held.DefenceAdd) * held.DefenceTimes) } : this;
 
     /// <summary>A creature of which nothing is known: no armour, no resistance. A swing at it says what he does to bare skin and nothing of the creature.</summary>
     public static SwingTarget Bare(string name) => new(name, 0, BareBody, _ => 1, 0, 0);
@@ -284,7 +290,8 @@ public static class SwingMath
         var (landed, top, criticalTop) = (0.0, 0, 0);
         foreach (var element in elements)
         {
-            var resist = Math.Max(0, it.Resist(element.Key) * (weapon.Cuts.TryGetValue(element.Bit, out var cut) ? cut : 1));
+            var shield = weapon.ArmourLeft > 0 && it.Held is { } held ? ArmorReport.FactorOf(held.Shield[element.Key]) : 1; // a weapon that ignores all armour passes a shield too (Creature.GetShieldMod)
+            var resist = shield * Math.Max(0, it.Resist(element.Key) * (weapon.Cuts.TryGetValue(element.Bit, out var cut) ? cut : 1));
             foreach (var side in Front)
             {
                 foreach (var part in it.Body.Struck(height, side))

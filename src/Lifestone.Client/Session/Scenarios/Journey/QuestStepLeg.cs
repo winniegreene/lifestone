@@ -1174,6 +1174,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 return stop;
             }
             _laneFought.Clear();
+            S.State.Objects.WalkAwareness.ClearRunPast();
             while (true)
             {
                 if (fights > 0 && finished is null)

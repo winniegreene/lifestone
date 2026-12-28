@@ -84,6 +84,27 @@ public sealed class SwordsmanWallsDatTests(DatSetFixture fixture) : IClassFixtur
     }
 
     /// <summary>
+    /// A kind that may hold a shield is judged holding the most it may, by every caller of the measure: the walls read it alone and a pack of them together. The longest fight his stamina lasts, which the measure took before, made the Lich
+    /// Lord a wall to him (0.0139 against the bar of 0.01) and shut the Halls of the Lost Light; ACE's own fight has him alive in every one of 2,000 against five of them (tools/fight-sim.ps1 matchup 1630).
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(1630u)] // the Lich Lord
+    [InlineData(1404u)] // the Guardian of the Lost Light
+    public void What_may_hold_a_shield_is_judged_holding_the_most_it_may(uint wcid)
+    {
+        var him = SwordsmanSheet.At(40, fixture.Dats);
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        GroupMember[] alone = [GroupMember.Of(him, Bestiary.Find(wcid)!, tables.Times, tables.Paces)];
+        Assert.StartsWith(SwingLine.GearTodo, alone[0].Rating.Unrated, StringComparison.Ordinal);
+
+        var fight = RatedSpotHer.Unbeatable(him, alone, tables.Times, tables.Paces);
+
+        Assert.InRange(fight.DeathTailHealed, 0, GroundPickRule.DeathBar);
+        Assert.True(double.IsFinite(fight.Seconds));
+        Assert.StartsWith(SwingLine.GearTodo, KindRating.Of(him, Bestiary.Find(wcid)!).Unrated, StringComparison.Ordinal); // and no ground is picked by the least he does to it
+    }
+
+    /// <summary>
     /// With the buff bot's round on him nothing he goes to a ground of his ladder for is a wall, at the first level of that ground: a way in with one beside it has a plan. A Tusker Guard of the Barracks (1629) is one.
     /// </summary>
     [RequiresDatsTheory]

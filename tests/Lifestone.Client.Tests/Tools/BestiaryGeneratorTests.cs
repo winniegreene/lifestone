@@ -234,7 +234,11 @@ public sealed class BestiaryGeneratorTests
     [InlineData(0x2009008, 168, "0")] // Heart Seeker
     [InlineData(0x2009008, 169, "8")] // Defender
     [InlineData(0x2009004, 168, "8")]
-    public void An_aura_of_a_creatures_own_blows_marks_no_gear(int type, int key, string gear)
+    [InlineData(0x9010, 44, "0")] // Heavy Weapon Mastery
+    [InlineData(0x9010, 6, "8")] // Invulnerability
+    [InlineData(0x9001, 1, "0")] // Strength
+    [InlineData(0x9001, 4, "8")] // Coordination
+    public void What_no_strike_on_a_creature_reads_marks_no_gear(int type, int key, string gear)
     {
         var world = World(7);
         (world.ItemSpells[301], world.CreateLists[7]) = ([33], [new(1, AceIds.Wield, 301)]);
@@ -242,6 +246,37 @@ public sealed class BestiaryGeneratorTests
         world.Spells[33] = new(StringComparer.Ordinal) { ["StatModType"] = (long)type, ["StatModKey"] = (long)key };
 
         Assert.Equal(gear, Row(BestiaryTables.ArmourOf, world, 7, "gear"));
+    }
+
+    /// <summary>One row a creature whose gear is told whole: a shield with its own enchantments, a parrying weapon and an aura of defence. One that may wear armour, or whose item changes something else, has none.</summary>
+    [Fact]
+    public void A_creature_names_the_most_its_build_holds_against_a_strike()
+    {
+        var world = World(7, 8, 9, 10, 11);
+        void Spell(int id, int type, int key, double value, int category, int power, bool onWielder)
+        {
+            world.Spells[(uint)id] = new(StringComparer.Ordinal) { ["StatModType"] = (long)type, ["StatModKey"] = (long)key, ["StatModVal"] = value };
+            world.SpellLayers[id] = (category, power);
+            if (onWielder)
+            {
+                world.SpellsOnWielder.Add(id);
+            }
+        }
+
+        Spell(41, 0x9004, 28, 50, 1, 100, onWielder: false); // Impenetrability, the weaker of one category
+        Spell(42, 0x9004, 28, 100, 1, 200, onWielder: false);
+        Spell(43, 0x9010, 6, 25, 2, 200, onWielder: true); // Invulnerability
+        Spell(44, 0x2009008, 169, 0.1, 3, 200, onWielder: true); // Defender
+        Spell(45, 0x9001, 4, 20, 4, 200, onWielder: true); // Coordination
+        (world.Numbers[(Source.Int, 301, AceIds.CombatUse)], world.Numbers[(Source.Int, 301, AceIds.ArmorLevel)], world.Floats[(301, 13)], world.Floats[(301, 17)]) = (AceIds.Shield, 120, 1.3, 0.7);
+        (world.Floats[(302, AceIds.WeaponDefense)], world.ItemSpells[301], world.ItemSpells[302], world.ItemSpells[303]) = (1.05, [41, 42, 43], [44], [45]);
+        (world.WeenieTypes[304], world.Numbers[(Source.Int, 304, AceIds.ArmorLevel)]) = (AceIds.Clothing, 40);
+        world.CreateLists[7] = [new(1, AceIds.Wield, 301), new(2, AceIds.Wield, 302)];
+        world.CreateLists[8] = [new(3, AceIds.Wield, 302)];
+        world.CreateLists[9] = [new(4, AceIds.Wield, 301), new(5, AceIds.Wield, 303)];
+        world.CreateLists[10] = [new(6, AceIds.Wield, 301), new(7, AceIds.Wield, 304)];
+
+        Assert.Equal(["7,[286,0,0,154,0,0,0],25,1.15", "8,[0,0,0,0,0,0,0],0,1.15"], Rows(new HeldRows(BestiaryTables.HeldOf), world));
     }
 
     [Fact]

@@ -744,7 +744,10 @@ made by this command (`tools\fight-sim\BestiaryArmour.cs`) and read by the choic
   (`Creature_BodyPart.GetEffectiveArmorVsType`). A part's own `armor_Vs_*` columns are only shown in an appraisal, and
   the table leaves them out.
 - **`creatures`:** each creature's body and set, by number, its Melee Defense row, its three resist ratings, and
-  `gear`: what its build may hold or wear that a strike also reads and the table does not hold.
+  `gear`: what its build may hold or wear that a strike also reads beside its body.
+- **`held`:** the most that gear does, for a creature that wears no armour and whose items change nothing else a strike
+  reads: the level of its shield by damage type, with the shield's own enchantments, what its items add to its Melee
+  Defense, and what its weapon multiplies that by. A creature's Shield skill may count its shield for less.
 
 ```powershell
 pwsh -File tools\fight-sim.ps1 bestiary                  # write the tables under cache\fight-sim\bestiary\

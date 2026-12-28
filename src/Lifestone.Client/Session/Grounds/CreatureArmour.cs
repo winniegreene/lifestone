@@ -38,9 +38,15 @@ public enum StruckGear
     /// <summary>An item with a melee defence (<c>Creature.GetEffectiveDefenseSkill</c>, Creature_Combat.cs).</summary>
     MeleeDefence = 4,
 
-    /// <summary>An item that casts a spell on it that a strike may meet. An aura of its own weapon damage, speed or attack is none.</summary>
+    /// <summary>An item that casts a spell on it that a strike on it may read.</summary>
     Spell = 8,
 }
+
+/// <summary>The most that what a creature's build may hold does against a strike from before it, all of it held at once.</summary>
+/// <param name="Shield">Its shield's level by damage type, 0 for none (<c>Creature.GetShieldMod</c>). Its Shield skill may count it for less.</param>
+/// <param name="DefenceAdd">What its items add to its Melee Defense.</param>
+/// <param name="DefenceTimes">What its weapon multiplies that by.</param>
+public sealed record HeldGear(IReadOnlyDictionary<string, double> Shield, int DefenceAdd, double DefenceTimes);
 
 /// <summary>The chance that a strike lands on a part of this base armour. The shares of one height and side add up to 1.</summary>
 public readonly record struct ArmourShare(double Share, int BaseArmour);
@@ -75,6 +81,9 @@ public sealed class CreatureArmourRow
 
     /// <summary>What its build may hold beside the body; with any of it these numbers alone are not what a strike meets.</summary>
     public StruckGear Gear { get; }
+
+    /// <summary>The most that <see cref="Gear"/> does, or null where the table does not tell: it may wear armour, or an item changes something else of it.</summary>
+    public HeldGear? Held { get; init; }
 
     /// <summary>
     /// The base armours a strike of <paramref name="height"/> from <paramref name="side"/> can land on, each with its chance (<c>BodyPartTable.RollBodyPart</c>). Empty where no part has a weight:
@@ -124,6 +133,8 @@ internal static class CreatureArmour
         var elements = root.GetProperty("versus_columns").EnumerateArray().Skip(1).Select(c => c.GetString()!).ToArray();
         var bodies = root.GetProperty("bodies").EnumerateArray().Select((row, i) => row[0].GetInt32() == i ? StruckOf(row[1]) : throw Bad($"body {row[0]} stands at place {i}")).ToArray();
         var versus = root.GetProperty("versus").EnumerateArray().Select((row, i) => row[0].GetInt32() == i ? elements.Select((e, k) => KeyValuePair.Create(e, row[k + 1].GetDouble())).ToFrozenDictionary(StringComparer.Ordinal) : throw Bad($"set {row[0]} stands at place {i}")).ToArray();
+        // [wcid, its shield's levels in the order of the damage types, defence_add, defence_times]
+        var held = root.GetProperty("held").EnumerateArray().ToDictionary(r => r[0].GetUInt32(), r => new HeldGear(elements.Select((e, k) => KeyValuePair.Create(e, r[1][k].GetDouble())).ToFrozenDictionary(StringComparer.Ordinal), r[2].GetInt32(), r[3].GetDouble()));
         var rows = new Dictionary<uint, CreatureArmourRow>();
         foreach (var r in root.GetProperty("creatures").EnumerateArray())
         {
@@ -137,7 +148,7 @@ internal static class CreatureArmour
                 Number("damage_resist"),
                 Number("crit_resist"),
                 Number("crit_damage_resist"),
-                (StruckGear)Number("gear")));
+                (StruckGear)Number("gear")) { Held = held.GetValueOrDefault(wcid) });
         }
 
         return rows.ToFrozenDictionary();

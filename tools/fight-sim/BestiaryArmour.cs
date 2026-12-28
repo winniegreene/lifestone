@@ -70,11 +70,72 @@ internal static class Armour
     }
 
     /// <summary>
-    /// Whether a strike on the creature may read a spell its item casts on it. It reads no aura of the creature's own weapon damage, weapon speed or attack (Blood Drinker, Swift Killer and Heart Seeker). A spell with no row in the
-    /// spell table counts.
+    /// Whether a strike on the creature may read a spell its item casts on it. It reads no aura of the creature's own weapon damage, weapon speed or attack (Blood Drinker, Swift Killer and Heart Seeker), no skill but its Melee Defense
+    /// and neither its Strength, its Focus nor its Self. A spell with no row in the spell table counts.
     /// </summary>
     private static bool StopsABlow(WorldFacts world, int spell) => world.SpellsOnWielder.Contains(spell)
-        && !(world.Spells.TryGetValue((uint)spell, out var row) && row.TryGetValue("StatModType", out var type) && row.TryGetValue("StatModKey", out var key) && AceIds.OwnBlows.Contains((type.Whole & AceIds.StatKinds, key.Whole)));
+        && !(ChangeOf(world, spell) is var (type, key, _) && ((type & AceIds.StatChanged) switch
+        {
+            AceIds.StatSkill => key != AceIds.MeleeDefense,
+            AceIds.StatAttribute => key is AceIds.Strength or AceIds.Focus or AceIds.Self,
+            _ => AceIds.OwnBlows.Contains((type & AceIds.StatKinds, key)),
+        }));
+
+    /// <summary>What a spell changes and by how much, or null for one with no row in the spell table.</summary>
+    private static (long Type, long Key, double Value)? ChangeOf(WorldFacts world, int spell) =>
+        world.Spells.TryGetValue((uint)spell, out var row) && row.TryGetValue("StatModType", out var type) && row.TryGetValue("StatModKey", out var key)
+            ? (type.Whole, key.Whole, row.TryGetValue("StatModVal", out var value) ? value.Kind == CellKind.Whole ? value.Whole : value.Real : 0)
+            : null;
+
+    /// <summary>What spells change together, by kind and property: of one category the one of most power stands (EnchantmentManager), and those of several add up.</summary>
+    private static Dictionary<(long Kind, long Key), double> Together(WorldFacts world, IEnumerable<int> spells) =>
+        spells.Distinct().GroupBy(s => world.SpellLayers.TryGetValue(s, out var layer) ? layer.Category : -s)
+            .Select(g => ChangeOf(world, g.MaxBy(s => world.SpellLayers.TryGetValue(s, out var layer) ? layer.Power : 0)))
+            .GroupBy(c => c is var (type, key, _) ? (type & AceIds.StatChanged, key) : (-1, -1))
+            .ToDictionary(g => g.Key, g => g.Sum(c => c?.Value ?? 0));
+
+    /// <summary>
+    /// The most that what a creature's build may hold does against a strike from before it, all of it held at once: its shield's level by damage type (Creature.GetShieldMod), what its items add to its Melee Defense and what its weapon
+    /// multiplies that by (WorldObject.GetWeaponMeleeDefenseModifier). Its Shield skill may count the shield for less. Null for one whose gear is not all told so: it may wear armour, or an item changes something else a strike on it reads.
+    /// </summary>
+    public static (double[] Shield, long DefenceAdd, double DefenceTimes)? Held(Entry entry)
+    {
+        var (world, gear) = (entry.World, Gear(entry).Whole);
+        if (gear == 0 || (gear & WornArmour) != 0)
+        {
+            return null;
+        }
+
+        IEnumerable<int> Book(uint item) => world.ItemSpells.TryGetValue(item, out var book) ? book : [];
+        double Real(uint item, int id) => world.Floats.TryGetValue((item, id), out var value) ? value : 0;
+        long Number(uint item, int id) => world.Numbers.TryGetValue((Source.Int, item, id), out var value) ? value : 0;
+        var items = Arms.Possible(world, entry.Wcid).Distinct().ToArray();
+        var cast = Together(world, items.SelectMany(Book).Where(s => StopsABlow(world, s)));
+        var (skill, aura) = ((AceIds.StatSkill, AceIds.MeleeDefense), (AceIds.StatFloat, AceIds.WeaponAuraDefense));
+        if (cast.Keys.Any(k => k != skill && k != aura))
+        {
+            return null;
+        }
+
+        var level = new double[Shields.Length];
+        foreach (var item in items.Where(i => Number(i, AceIds.CombatUse) == AceIds.Shield))
+        {
+            var own = Together(world, Book(item).Where(s => !world.SpellsOnWielder.Contains(s)));
+            var armour = Number(item, AceIds.ArmorLevel) + own.GetValueOrDefault((AceIds.StatInt, AceIds.ArmorLevel));
+            for (var i = 0; i < level.Length; i++)
+            {
+                var against = Math.Clamp(Real(item, Shields[i]) + own.GetValueOrDefault((AceIds.StatFloat, Shields[i])), -2, 2);
+                level[i] = Math.Max(level[i], Math.Round(armour * against, 2));
+            }
+        }
+
+        var wards = items.Count(i => (Number(i, AceIds.ImbuedEffects[0]) & MeleeDefenseImbue) != 0);
+        var times = items.Select(i => Real(i, AceIds.WeaponDefense)).Append(1).Max() + cast.GetValueOrDefault(aura);
+        return (level, wards + (long)Math.Ceiling(cast.GetValueOrDefault(skill)), Math.Round(times, 4));
+    }
+
+    /// <summary>The properties that multiply an armour level by damage type, in the order of <c>versus</c>.</summary>
+    private static readonly int[] Shields = [.. BestiaryTables.Versus.Where(c => c.Source == Source.Float).Select(c => c.Id)];
 
     private static Cell PartOf(BodyPart part)
     {
@@ -102,6 +163,13 @@ internal sealed record BodyRows(IReadOnlyList<Column> Columns) : RowSet(Columns)
     public override string KeyName => "body";
 
     public override IEnumerable<Cell[]> Rows(WorldFacts world) => Armour.SetsOf(world).Bodies.Select((body, number) => new Cell[] { (long)number, body });
+}
+
+/// <summary>The rows of creature-armour.json's <c>held</c>: one a creature whose gear <see cref="Armour.Held"/> tells.</summary>
+internal sealed record HeldRows(IReadOnlyList<Column> Columns) : RowSet(Columns)
+{
+    public override IEnumerable<Cell[]> Rows(WorldFacts world) =>
+        world.Creatures.Select(wcid => new Entry(world, wcid)).Where(entry => Armour.Held(entry) is not null).Select(entry => Columns.Select(c => Bestiary.Value(c, entry)).ToArray());
 }
 
 /// <summary>The rows of creature-armour.json's <c>versus</c>: one a distinct set of a creature's armour by damage type, by its number.</summary>

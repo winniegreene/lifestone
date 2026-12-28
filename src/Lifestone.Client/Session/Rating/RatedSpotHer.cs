@@ -152,11 +152,26 @@ public static class RatedSpotHer
     {
         ForFight(her, pack, times, paces);
         var fight = GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
-        return her.Swing is { } his && fight.Reason == GroupRating.UnkillableReason ? fight with { DeathTailHealed = WornDown(her, his, pack, times, paces) } : fight;
+        if (her.Swing is not { } his || fight.Reason != GroupRating.UnkillableReason)
+        {
+            return fight;
+        }
+
+        // a kind that may hold a shield or a parrying weapon has no figure of a kill, but the most it may hold is known, and so the longest its kill takes
+        var armed = her with { Swing = his.Armed() };
+        var holding = new GroupMember[pack.Length];
+        for (var i = 0; i < pack.Length; i++)
+        {
+            holding[i] = GroupMember.Of(armed, pack[i].Kind, times, paces, pack[i].Count);
+        }
+
+        ForFight(armed, holding, times, paces);
+        var longest = GroupRating.Of(armed, holding, SessionStart.AtPullLines(armed, holding, RetreatShare), GroundPickRule.DeathBar);
+        return longest.Reason != GroupRating.UnkillableReason ? longest : fight with { DeathTailHealed = WornDown(her, his, pack, times, paces) };
     }
 
     /// <summary>
-    /// The chance that a pack he has no figure of a kill for takes his health in the longest fight he makes of it. A kind that may hold armour or a shield has none (<see cref="SwingLine.GearTodo"/>), so how long it lasts is not known; but his
+    /// The chance that a pack he has no figure of a kill for takes his health in the longest fight he makes of it. A kind that may wear armour has none (<see cref="SwingLine.GearTodo"/>), so how long it lasts is not known; but his
     /// swings last as long as his stamina, and then he has his way home, with nothing evaded. Each is read as the worst armed of its kind, with every debuff on him.
     /// </summary>
     private static double WornDown(HerSheet him, SheetSwing his, ReadOnlySpan<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)

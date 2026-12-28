@@ -2358,11 +2358,19 @@ sends him to no ground he needs it for:
 
 **A kind that may hold armour, a shield, an item for its Melee Defense or one whose spell a strike meets is not rated**
 (`TODO(rating-swing-gear)`). The creature tables say only that a build of it may hold one, so a swing at it has a ceiling
-and no figure (`SwingAnswer.DamagePerSecond`). They are 1,842 of the bestiary's 7,848 kinds (the `gear` column of
-`creature-armour.json`). A weapon whose spells raise only its holder's own blows marks no kind. Such a kind is no target,
-and a pack with one is refused. A walk goes around it only when it may take his health before his stamina is gone
-(`RatedSpotHer.Unbeatable`): how long its kill takes is not known, but his swings last no longer than his stamina. After
-that he has his way home, with nothing evaded. Each is read as the worst armed of its kind.
+and no figure (`SwingAnswer.DamagePerSecond`). They are 1,820 of the bestiary's 7,848 kinds (the `gear` column of
+`creature-armour.json`). An item whose spells change nothing a strike on its holder reads marks no kind. Such a kind is no
+target, and a pack with one is refused.
+
+**Whether he can beat one is asked with the most it may hold** (`RatedSpotHer.Unbeatable`, `SwingTarget.Armed`): a walk
+goes around it, a cave is left out for it and a daily waits for it only when that fight may take his health.
+
+- **658 of these kinds** hold a shield, a parrying weapon or both, and wear no armour. The table's `held` rows say the
+  most these do (docs/fight-sim.md, "The bestiary"), so the least his swings do is known, and the longest fight with it.
+  The Guardian of the Lost Light holds its shield and its sword in every build: his figures at it are the simulator's
+  within 1 % (`SwingSimulatorTests`).
+- **For the others** how long a kill takes is not known, but his swings last no longer than his stamina. After that he has
+  his way home, with nothing evaded. Each is read as the worst armed of its kind.
 
 ### What a kind does to him
 

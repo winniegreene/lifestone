@@ -321,7 +321,23 @@ public sealed class WalkAwareness
         ArgumentNullException.ThrowIfNull(guids);
         _keptClear.Clear();
         _keptClear.UnionWith(guids);
+        _keptClear.ExceptWith(_runPast);
     }
+
+    private readonly HashSet<uint> _runPast = [];
+
+    /// <summary>
+    /// Takes the body of <paramref name="guid"/> off the plans of this walk (until <see cref="ClearRunPast"/>): it stands in the one way, and the fight for that way left it standing. She meets it on the way instead.
+    /// </summary>
+    /// <param name="guid">The creature.</param>
+    public void RunPast(uint guid)
+    {
+        _runPast.Add(guid);
+        _keptClear.Remove(guid);
+    }
+
+    /// <summary>A new walk begins: a creature an earlier one ran past may be a body again.</summary>
+    public void ClearRunPast() => _runPast.Clear();
 
     /// <summary>No hostile creature is a body on the walks' plans.</summary>
     public void ClearKeptClear() => _keptClear.Clear();

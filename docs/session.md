@@ -4275,7 +4275,8 @@ hostile creature (`HostileCreatureFeed.IsHostile`; a fight-back left it standing
 failed walk. She fights it as a travel leg fights one in her way (docs/autopilot-rules.md, "Travel legs"): the walk's fight-back, one line
 before (`walk fight-back N: check before: the walk to ... is blocked by '<name>' 0x<guid>, a hostile creature standing where the plan cannot
 go round`), the creature handed to the skirmish as a pull's waker is, then the same walk again. Each creature is fought once a walk, at most
-`Skirmish.MaxWalkFightBacks` (8) a walk. The walk up to it, for a role that swings, goes round no creature an earlier
+`Skirmish.MaxWalkFightBacks` (8) a walk. One the fight left standing, because it stands past a drop or out of range, is no body on this
+walk's plans any more (`WalkAwareness.RunPast`): she meets it on the way. The walk up to it, for a role that swings, goes round no creature an earlier
 fight left standing: those that wait behind a closed door would keep him from the door. A peaceful NPC in the lane keeps the walker's wait and the step-away recovery. The HUD's story says
 `AutopilotPlain.FightsInTheWay` ("A Drudge Sneaker stood in the only way to the Greenmire Cheese: fighting it, then walking on.").
 `QuestWalkFightBackTests` holds both.

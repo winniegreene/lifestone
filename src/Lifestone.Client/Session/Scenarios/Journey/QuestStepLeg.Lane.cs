@@ -101,7 +101,12 @@ public abstract partial class QuestStepLeg
         foreach (var h in LootSlain()) { yield return h; }
 
         Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight in the lane on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
-        Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it)" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+        if (Alive(guid))
+        {
+            S.State.Objects.WalkAwareness.RunPast(guid); // no way led to it from here: its body on the next plan would end the same walk on the same refusal
+        }
+
+        Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it): its body is off this walk's plans" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
     }
 
     /// <summary>

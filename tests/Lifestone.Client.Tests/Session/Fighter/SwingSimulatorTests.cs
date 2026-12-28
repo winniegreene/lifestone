@@ -137,7 +137,25 @@ public sealed class SwingSimulatorTests(DatSetFixture fixture, ITestOutputHelper
     public void A_swing_s_figures_are_the_simulator_s_within_one_percent(int level, string buffs, uint wcid, AttackHeight height, float power, double[] printed)
     {
         output.WriteLine(Command(level, buffs, $"matchup {wcid}"));
-        var (him, it) = (Him(level, buffs), It(wcid));
+        Same(Him(level, buffs), wcid, height, power, printed);
+    }
+
+    /// <summary>The Guardian of the Lost Light (1404) holds the Superior Shield and the Sword of Lost Light in every build. He wears the rings of his own save here: Heavy Weapons 330 and Strength 230, the attack skill 403 it prints.</summary>
+    [RequiresDatsTheory]
+    [InlineData(AttackHeight.High, 1.00f, new[] { 99.1, 10.3, 27.0, 1.933, 7.41, 14.9, 27.1 })]
+    [InlineData(AttackHeight.Medium, 0.65f, new[] { 99.1, 7.8, 20.9, 1.583, 6.93, 19.2, 29.0 })]
+    [InlineData(AttackHeight.Low, 0.32f, new[] { 99.1, 4.1, 11.0, 1.167, 4.93, 36.2, 41.3 })]
+    public void A_swing_at_one_with_a_shield_is_the_simulator_s_within_one_percent(AttackHeight height, float power, double[] printed)
+    {
+        output.WriteLine(Command(35, "bot", "matchup 1404"));
+        var him = Him(35, "bot") with { Attack = SwingMath.AttackSkill(330, WeaponOf(35, "bot").Offence), AttributeFactor = SwingMath.AttributeFactor(230) };
+        Assert.Equal((403u, 245u), (him.Attack, It(1404).MeleeDefence));
+        Same(him, 1404, height, power, printed);
+    }
+
+    private void Same(SwingSheet him, uint wcid, AttackHeight height, float power, double[] printed)
+    {
+        var it = It(wcid);
         var o = SwingChoice.Options(him, it, Motions).Single(s => s.Height == height && s.Power == power);
         double Mean(double critical) => SwingMath.Blow(him with { Weapon = him.Weapon with { CriticalChance = critical } }, it, o.Motion.AttackType, height, power).Mean;
         var kill = SwingMath.Kill(it, o.Blow, o.Clock)!;
@@ -177,8 +195,8 @@ public sealed class SwingSimulatorTests(DatSetFixture fixture, ITestOutputHelper
     private SwingTarget It(uint wcid)
     {
         var unknown = new List<string>();
-        var it = SwingTarget.Of(wcid, SkillTableData.Load(fixture.Dats), unknown);
-        Assert.Empty(unknown);
+        var it = SwingTarget.Of(wcid, SkillTableData.Load(fixture.Dats), unknown).Armed();
+        Assert.True(it.IsWhole, string.Join(' ', unknown));
         return it;
     }
 }

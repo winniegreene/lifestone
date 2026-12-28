@@ -1144,9 +1144,9 @@ sword is not worked out.
   own pass are asked again ([rating.md](rating.md), section 11, "The start pick").
 - **Without his shield** he picks the same, but for the Cave in place of the Abode at 20 with the sword. Where the
   others of a pack stand is not known, so the shield is read as in front of all of them.
-- **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
-  priced without its kills, and a pack with one is refused. The Tusker Temple holds them in 19 of 145 slots. No
-  ground of his ladder holds one.
+- **A creature that may hold armour or a shield** has no figure for the pick ([rating.md](rating.md), "His swing at a
+  kind"). A ground is priced without its kills, and a pack with one is refused. The Tusker Temple holds them in 19 of 145
+  slots. No ground of his ladder holds one.
 
 **With no buff bot,** his own lines alone on him and the dirk in his hand, his ladder's ground of the level is not safe for
 him from 15 on. The best paid of the grounds of his lower levels that is, with the experience and the kills an hour

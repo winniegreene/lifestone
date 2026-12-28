@@ -99,6 +99,9 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>This on the dats of <paramref name="tables"/>, for one of <paramref name="healthMax"/> and <paramref name="staminaMax"/>.</summary>
     internal SheetSwing Over(HerTables tables, uint healthMax, uint staminaMax) => this with { Heals = SwingHeals.Of(this, healthMax, staminaMax), Book = Sheet is { } him && tables.Motions is { } motions ? SwingBook.For(him, Margin, motions, tables.Skills) : null };
 
+    /// <summary>This with each creature holding the most its build may (<see cref="SwingBook.Armed"/>).</summary>
+    internal SheetSwing Armed() => this with { Book = Book?.Armed() };
+
     /// <summary>His shield's level against a blow of one damage type from in front of him, <paramref name="bare"/> for one that passes the magic on it.</summary>
     public double ShieldLevel(int element, bool bare) => (bare ? RatingElements.Count : 0) + element is var at && at < Shield.Length ? Shield[at] : 0;
 }

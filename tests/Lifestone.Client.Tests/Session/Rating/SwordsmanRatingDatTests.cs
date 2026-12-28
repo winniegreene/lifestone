@@ -396,7 +396,9 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
             RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, pack.Select(p => GroupMember.Of(him, Kind(p.Wcid), Times, Paces, p.Count)).ToArray(), Times, Paces));
     }
 
-    /// <summary>Of the kinds with no figure of a kill, only one that may take his health before his stamina is gone is a wall: how long the kill takes is not known, but his swings last no longer.</summary>
+    /// <summary>
+    /// Of the kinds with no figure of a kill for a ground's pick, only one that may take his health is a wall: in the longest fight its shield and its weapon make of it, or, where it may wear armour, before his stamina is gone.
+    /// </summary>
     [RequiresDatsTheory]
     [InlineData(5, 11499, false)] // Bandit
     [InlineData(12, 11499, false)]
@@ -410,7 +412,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         var fight = RatedSpotHer.Unbeatable(him, pack, Times, Paces);
 
         Assert.StartsWith(SwingLine.GearTodo, pack[0].Rating.Unrated!, StringComparison.Ordinal);
-        Assert.Equal((FightVerdict.Lose, wall), (fight.Verdict, RatedSpotHer.Walls(fight)));
+        Assert.Equal((wall, Bestiary.ArmourOf(wcid)!.Held is not null), (RatedSpotHer.Walls(fight), double.IsFinite(fight.Seconds)));
     }
 
     /// <summary>A strike meets the armour, the Melee Defense, the Quickness and the Coordination a creature casts on itself, and a bolt its Magic Defense, Focus and Self. Each value is the spell's in the dats.</summary>

@@ -9,7 +9,7 @@ namespace Lifestone.Client.Tests.Session.Creatures;
 /// </summary>
 public sealed class CreatureArmourTests
 {
-    private const uint Skulker = 7, TuskerGuard = 1629, ArmoredTusker = 11540, Bandit = 185, Lich = 204, Undead = 16, TumerokCommander = 11869;
+    private const uint Skulker = 7, TuskerGuard = 1629, ArmoredTusker = 11540, Bandit = 185, Lich = 204, Undead = 16, TumerokCommander = 11869, TumerokGladiator = 11870, LichLord = 1630, Guardian = 1404;
 
     private static CreatureArmourRow Of(uint wcid) => Bestiary.ArmourOf(wcid)!;
 
@@ -48,7 +48,23 @@ public sealed class CreatureArmourTests
         Assert.Equal([0.5, 0.8, 0.66, 0.7, 1, 1, 1], CreatureResists.Elements.Select(Of(TuskerGuard).Versus));
         Assert.Equal([1, 1, 1, 0.5, 0.5, 0.5, 0.5], CreatureResists.Elements.Select(Of(ArmoredTusker).Versus));
         Assert.Equal((230, 0), (Of(TuskerGuard).MeleeDefence.Init, Of(TuskerGuard).DamageResist));
-        Assert.Equal((StruckGear.None, StruckGear.Armour, StruckGear.Shield, StruckGear.MeleeDefence, StruckGear.Spell), (Of(TuskerGuard).Gear, Of(Bandit).Gear, Of(Lich).Gear, Of(Undead).Gear, Of(TumerokCommander).Gear));
+        Assert.Equal((StruckGear.None, StruckGear.Armour, StruckGear.Shield, StruckGear.MeleeDefence, StruckGear.Spell), (Of(TuskerGuard).Gear, Of(Bandit).Gear, Of(Lich).Gear, Of(Undead).Gear, Of(TumerokGladiator).Gear));
+        Assert.Equal(StruckGear.None, Of(TumerokCommander).Gear); // its staff raises its Strength and its Creature Enchantment, which no strike on it reads
+    }
+
+    /// <summary>
+    /// The most a build may hold: the Lich Lord's kite shield (treasure_wielded 249: 23685 or 95), and what the Guardian of the Lost Light always holds, the Superior Shield (1457: ArmorLevel 120, Impenetrability IV,
+    /// Invulnerability Self IV) and the Sword of Lost Light (24598: WeaponDefense 1.05, Aura of Defender Self IV).
+    /// </summary>
+    [Fact]
+    public void A_creature_names_the_most_its_shield_and_its_weapon_do_against_a_strike()
+    {
+        var (lord, guardian) = (Of(LichLord).Held!, Of(Guardian).Held!);
+        Assert.Equal([120, 96, 144, 72, 72, 120, 72], CreatureResists.Elements.Select(e => lord.Shield[e]));
+        Assert.Equal((0, 1.0), (lord.DefenceAdd, lord.DefenceTimes));
+        Assert.Equal([286, 264, 264, 154, 154, 154, 154], CreatureResists.Elements.Select(e => guardian.Shield[e]));
+        Assert.Equal((25, 1.15), (guardian.DefenceAdd, guardian.DefenceTimes));
+        Assert.All(new[] { TuskerGuard, Bandit }, wcid => Assert.Null(Of(wcid).Held)); // it holds nothing, and it may wear armour
     }
 
     [Fact]

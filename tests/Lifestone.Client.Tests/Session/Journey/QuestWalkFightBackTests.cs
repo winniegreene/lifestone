@@ -416,6 +416,30 @@ public sealed class QuestWalkFightBackTests
     }
 
     /// <summary>
+    /// The creature in the lane stands where no fight of hers reaches it: past a drop, or out of range. The fight leaves it, and its body is off the plans of the same walk, which would else be refused again for it.
+    /// </summary>
+    [Fact]
+    public void A_creature_in_the_lane_that_no_fight_reaches_is_no_body_on_the_same_walk()
+    {
+        var rig = Rig();
+        rig.Creature(Sneaker, "Drudge Sneaker", 90f, SneakerWcid);
+        var board = rig.R.H.State.Objects.WalkAwareness;
+        board.KeepClearOf([Sneaker]);
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && board.IsKeptClear(Sneaker) ? LaneFailure(Sneaker) : null;
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("walk fight-back 1: 'Drudge Sneaker' 0x800052B9 still stands (the fight left it): its body is off this walk's plans"));
+        Assert.Equal(2, WalksToTheRoom(rig));
+
+        board.KeepClearOf([Sneaker]); // the next fight-back of the walk ends beside it
+        Assert.False(board.IsKeptClear(Sneaker));
+        board.ClearRunPast(); // and another walk begins
+        board.KeepClearOf([Sneaker]);
+        Assert.True(board.IsKeptClear(Sneaker));
+    }
+
+    /// <summary>
     /// Her settings file's <c>fight_back_cap</c> is the walk's cap: two hostile creatures stand in the lane one after the other. With no cap named the walk's own (8) fights both; at 1 the walk fights the first, and the
     /// second's refusal is the walker's as for any body (the step skipped, the step-away recovery).
     /// </summary>

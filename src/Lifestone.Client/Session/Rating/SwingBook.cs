@@ -25,16 +25,21 @@ internal sealed class SwingBook
     private readonly ConcurrentDictionary<uint, SwingLine> _lines = new();
     private readonly ConcurrentDictionary<uint, double> _seconds = new();
 
-    private SwingBook(SwingSheet him, double margin, SwingMotions motions, SkillTableData? skills) => (_him, _margin, _motions, _skills) = (him, margin, motions, skills);
+    private readonly bool _armed;
+
+    private SwingBook(SwingSheet him, double margin, SwingMotions motions, SkillTableData? skills, bool armed) => (_him, _margin, _motions, _skills, _armed) = (him, margin, motions, skills, armed);
+
+    /// <summary>The same swings with each creature holding the most its build may (<see cref="SwingTarget.Armed"/>), so a kind that may hold a shield has a figure too: the least he does to it.</summary>
+    public SwingBook Armed() => _armed ? this : For(_him, _margin, _motions, _skills, armed: true);
 
     /// <summary>The book of <paramref name="him"/> on one install's dats.</summary>
-    public static SwingBook For(SwingSheet him, double margin, SwingMotions motions, SkillTableData? skills)
+    public static SwingBook For(SwingSheet him, double margin, SwingMotions motions, SkillTableData? skills, bool armed = false)
     {
-        var key = KeyOf(him, margin);
+        var key = KeyOf(him, margin) + (armed ? "|armed" : string.Empty);
         lock (Books)
         {
             var at = Books.FindIndex(b => b.Key == key && ReferenceEquals(b.Book._motions, motions) && ReferenceEquals(b.Book._skills, skills));
-            var book = at >= 0 ? Books[at].Book : new SwingBook(him, margin, motions, skills);
+            var book = at >= 0 ? Books[at].Book : new SwingBook(him, margin, motions, skills, armed);
             if (at >= 0)
             {
                 Books.RemoveAt(at);
@@ -54,7 +59,7 @@ internal sealed class SwingBook
     {
         if (!_lines.TryGetValue(kind.Wcid, out var line))
         {
-            line = _lines.GetOrAdd(kind.Wcid, SwingLine.Of(_him, kind.Wcid, _margin, _motions, _skills));
+            line = _lines.GetOrAdd(kind.Wcid, SwingLine.Of(_him, kind.Wcid, _margin, _motions, _skills, _armed));
         }
 
         return line;
@@ -109,9 +114,10 @@ internal sealed class SwingLine
     /// <summary>The stamina a second his swings at it take, known for a kind with no figure of a kill too; 0 with no swing.</summary>
     public double StaminaPerSecond => _swing is { } swing ? swing.Stamina / swing.Clock.Seconds : 0;
 
-    public static SwingLine Of(SwingSheet him, uint wcid, double margin, SwingMotions motions, SkillTableData? skills)
+    public static SwingLine Of(SwingSheet him, uint wcid, double margin, SwingMotions motions, SkillTableData? skills, bool armed)
     {
         var it = SwingTarget.Of(wcid, skills, []);
+        it = armed ? it.Armed() : it;
         var swing = SwingChoice.Of(him, it, motions, margin).Choice;
         var why = it.IsBare ? UnknownTodo : !it.IsWhole ? GearTodo : swing is null ? NoSwingTodo : null;
         return new SwingLine(him, it, swing, why, at => SwingSide.PaceOf(him, at, motions, margin)?.SpentPerSecond ?? 0);

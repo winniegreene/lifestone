@@ -229,6 +229,15 @@ internal static class AceIds
     /// <summary>PropertyInt.WeaponAuraDamage and WeaponAuraSpeed (PropertyInt.cs:566-568) and PropertyFloat.WeaponAuraOffense (PropertyFloat.cs:205).</summary>
     public const int WeaponAuraDamage = 360, WeaponAuraSpeed = 361, WeaponAuraOffense = 168;
 
+    /// <summary>EnchantmentTypeFlags.Attribute, SecondAtt and Skill (EnchantmentTypeFlags.cs:12-16), and the bits that say what a spell changes.</summary>
+    public const int StatAttribute = 0x1, StatVital = 0x2, StatSkill = 0x10, StatChanged = 0xFF;
+
+    /// <summary>Skill.MeleeDefense (Skill.cs) and PropertyFloat.WeaponAuraDefense (PropertyFloat.cs:207).</summary>
+    public const int MeleeDefense = 6, WeaponAuraDefense = 169;
+
+    /// <summary>PropertyAttribute.Strength, Focus and Self: no strike on a creature reads them.</summary>
+    public const int Strength = 1, Focus = 5, Self = 6;
+
     /// <summary>What an item's spell may change of its wielder's own blows alone, by kind and property.</summary>
     public static readonly IReadOnlySet<(long Kind, long Key)> OwnBlows = new HashSet<(long, long)> { (StatInt, WeaponAuraDamage), (StatInt, WeaponAuraSpeed), (StatFloat, WeaponAuraOffense) };
 
@@ -246,6 +255,9 @@ internal static class AceIds
         ("DestinationType", "Treasure", TreasureDestination), ("PropertyBool", "Attackable", Attackable), ("PropertyInt", "TargetingTactic", TargetingTactic),
         ("WeenieType", "Clothing", Clothing), ("PropertyInt", "ClothingPriority", ClothingPriority), ("PropertyInt", "ArmorLevel", ArmorLevel),
         ("EnchantmentTypeFlags", "Int", StatInt), ("EnchantmentTypeFlags", "Float", StatFloat),
+        ("EnchantmentTypeFlags", "Attribute", StatAttribute), ("EnchantmentTypeFlags", "SecondAtt", StatVital), ("EnchantmentTypeFlags", "Skill", StatSkill),
+        ("Skill", "MeleeDefense", MeleeDefense), ("PropertyFloat", "WeaponAuraDefense", WeaponAuraDefense),
+        ("PropertyAttribute", "Strength", Strength), ("PropertyAttribute", "Focus", Focus), ("PropertyAttribute", "Self", Self),
         ("PropertyInt", "WeaponAuraDamage", WeaponAuraDamage), ("PropertyInt", "WeaponAuraSpeed", WeaponAuraSpeed), ("PropertyFloat", "WeaponAuraOffense", WeaponAuraOffense),
     ];
 

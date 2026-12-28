@@ -133,6 +133,25 @@ public sealed partial class SwingFightBackTests
         Assert.True(rig.Logged("walk fight-back 1: check before: the walk to the far end is blocked by 'Tusker Slave'"), rig.Tail(60));
     }
 
+    /// <summary>It stands past a drop (the Halls of the Lost Light, 0x01CE0164 from 0x01CE019E), and no walk leads up to it: its body is off the plans of the same walk, and he meets it on the way.</summary>
+    [Fact]
+    public void A_creature_in_the_lane_past_a_drop_is_no_body_on_the_same_walk()
+    {
+        using var rig = On(r => WalkQuest(r.Floors(30)), r =>
+        {
+            Slave(r, First, 20);
+            var board = r.Session.State.Objects.WalkAwareness;
+            board.KeepClearOf([First]);
+            r.Road.Refuses = walk => walk.Destination.Location.Name != "the far end" ? "walk-only: reaching the firing position requires a jump or drop"
+                : board.IsKeptClear(First) ? $"npc-in-lane:0x{First:X8}" : null;
+        });
+
+        Plays(rig, Host.Quest);
+
+        Assert.True(rig.Logged("walk fight-back 1: 'Tusker Slave'"), rig.Tail(60));
+        Assert.True(rig.Logged("still stands (the fight left it): its body is off this walk's plans"), rig.Tail(60));
+    }
+
     /// <summary>The player reads why he stops for a creature that never attacked him.</summary>
     [Theory]
     [InlineData(FightCause.TheQuest, "The quest asks for a Tusker Slave: ")]

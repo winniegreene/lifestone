@@ -293,7 +293,16 @@ internal static class BestiaryTables
         Col.Int("damage_resist", "DamageResistRating", 308, absent: 0),
         Col.Int("crit_resist", "CritResistRating", 315, absent: 0),
         Col.Int("crit_damage_resist", "CritDamageResistRating", 316, absent: 0),
-        Col.Rule("gear", "what its build may hold or wear that a strike on it also reads and this table does not hold, as bits: 1 a piece of armour, 2 a shield, 4 an item with a melee defence, 8 an item that casts a spell on it, but an aura of its own weapon damage, speed or attack", Armour.Gear),
+        Col.Rule("gear", "what its build may hold or wear that a strike on it also reads and this table does not hold, as bits: 1 a piece of armour, 2 a shield, 4 an item with a melee defence, 8 an item that casts a spell on it that a strike on it may read", Armour.Gear),
+    ];
+
+    /// <summary>creature-armour.json, <c>held</c>: one row a creature weenie whose build may hold what a strike on it reads, where that is told (<see cref="Armour.Held"/>).</summary>
+    public static readonly IReadOnlyList<Column> HeldOf =
+    [
+        Col.Key("wcid"),
+        Col.Rule("shield", "the most the level of a shield it may hold is against each damage type of versus, in its order: ArmorLevel times the shield's own armour-versus-type, its own enchantments in, 0 with no shield (Creature.GetShieldMod, Creature_Combat.cs:643-719). The creature's Shield skill may count it for less", e => Cell.List([.. Armour.Held(e)!.Value.Shield.Select(l => l == Math.Floor(l) ? (Cell)(long)l : l)])),
+        Col.Rule("defence_add", "the most the items it may hold add to its Melee Defense by their spells, one more for each imbued with it", e => Armour.Held(e)!.Value.DefenceAdd),
+        Col.Rule("defence_times", "the most its weapon may multiply its Melee Defense by, WeaponDefense and the Defender auras its items cast (WorldObject.GetWeaponMeleeDefenseModifier)", e => Armour.Held(e)!.Value.DefenceTimes),
     ];
 
     /// <summary>creature-armour.json, <c>bodies</c>: one row a distinct body (<see cref="Armour.SetsOf"/>).</summary>
@@ -431,6 +440,7 @@ internal static class BestiaryTables
             new("bodies", Shape.Block, new BodyRows(Bodies)),
             new("versus", Shape.Block, new VersusRows(Versus)),
             new("creatures", Shape.Block, new WeenieRows(Scope.Creatures, ArmourOf)),
+            new("held", Shape.Block, new HeldRows(HeldOf)),
         ]),
     ];
 }
