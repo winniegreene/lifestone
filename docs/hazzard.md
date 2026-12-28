@@ -1174,7 +1174,7 @@ Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 | Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
 | Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
 | Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
-| The Sword of Lost Light | by himself, once, under the buff bot's round | 25 to 59 |
+| The Sword of Lost Light | by himself, once, under the buff bot's round | 22 to 59 |
 | The Atlan Sword ("The Atlan Sword" below) | by himself, once | 60 to 125 |
 | The Smoldering Stone for a wand or a sword | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
@@ -1212,24 +1212,31 @@ Shield and the sword. Each goes to his hands as he takes it, and the dirk stays 
 holds decides where he goes on after a death, a restart or a trip, and the doors on his way are planned by his keys
 ([session.md](session.md) section 58, "A quest of keys and locked doors"). `LostLightWalkDatTests` walks every way of it.
 
-- **From level 25,** the first at which he dies in under one of a hundred halls. Each figure below is his death chance in
+- **From level 22,** the first at which he dies in under one of a hundred halls. Each figure below is his death chance in
   percent over the whole hall: 2,000 fights at each of the ten stops where the maps' tour wakes something (`fight-sim packs`,
   his build at the level with the dirk, the Round Shield and his first plate). The last stop is the Guardian's room: he, two
   Lich Lords and three Liches. The simulator plays no kit in a fight, so the kits were put into its loop by hand, with
   `HealPick`'s facts for a Handy Healing Kit: 50 health and his skill, under 60% of his health, 2.33 s each.
 
-| Level | 20 | 25 | 28 | 30 | 32 | 35 |
-|---|---|---|---|---|---|---|
-| The bot's round and his kits | 1.70 | 0.20 | 0.10 | 0.00 | 0.00 | 0.00 |
-| The bot's round, no kit | 99.55 | 89.75 | 72.15 | 52.10 | 32.45 | 17.25 |
-| His own buffs and his kits | 100 | 100 | 100 | 100 | 100 | 100 |
+| Level | 20 | 21 | 22 | 23 | 24 | 25 | 28 | 30 | 32 | 35 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| The bot's round and his kits | 1.70 | 1.05 | 0.35 | 0.50 | 0.10 | 0.20 | 0.10 | 0.00 | 0.00 | 0.00 |
+| The bot's round, no kit | 99.55 | 99.35 | 98.70 | 97.95 | 95.75 | 89.75 | 72.15 | 52.10 | 32.45 | 17.25 |
+| His own buffs and his kits | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 
 - **Only under the bot's round.** Each walk in the cave and the Halls asks for as much of it as twice the walks and the fights
-  up to the Guardian's death: 1,700 s before the cave, 500 s before the Guardian (`round_seconds`). With less he goes home
+  up to the Guardian's death: 1,800 s before the cave, 600 s before the Guardian (`round_seconds`). With less he goes home
   for it and on from the keys he holds. A run that does not visit the bot leaves the quest alone. On his own buffs and kits he
   dies in 100, 78.31, 29.40, 3.40 and 0.80 percent of the halls at 40, 45, 50, 55 and 60.
-- **The six keys ask for no round.** On his own buffs at 25 he loses none of 2,000 fights against each of the largest packs
-  there: seven drudges, eleven rats, three Hunter Shreths and three Shrethlets.
+- **Five of the six keys ask for no round.** On his own buffs at 22 he loses none of 2,000 fights against each of the largest
+  packs there: seven drudges, eleven rats, three Hunter Shreths and three Shrethlets.
+- **The Rithwic Crypt asks for 300 s of it,** for its eight Mire Phyntos Wasps. On his own buffs and kits at 22 he dies in 0,
+  1.25, 9.45 and 32.25 percent of 2,000 fights against one, two, three and four of them. Under the round he dies in none.
+- **An Iron Golem on the way to the cave is outrun.** It is level 160, and 0.3 percent of his swings land on it (`fight-sim
+  matchup`). Four generators beside the run from Zaikhal bring a golem or its camp in 5.4 percent of their spawns, within 15 m
+  of their spots (SELECT `weenie_properties_generator` of 21178 and 23146). One spot is 24 m from the cave's portal, so no way
+  keeps clear of it. A golem runs 6.00 m/s and he 8.99 m/s at 22 under the round (`CreaturePace` over the dats), and a walk
+  runs past what it outruns ([session.md](session.md) section 196).
 
 **What a reward asks is bought.** An errand of his ladder that names the skill its reward asks makes it a goal of his
 experience ([session.md](session.md) section 131). His Atlan Sword asks for 325 raw Heavy Weapons (SELECT

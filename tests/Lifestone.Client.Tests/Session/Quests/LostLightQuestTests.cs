@@ -100,16 +100,17 @@ public sealed class LostLightQuestTests
     }
 
     /// <summary>
-    /// The cave and the Halls ask for the bot's round, the towns' dungeons do not; no walk asks for more than a visit home always leaves on him, and none for more than the walk before it, so a walk begun is not stopped at the next.
+    /// The Rithwic Crypt with its wasps, the cave and the Halls ask for the bot's round, the other towns' dungeons do not; no walk asks for more than a visit home always leaves on him. In the cave and the Halls none asks for more than the
+    /// walk before it, so a walk begun is not stopped at the next.
     /// </summary>
     [Fact]
-    public void The_cave_and_the_halls_ask_for_the_round_and_a_visit_always_leaves_enough()
+    public void The_crypt_the_cave_and_the_halls_ask_for_the_round_and_a_visit_always_leaves_enough()
     {
         var asked = Fetches.Where(f => f.Go.RoundSeconds is not null).ToList();
 
-        Assert.Equal(Fetches.Where(f => f.Go.Place!.Cell >> 16 is 0x018F or 0x01CE), asked);
+        Assert.Equal(Fetches.Where(f => f.Go.Place!.Cell >> 16 is 0x01CD or 0x018F or 0x01CE), asked);
         Assert.All(asked, f => Assert.InRange(f.Go.RoundSeconds!.Value, 1, (int)BuffBotRule.RenewUnderSeconds));
-        Assert.Equal(asked.Select(f => f.Go.RoundSeconds).OrderDescending(), asked.Select(f => f.Go.RoundSeconds));
+        Assert.Equal(asked.Skip(1).Select(f => f.Go.RoundSeconds).OrderDescending(), asked.Skip(1).Select(f => f.Go.RoundSeconds));
     }
 
     /// <summary>With the six keys of the towns' dungeons in his pack the next walk is the Carved Cave's. With less of the round left than it asks he does not set out, and the errand ends by name.</summary>
@@ -255,10 +256,10 @@ public sealed class LostLightQuestTests
         Assert.Equal(["drop:80001000", "drop:80001001"], rig.Events.Where(e => e.StartsWith("drop:", StringComparison.Ordinal)));
     }
 
-    /// <summary>He is waited for as long as the round lasts for the wait and the fight after it: 480 s and the 500 s of the walk there.</summary>
+    /// <summary>He is waited for as long as the round lasts for the wait and the fight after it: 480 s and the 600 s of the walk there.</summary>
     [Theory]
-    [InlineData(980 + 60, 480, "pick-up:creature-away")]
-    [InlineData(980 - 60, 0, QuestRun.RoundShort)]
+    [InlineData(1080 + 60, 480, "pick-up:creature-away")]
+    [InlineData(1080 - 60, 0, QuestRun.RoundShort)]
     public void A_guardian_who_is_gone_is_waited_for_while_the_round_lasts_and_the_wait_ends_by_name(int round, int waited, string ends)
     {
         var rig = AtTheGuardian(held: Fetches.Count - 2);
