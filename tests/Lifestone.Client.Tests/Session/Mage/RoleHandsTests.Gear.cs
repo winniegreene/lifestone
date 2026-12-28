@@ -80,6 +80,22 @@ public sealed partial class RoleHandsTests
         Assert.Equal((false, false, true), (keeps.ContainsKey(weak), keeps.ContainsKey(good), keeps.ContainsKey(best)));
     }
 
+    /// <summary>With neither a sword nor his dirk in his pack, a sword for later is kept though the weapon he holds is worth more.</summary>
+    [RequiresDatsFact]
+    public void A_sword_for_later_is_kept_though_what_he_holds_is_better_and_no_sword()
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.Earned(40, XpTableData.Load(dats)));
+        WeaponWorth.For(w.State).On(GroundCatalog.Get("tusker-barracks"), dats, SkillTableData.Load(dats));
+        w.Hands.Wear(new HandItem("Flaming Cestus", 4191, 0x1, EquipMask.MeleeWeapon, 100, 28, 20, 44) { Ints = new Dictionary<uint, int> { [353] = 1 } });
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+
+        var find = w.OnACorpse(new HandItem("Weak Sword", 1, 0x1, EquipMask.MeleeWeapon, 450, 8, 45, 44) { Ints = new Dictionary<uint, int> { [47] = 6, [158] = 2, [159] = 44, [160] = 285, [353] = 2 }, Value = 10 });
+
+        Assert.Equal([find], w.Plan().Kept);
+    }
+
     /// <summary>
     /// Two swords alike but for what one of them casts once it is wielded: an aura on him (Blood Drinker IV, 12 damage), a cantrip on the weapon itself (Major Blood Thirst, 4) or a line on him (Heavy Weapon Mastery V). It has to have
     /// the mana, and a line of a caster is worth nothing to him.

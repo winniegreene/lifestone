@@ -115,6 +115,8 @@ its figures are [hazzard.md](hazzard.md).
 - **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
   wield and the best shield, by one rule ("What his hands hold"). A sword, or the dirk his Academy made, goes before any
   other weapon of that skill, and that dirk is never sold or dropped. He keeps one wand in the pack where she keeps two.
+- **He is a swordsman: a sword goes before speed.** While he holds neither a sword nor his dirk he takes the first sword of
+  his skill that he may wield off a corpse, though he kills slower with it than with what is in his hand.
 - **He takes a better sword or shield off a corpse, whatever it sells for,** and has it in hand before the next fight.
   Better is a sword that fells the creatures of his ground faster, and a shield that stops more of a blow there ("What his
   hands hold"). One better sword that he can wield within ten levels is kept for then. `found_weapons` in his settings file
