@@ -507,6 +507,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private string? _failName;
     private bool _doneReply;
     private bool _doneItem;
+    private bool _heldDone; // an errand that fetches what is missing began with its done item in the pack (Quest.FetchesWhatIsMissing)
     private bool _doneReward;
     private long _lastStepMark;
     private bool _lined;
@@ -667,7 +668,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             foreach (var h in Guarded(DowngradeReady())) { yield return h; } // a downgrade quest's checks, before any walk (QuestRun.Downgrade.cs)
             foreach (var h in Guarded(SpecializeReady())) { yield return h; } // a specialize quest's (QuestRun.Specialize.cs)
 
-            for (var i = _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
+            for (var i = _heldDone ? _last + 1 : _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
             {
                 var step = _quest.Steps[i];
                 var word = QuestStepKinds.Word(step.Kind);
@@ -808,9 +809,17 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
         else if (_quest.FetchesWhatIsMissing)
         {
-            _doneItem = _quest.Done.Item?.Wcid is { } sought && CountHeld(sought) > 0;
-            var things = _quest.Steps.Where(s => s.Kind == QuestStepKind.PickUp).Select(s => s.Item!).ToLookup(t => CountHeld(t.Wcid!.Value) > 0);
-            Log($"quest: resume: held: {string.Join(", ", things[true].Select(t => t.Name).DefaultIfEmpty("nothing"))}; to fetch: {string.Join(", ", things[false].Select(t => t.Name).DefaultIfEmpty("nothing"))}");
+            _heldDone = _doneItem = _quest.Done.Item?.Wcid is { } sought && CountHeld(sought) > 0;
+            if (_heldDone)
+            {
+                Log($"quest: resume: {_quest.Done.Item!.Name} is held: nothing is fetched any more, the done check follows");
+                foreach (var h in HandsFor(_quest.Done.Item)) { yield return h; } // the stop may have come between the pick-up and the hands
+            }
+            else
+            {
+                var things = _quest.Steps.Where(s => s.Kind == QuestStepKind.PickUp).Select(s => s.Item!).ToLookup(t => CountHeld(t.Wcid!.Value) > 0);
+                Log($"quest: resume: held: {string.Join(", ", things[true].Select(t => t.Name).DefaultIfEmpty("nothing"))}; to fetch: {string.Join(", ", things[false].Select(t => t.Name).DefaultIfEmpty("nothing"))}");
+            }
         }
 
         if (!_quest.Compiled && _quest.Key is not (MageMilestones.Bellas or MageMilestones.Oswald)

@@ -44,7 +44,7 @@ internal sealed class WeaponExchange(Action<string> info, Action<string> warn)
     /// <param name="attacked">Whether a creature attacks him now.</param>
     public bool TakeUp(IGameSessionView session, double now, string ground, Func<bool> attacked)
     {
-        if (!Runs && RoleHands.BetterInPack(session.State) is { } better && !attacked())
+        if (!Runs && RoleHands.BetterInPack(session.State, _stayed) is { } better && !attacked())
         {
             _ = Begin(session.State, better, "loot: hands", "with nothing attacking", AutopilotPlain.FoundWeaponTaken(better.Name, ground));
         }

@@ -769,8 +769,9 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   runs by himself still hunts, however little it does on the ground he is on.
 - **It goes into his hand between two fights,** on a hunt and on a quest's walk alike (`WeaponExchange`): at the corpse he
   took it from or at the next one, and before a quest's next fight, but only with nothing attacking him. Who comes
-  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands. What a step
-  of the quest gives him for his hands goes there at once ([session.md](session.md) section 58).
+  meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands. Each piece is
+  tried once, so a sword that an exchange could not put in the hand hides no better shield. What a step of the quest gives
+  him for his hands goes there at once ([session.md](session.md) section 58).
 - **On a new ground the hands are judged before the first stance** (`FightScenario.HandsForTheGround`), unless he is attacked
   already. And at the first swing at a creature that nothing in his hand hurts he takes from his pack the weapon that fells it
   soonest, with the creature on him, for no quiet comes while it lives (`RoleHands.InPackAgainst`, `WeaponExchange`). The
