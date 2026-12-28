@@ -1269,7 +1269,8 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
 - **The Smoldering Stone is an errand of its own from 75,** with the sword made or not, as it is for a war mage. A stone left
   over goes into a writ for the villa. The errand asks what the villa's fetch asks ("The villa beside Qwinnie's"): it waits
   while a creature of the cave is one he cannot beat alone with the weapon in his hand, or the five Gouts that can come
-  together are too many for him. A Gout takes nothing from the sword's fire.
+  together are too many for him. A Gout takes nothing from the sword's fire. The sword's own errand asks the same once it is
+  forged and the stone is the next thing to get.
 
 ### The villa beside Qwinnie's
 

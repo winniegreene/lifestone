@@ -107,6 +107,36 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCavePack("the quest A test errand", 5)], putOff);
     }
 
+    /// <summary>The forged sword wants the stone of the same cave. With the sword in his pack the stone is the next thing to get, so the errand waits as the stone's own does. Before that, and with the stone in his pack too, he goes.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void The_swords_errand_waits_for_the_stones_cave_once_the_stone_is_next(bool forged, bool stone)
+    {
+        const string Key = "atlan-sword";
+        const uint AtlanSword = 46088;
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [.. QuestCatalog.Get(Key).Steps.SkipWhile(s => s.Kind != QuestStepKind.Give)] };
+        Assert.Equal(AtlanSword, QuestResume.ProductOf(errand.Steps[0])!.Value.Wcid);
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack) => pack[0].Wcid == Gout ? 1 : 0);
+        if (forged)
+        {
+            hands.Give(new HandItem("Atlan Sword", AtlanSword, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44));
+        }
+
+        if (stone)
+        {
+            hands.Give(new HandItem("Minor Smoldering Stone", 6320, 0x800, 0, 10));
+        }
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        var waits = forged && !stone;
+        Assert.Equal(waits ? [AnotherErrand] : [Key, AnotherErrand], started);
+        Assert.Equal(waits ? [AutopilotPlain.WaitsForCavePack("the quest A test errand", 5)] : [], putOff);
+    }
+
     /// <summary>The villa's fetches go by the same rule: he takes a stone from each cave but the two whose creatures are too many for him together.</summary>
     [Fact]
     public void The_villa_fetches_no_stone_from_a_cave_whose_creatures_are_too_many_for_him_together()

@@ -288,7 +288,7 @@ public sealed partial class AutopilotScenario
             (creature, wait) = hunt;
             says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
         }
-        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && CaveShutBy(session, cave) is { } by)
+        else if (CaveAhead(session, key) is { } cave && CaveShutBy(session, cave) is { } by)
         {
             var many = by.Sum(b => b.Count);
             creature = many == 1 ? Bestiary.Find(by[0].Wcid)?.Identity.Name ?? "creature" : "pack";
@@ -307,6 +307,15 @@ public sealed partial class AutopilotScenario
         }
 
         return wait;
+    }
+
+    /// <summary>The stone cave the errand <paramref name="key"/> goes to next, or null: the stone's own errand, or one that has nothing to get before the stone, by what he holds.</summary>
+    private StoneCave? CaveAhead(IGameSessionView session, string key)
+    {
+        var next = HerQuests.FirstOrDefault(q => q.Key == key) is { } quest
+            ? quest.Steps.Skip(QuestResume.From(quest, w => GearInventory.CountOf(session.State, _huntScratch, w)).Step).Select(QuestResume.ProductOf).FirstOrDefault(p => p is not null)?.Wcid
+            : null;
+        return WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key || c.StoneWcid == next);
     }
 
     /// <summary>
