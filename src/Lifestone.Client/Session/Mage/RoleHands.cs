@@ -133,6 +133,15 @@ public static class RoleHands
     /// <param name="state">The read model.</param>
     internal static bool HoldsWeapon(GameState state) => Candidates(state).Any(c => IsWeapon(c) && MayBeOf(c, state.Policy.Role.WeaponSkill));
 
+    /// <summary>The weapons the hands may choose among now: those of the role's skill it has read and may wield, and of these only the ones it takes before any other when it holds one.</summary>
+    /// <param name="state">The read model.</param>
+    internal static List<GearCandidate> Wieldable(GameState state)
+    {
+        var skills = new HandsSkills(state.Self.Qualities);
+        var may = Candidates(state).Where(c => IsWeapon(c) && c.Appraisal is { IsNotFound: false } a && MayBeOf(c, state.Policy.Role.WeaponSkill) && SelfEquipJudge.WieldUnmet(a, skills) is null).ToList();
+        return may.Exists(c => ComesFirst(state, c)) ? [.. may.Where(c => ComesFirst(state, c))] : may;
+    }
+
     private static bool MayBeOf(GearCandidate c, uint? skill) => c.Appraisal is not { IsNotFound: false } a || (uint?)a.WeaponSkill == skill;
 
     /// <summary>

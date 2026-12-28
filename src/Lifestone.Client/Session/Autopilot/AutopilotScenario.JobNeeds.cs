@@ -153,7 +153,30 @@ public sealed partial class AutopilotScenario
 
     /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
-        JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
+        JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current
+            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = session.State.Policy.Role.RaisesRollsToWorth ? RollAgain(session.State, roll.Quest) : null }
+            : null;
+
+    /// <summary>
+    /// The experience a lost roll of <paramref name="quest"/> costs: the hours his own weapon takes for its materials again (<see cref="Fighter.SwingHunt"/>), at the experience an hour he measures. What the hunt itself earns is not
+    /// taken off. Null, said once, while one of the two is not known.
+    /// </summary>
+    private double? RollAgain(GameState state, string quest)
+    {
+        var (rate, why) = MeasuredXpPerHour();
+        if (QuestCatalog.Get(quest).Steps.FirstOrDefault(s => s is { Kind: QuestStepKind.HuntUntil, Carriers.Count: > 0 }) is { Ground: { } key } hunt && GroundCatalog.TryGet(key) is { } ground && rate is { } perHour
+            && Fighter.SwingHunt.Of(state, ground, hunt, hunt.Count ?? 1, out why) is { } price)
+        {
+            return price.Hours * perHour;
+        }
+
+        if (_rollWaitNoted.Add("again: " + quest))
+        {
+            _log.Info(LogCategory, $"xp: {quest}'s roll: what a lost one costs is not known yet ({why}): the ranks go to the errand's floor");
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The level-up spend's read of the wield rules of the ladder errands the run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed), or null. The path starts below the errand's band, so the errand's band

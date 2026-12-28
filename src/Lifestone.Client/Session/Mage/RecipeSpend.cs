@@ -10,7 +10,11 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Current">Her current skill, the buffs she has now in.</param>
 /// <param name="Difficulty">The recipe's difficulty.</param>
 /// <param name="Quest">The quest's key, for the log.</param>
-public sealed record RecipeSpendFacts(uint Skill, uint Current, uint Difficulty, string Quest);
+public sealed record RecipeSpendFacts(uint Skill, uint Current, uint Difficulty, string Quest)
+{
+    /// <summary>The experience a lost roll costs, for a role that raises the skill to the roll's worth (<see cref="CharacterRole.RaisesRollsToWorth"/>, <see cref="RollWorth"/>). Null: the floor is the aim.</summary>
+    public double? Again { get; init; }
+}
 
 /// <summary>
 /// M6 audit (fix 10, the owner's decision of 2026-11-19: the Atlan wand's roll is a dice roll; the errand starts only once she could reasonably get Alchemy to at least an 80% chance): the ranks the level-up spend buys before the
@@ -40,6 +44,17 @@ public static class RecipeSpend
             return null;
         }
 
+        var list = held.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
+        if (facts.Again is { } again && RollWorth.Best(list, (int)held.Ranks, facts.Current, facts.Difficulty, again) is { Ranks: > 0 } best && best.Chance > RecipeChance.RollFloor)
+        {
+            // over the floor nothing waits for these ranks, so they are bought when the points reach them and left when not
+            if (CasterSpend.ReachedBy([.. Enumerable.Range((int)held.Ranks, best.Ranks).Select(r => (long)list[r + 1] - list[r])], CasterSpend.Allocations(table, q, pool, owed, out var within)) >= 0)
+            {
+                line = head + string.Create(c, $": buy first: ranks {held.Ranks} -> {held.Ranks + best.Ranks} (skill {best.Skill}, chance {best.Chance:0.000}) for {best.Price:N0}, in reach of {within}: a lost roll costs {again:N0} experience, so at that chance the lost ones cost {best.Lost:N0} on average and one more rank costs more than it saves");
+                return new SkillPush(facts.Skill, (int)held.Ranks + best.Ranks, string.Create(c, $"{facts.Quest}'s roll to {best.Chance:0.00}"));
+            }
+        }
+
         var target = RecipeChance.SkillFor(facts.Difficulty, RecipeChance.RollFloor);
         if (facts.Current >= target)
         {
@@ -47,7 +62,6 @@ public static class RecipeSpend
             return null;
         }
 
-        var list = held.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
         var to = (int)held.Ranks + (int)(target - facts.Current);
         if (to >= list.Count)
         {

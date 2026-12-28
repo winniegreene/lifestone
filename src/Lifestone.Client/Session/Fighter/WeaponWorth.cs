@@ -43,16 +43,28 @@ internal sealed class WeaponWorth
     {
         (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
         _types = SelfEquipJudge.DamageTypesOf(ground) ?? EveryType;
-        _kinds = [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, skills, []).IsBare)];
+        _kinds = KindsOf(ground);
     }
 
     /// <summary>
     /// The seconds his best swing with <paramref name="weapon"/> takes to fell one of the ground's targets with stamina to spare, on average over their kinds; infinite when it can not fell one of them, null when it is not known.
     /// What the weapon casts once it is in his hand counts, and what the one there now casts does not.
     /// </summary>
-    public double? SecondsAKill(GearCandidate weapon)
+    public double? SecondsAKill(GearCandidate weapon) => Average(weapon, _kinds);
+
+    /// <summary>As <see cref="SecondsAKill(GearCandidate)"/> on another ground: what the hands go by there.</summary>
+    public double? SecondsAKill(GearCandidate weapon, HuntingGround there) => Average(weapon, KindsOf(there));
+
+    /// <summary>The seconds one creature of class <paramref name="wcid"/> takes him, wherever it stands.</summary>
+    public double? SecondsAKill(GearCandidate weapon, uint wcid) => Swings(weapon)?.SecondsAKill(wcid);
+
+    private double? Average(GearCandidate weapon, uint[] kinds) => kinds.Length > 0 && Swings(weapon) is { } swings ? kinds.Average(swings.SecondsAKill) : null;
+
+    private uint[] KindsOf(HuntingGround ground) => [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
+
+    private SwingBook? Swings(GearCandidate weapon)
     {
-        if (_motions is not { } motions || _kinds.Length == 0 || weapon.Appraisal is not { IsNotFound: false } shown)
+        if (_motions is not { } motions || weapon.Appraisal is not { IsNotFound: false } shown)
         {
             return null;
         }
@@ -69,9 +81,7 @@ internal sealed class WeaponWorth
 
         var stance = worn.Exists(p => (p.Location & (uint)EquipMask.Shield) != 0) ? CombatStances.SwordShieldCombat : CombatStances.SwordCombat;
         var held = SwingSheetLive.Read(weapon.Name, shown, stance, weapon.Burden, q.Enchantments);
-        return SwingSheetLive.Of(held, q, on.ToImmutable(), worn, _skills).Sheet is { } him
-            ? _kinds.Average(SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills).SecondsAKill)
-            : null;
+        return SwingSheetLive.Of(held, q, on.ToImmutable(), worn, _skills).Sheet is { } him ? SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills) : null;
     }
 
     /// <summary>
