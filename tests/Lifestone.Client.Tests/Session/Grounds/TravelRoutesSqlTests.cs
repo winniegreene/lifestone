@@ -60,6 +60,7 @@ public sealed class TravelRoutesSqlTests
     {
         const long Setup = 1, DefaultScale = 39, PhysicsState = 93;
         const long Ethereal = 0x4, ReportCollisions = 0x8;
+        const uint AsheronsCastle = 35293; // entered by its Use alone: it reports no collision, so a body that passes through is not taken and need not keep off
         var routes = TravelRoutes.Default;
         var wcids = new HashSet<uint>(routes.Edges.Where(e => e.UseSpell is null && !e.Walk).Select(e => e.Wcid));
         foreach (var g in routes.GroundKeys)
@@ -94,7 +95,9 @@ public sealed class TravelRoutesSqlTests
         });
         var setups = sql["weenie_properties_d_i_d"].View().ToDictionary(r => (uint)r.L("object_Id"), r => (uint)r.L("value"));
         var states = sql["weenie_properties_int"].View().ToDictionary(r => (uint)r.L("object_Id"), r => r.L("value"));
-        foreach (var wcid in wcids)
+        Assert.Contains(AsheronsCastle, wcids);
+        Assert.Equal(Ethereal, states[AsheronsCastle] & (Ethereal | ReportCollisions));
+        foreach (var wcid in wcids.Where(w => w != AsheronsCastle))
         {
             Assert.Contains(setups[wcid], Lifestone.Client.Tests.Session.Journey.HubPortalKeepOffDatTests.PortalSetups);
             Assert.Equal(Ethereal | ReportCollisions, states[wcid] & (Ethereal | ReportCollisions));
