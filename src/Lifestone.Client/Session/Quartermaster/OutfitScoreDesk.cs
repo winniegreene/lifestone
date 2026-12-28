@@ -244,7 +244,7 @@ public sealed class OutfitScoreDesk
             return null;
         }
 
-        string Absent(string why) => $"outfit score ({Mode.ToString().ToLowerInvariant()}): not judged: {why}; the wear judges of before decide";
+        string Absent(string why) => $"outfit score ({Mode.ToString().ToLowerInvariant()}): not judged: {why}; {(_state.Policy.Role.Attack == RoleAttack.Swing ? "he keeps what he wears" : "the wear judges of before decide")}";
         if (AllAroundFor(ground))
         {
             if (AllAround(ground, out var why) is { } parts)
@@ -326,13 +326,15 @@ public sealed class OutfitScoreDesk
         }
 
         var state = _state;
+        var swings = state.Policy.Role.Attack == RoleAttack.Swing;
         var terms = new OutfitTerms(Mode, ground.Key, (outfit, lore) => OutfitSheet.With(state, tables.Tables, now, outfit, lore), sheet => OutfitScore.Fast(sheet, pack, tables.Times, tables.Paces))
         {
             SheetOver = frame => (outfit, lore) => OutfitSheet.With(frame, tables.Tables, outfit, lore),
             FastKey = (pack, tables),
             HealthTie = ArmourMode == GearJudgeMode.On ? new OutfitHealthTie(LadderLoader.For(state.Policy.Role).WearScore.SwapMargin) : null,
             // her points stand for preferences the rating of a fight does not price; one who swings has none, so his hour alone orders his outfits
-            Gear = state.Policy.Role.Attack == RoleAttack.Swing ? null : new GearRating(new QualitiesSkills(state.Self.Qualities), g => WearScore.LitOn(state.Self.Qualities, g), SelfEquipJudge.DamageTypesOf(ground), tables.Tables.Spell),
+            Gear = swings ? null : new GearRating(new QualitiesSkills(state.Self.Qualities), g => WearScore.LitOn(state.Self.Qualities, g), SelfEquipJudge.DamageTypesOf(ground), tables.Tables.Spell),
+            FillsOnGain = swings,
             Lone = pack.IsLone,
         };
         return state.Policy.BuffsByPlay ? terms.Over(Frame()) : terms;

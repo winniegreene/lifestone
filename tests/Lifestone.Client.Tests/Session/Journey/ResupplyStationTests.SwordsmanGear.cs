@@ -1,0 +1,311 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
+using Lifestone.Tests.Shared.Net;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// The gear the swordsman finds, from the corpse to the counter (docs/hazzard.md, "What he wears"): the loot, the trip's gear phase, its keep and its sale ask one judge, his own fight on the ground of his level.
+/// </summary>
+public sealed partial class ResupplyStationTests
+{
+    /// <summary>
+    /// What becomes of a piece he finds at levels 10, 20, 30, 40 and 60. W: the loot and the gear phase call it better, the keep holds it to wear, no vendor is offered it, and he wears it when the trip is done. P: they call it better,
+    /// but it covers less than his hauberk, so the keep holds it until another piece covers the rest. -: neither calls it better, and it is sold.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> HisVerdicts = new Dictionary<string, string>
+    {
+        [LootRows.Hauberk.Name] = "WWWWW",
+        [LootRows.ShirtOfMail.Name] = "PPPPP",
+        [LootRows.Bracers.Name] = "PPPPP",
+        [LootRows.AncientGauntlets.Name] = "---WW",
+        [LootRows.PlateGauntlets.Name] = "WWWWW",
+        [LootRows.StuddedBoots.Name] = "-WWW-",
+        [LootRows.LeatherBoots.Name] = "-----",
+        [LootRows.Helm.Name] = "WWWWW",
+        [LootRows.PoetsShirt.Name] = "WWWWW",
+        [LootRows.ProwessRing.Name] = "WWWWW",
+        [LootRows.ManaBangle.Name] = "-----",
+        [LootRows.ManaNecklace.Name] = "-----",
+        [LootRows.QuicknessRing.Name] = "-----",
+    };
+
+    [RequiresDatsTheory]
+    [InlineData(10)]
+    [InlineData(20)]
+    [InlineData(30)]
+    [InlineData(40)]
+    [InlineData(60)]
+    public void Each_caller_judges_a_found_piece_by_his_fight(int level)
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        var at = Array.IndexOf([10, 20, 30, 40, 60], level);
+        var read = new Dictionary<string, string>();
+        foreach (var piece in LootRows.All)
+        {
+            var trip = new GearTrip(world, level);
+            var found = trip.Finds(piece);
+            var better = trip.CallsBetter(piece);
+            trip.Runs();
+            read[piece.Name] = (found, better, trip.Kept(piece), trip.Sold(piece), trip.Wears(piece)) switch
+            {
+                (true, true, GearKeepReason.Worn, false, true) => "W",
+                (true, true, GearKeepReason.Spare, false, false) => "P",
+                (false, false, null, true, false) => "-",
+                var other => other.ToString(),
+            };
+            Assert.Equal(0u, trip.Bare);
+        }
+
+        Assert.Equal(HisVerdicts.ToDictionary(v => v.Key, v => v.Value[at].ToString()), read);
+    }
+
+    /// <summary>A shirt of mail and a pair of bracers cover together what his plate hauberk covers. The hauberk then comes off, and since no vendor pays for it and ACE lets nobody drop it, it goes back to the man who gave it.</summary>
+    [RequiresDatsTheory]
+    [InlineData(10)]
+    [InlineData(40)]
+    public void A_better_set_takes_the_place_of_his_plate_once_no_part_is_left_bare(int level)
+    {
+        using var dats = DatSet.Open();
+        var trip = new GearTrip(new GearWorld(dats), level);
+        trip.Gives(LootRows.ShirtOfMail);
+        trip.Gives(LootRows.Bracers);
+        trip.Runs();
+
+        Assert.True(trip.Wears(LootRows.ShirtOfMail) && trip.Wears(LootRows.Bracers), trip.Told);
+        Assert.Equal(0u, trip.Bare);
+        Assert.Equal([SwordsmanSheet.Plate[0].Name], trip.GivenBack);
+        Assert.All(SwordsmanSheet.Plate.Skip(1), p => Assert.True(trip.Wears(p), p.Name));
+    }
+
+    /// <summary>
+    /// His plate casts on him while he wears it. Under the bot's round its lines are the weaker ones, so what a better piece takes away with them is nothing. With no round they count at level 10, where he has no Creature Enchantment and
+    /// the helm's Self is half the mana he casts his own lines from; at level 40 his own lines are the stronger ones.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData("gauntlets", 10, true)]
+    [InlineData("gauntlets", 40, false)]
+    [InlineData("helm", 10, true)]
+    [InlineData("helm", 40, false)]
+    public void What_his_plate_casts_counts_where_nothing_stronger_stands(string place, int level, bool counts)
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        var (piece, own) = place == "helm" ? (LootRows.Helm with { Spells = [] }, SwordsmanSheet.Worn[2]) : (LootRows.PlateGauntlets with { Spells = [] }, SwordsmanSheet.Worn[3]);
+        double Gain(bool round, bool castsOwn)
+        {
+            var trip = new GearTrip(world, level, round, castsOwn ? null : own.Name);
+            trip.Gives(piece);
+            return trip.GainOf(piece, own);
+        }
+
+        var (covered, silent) = (Gain(round: true, castsOwn: true), Gain(round: true, castsOwn: false));
+        Assert.Equal(silent, covered, 9);
+        var (his, without) = (Gain(round: false, castsOwn: true), Gain(round: false, castsOwn: false));
+        Assert.True(counts ? his < without - 0.01 : Math.Abs(his - without) < 1e-9, string.Create(CultureInfo.InvariantCulture, $"{his} against {without}"));
+    }
+
+    /// <summary>
+    /// A bag of looted pieces, each read on its corpse, is gone after the first trip but for the two he wears of it, with slots left in his pack or with none. When his fights cannot be rated he keeps what he wears: the bag goes all the
+    /// same, and the two, which have great cantrips of use to him, wait for a visit that can weigh them.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(40, true)]
+    [InlineData(40, false)]
+    [InlineData(int.MaxValue, true)]
+    public void A_bag_of_looted_pieces_is_sold_at_the_first_trip(int pieces, bool rated)
+    {
+        using var dats = DatSet.Open();
+        var trip = new GearTrip(new GearWorld(dats), 20, rated: rated);
+        HandItem[] plain = [LootRows.LeatherBoots, LootRows.ManaNecklace, LootRows.QuicknessRing, LootRows.ManaBangle, LootRows.AncientGauntlets];
+        trip.Gives(LootRows.Hauberk);
+        trip.Gives(LootRows.ProwessRing);
+        var given = 2;
+        for (; given < pieces && trip.FreeSlots > 0; given++)
+        {
+            trip.Gives(plain[given % plain.Length]);
+        }
+
+        Assert.True(pieces == int.MaxValue ? given > 90 : given == pieces, $"{given} pieces");
+        trip.Runs();
+
+        HandItem[] best = [LootRows.Hauberk, LootRows.ProwessRing];
+        Assert.Equal(best.Select(p => p.Name).Order(), trip.StillHeld.Order());
+        Assert.All(best, p => Assert.Equal(rated, trip.Wears(p)));
+        Assert.Equal(given - best.Length, trip.SoldCount);
+        Assert.Equal(0u, trip.Bare);
+    }
+
+    private sealed class GearWorld(DatSet dats)
+    {
+        public RatingTables Tables { get; } = RatingTables.FromDats(dats, string.Empty);
+
+        public IReadOnlyDictionary<uint, SpellInfo> Spells { get; } = SpellTableData.Load(dats).Spells;
+
+        public DatSet Dats => dats;
+    }
+
+    /// <summary>One town trip of the swordsman at a level, in his plate with his dirk and shield. The rating's work is done where it is asked for, so nothing waits on the machine.</summary>
+    private sealed class GearTrip
+    {
+        private const uint Corpse = 0x80000201;
+        private readonly GearWorld _world;
+        private readonly Home _home;
+        private readonly HandsServer _hands;
+        private readonly OutfitScoreDesk _desk;
+        private readonly Dictionary<uint, HandItem> _loot = [];
+        private int _seen;
+
+        /// <param name="round">The buff bot's round stands on him; without it he has his own lines, and knows every spell of them.</param>
+        /// <param name="silent">A piece of his plate that casts nothing on him, by name: only its Impenetrability II, which goes on the piece.</param>
+        /// <param name="rated">His fights can be rated.</param>
+        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true)
+        {
+            _world = world;
+            _home = new Home(level switch { 10 => "tusker-lodge", 20 or 30 => "tusker-abode", _ => "tusker-barracks" }, 1000);
+            State.Policy = Policies.Swordsman();
+            _home.Vendor.H.Describe(SwordsmanSheet.At(level));
+            BuffBotCover.For(State).Set(round, "test", State.Policy.Role.BuffBotRound);
+            State.Self.Spellbook.IsKnown = true;
+            foreach (var spell in round ? [] : State.Policy.Role.Buffs.BuffOrder.SelectMany(l => l.Spells))
+            {
+                State.Self.Spellbook.Learn(spell.Id);
+            }
+
+            _home.PlaceNpc(ThorolfGuid, "Pathwarden Thorolf", Thorolf, 2f);
+            _hands = new HandsServer(_home.Vendor.R);
+            foreach (var piece in SwordsmanSheet.Worn.Append(SwordsmanSheet.Dirk).Append(SwordsmanSheet.Shield))
+            {
+                Read(_hands.Wear(piece.Name == silent ? piece with { Spells = [1482] } : piece));
+            }
+
+            Read(_hands.Give(HandItem.AcademyWand));
+            _desk = OutfitScoreDesk.For(State);
+            if (!rated)
+            {
+                return;
+            }
+
+            static Task Inline(string name, Action work)
+            {
+                work();
+                return Task.CompletedTask;
+            }
+
+            _desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => _home.Stations.View.Clock.Now, search: GearJudgeMode.On, keep: GearJudgeMode.On, spares: GearJudgeMode.Report);
+            _desk.Rating = new RatingDesk(world.Dats, null, string.Empty, NullLogSink.Instance, Inline, TimeProvider.System, Inline);
+            _desk.Rating.MakeTables();
+            _desk.Use(world.Tables, (ground, him, _, done) => done(OutfitScore.Lone(him, ground, world.Tables.Times, world.Tables.Paces)));
+        }
+
+        private GameState State => _home.Vendor.State;
+
+        public string Told => string.Join("\n", _home.Lines);
+
+        public int FreeSlots => PackView.ReceiveRoom(State);
+
+        /// <summary>The names of what the man who gave him his plate got back.</summary>
+        public List<string> GivenBack { get; } = [];
+
+        /// <summary>The looted pieces he still has, by name.</summary>
+        public IEnumerable<string> StillHeld => _loot.Where(l => State.Self.Inventory.Contains(l.Key)).Select(l => l.Value.Name);
+
+        public int SoldCount => SoldGuids.Count(_loot.ContainsKey);
+
+        /// <summary>The parts of the body his plate covers and nothing he wears covers now.</summary>
+        public uint Bare => SwordsmanSheet.Plate.Aggregate(0u, (m, p) => m | p.Coverage) & ~SelfEquipJudge.Worn(State).Where(w => (w.ItemType & 0x2) != 0).Aggregate(0u, (m, w) => m | w.Coverage);
+
+        private IEnumerable<uint> SoldGuids => _home.Vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item);
+
+        /// <summary>The piece lies on a corpse, he reads it there and it goes into his pack. True when the loot takes it for him, whatever it sells for.</summary>
+        public bool Finds(HandItem item)
+        {
+            var r = _home.Vendor.R;
+            r.H.R.Reducer.OnCreateObject(r.H.R.Context, ReducerHarness.Create(Corpse, ReducerHarness.Stamps(), null, name: "Corpse of Tusker"), isUpdate: false);
+            var find = _hands.Next;
+            r.Server((p, s) => AceM3Writers.ViewContents(p, s, Corpse, [(find, 0u)]));
+            Assert.Equal(find, _hands.Give(item, Corpse));
+            Read(find);
+            var rules = new MageLootRules(new MageLootThresholds { MinPayout = int.MaxValue, MinPayoutPerBurden = 10, LoadLinePercent = 100 });
+            var taken = rules.Plan("Corpse of Tusker", "Hazzard", rules.ReadCorpse(State, State.Containers.Viewed!, Judge), burden: 0, capacity: 20000, freeSlots: 10).Kept.Contains(find);
+            r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, find, p, 0, 0));
+            _hands.Takes(find, item);
+            _loot[find] = item;
+            return taken;
+        }
+
+        /// <summary>The piece is in his pack, read.</summary>
+        public void Gives(HandItem item) => _loot[Read(_hands.Give(item))] = item;
+
+        public bool CallsBetter(HandItem item) => Judge().Judge(SelfEquipJudge.CandidateOf(State, Of(item)), SelfEquipJudge.Worn(State), new QualitiesSkills(State.Self.Qualities)).IsUpgrade;
+
+        /// <summary>What the piece adds to the experience an hour in place of <paramref name="worn"/>, in percent.</summary>
+        public double GainOf(HandItem item, HandItem worn)
+        {
+            var terms = _desk.SearchTerms(_home.Ground)!;
+            var on = SelfEquipJudge.Worn(State);
+            var piece = new WornPiece(GuidOf(item), item.Name, item.ItemType, (uint)item.Valid, item.Coverage, State.Appraisals.TryGet(GuidOf(item), out var read) ? read : null);
+            return OutfitScore.Gain(terms.Fast(terms.SheetOf(on, null)), terms.Fast(terms.SheetOf([.. on.Where(w => w.Name != worn.Name), piece], null)));
+        }
+
+        public void Runs()
+        {
+            var status = _home.Stations.Run(_home.Start(new ResupplyOptions(true, () => [], Memory: _home.Memory, Gear: true), _world.Spells), 900, pump: () =>
+            {
+                _home.Shops.Pump();
+                _hands.Pump();
+                var sends = _home.Vendor.H.Net.Sends;
+                for (; _seen < sends.Count; _seen++)
+                {
+                    if (sends[_seen].Kind == FakeSendKind.GiveObject && State.Objects.TryGet(sends[_seen].Guid, out var given))
+                    {
+                        GivenBack.Add(given!.Name);
+                        _hands.Lose(given.Guid);
+                        _home.Own("Sturdy Iron Key", 6876, 0x4000, 25); // his Give emote 53558
+                    }
+                }
+            });
+            Assert.True(status == ScenarioStatus.Succeeded, Told);
+        }
+
+        /// <summary>Why the keep holds the piece, or null when it lets it go.</summary>
+        public GearKeepReason? Kept(HandItem item) => GearKeepMemory.For(State).Plan!.Of(GuidOf(item))!.Reason;
+
+        public bool Sold(HandItem item) => SoldGuids.Contains(GuidOf(item));
+
+        public bool Wears(HandItem item) => State.Self.Inventory.Equipped.Any(e => State.Objects.TryGet(e.Guid, out var o) && o!.Name == item.Name);
+
+        private uint GuidOf(HandItem item) => _loot.Single(l => l.Value.Name == item.Name).Key;
+
+        private WorldObject Of(HandItem item) => State.Objects.TryGet(GuidOf(item), out var o) ? o! : throw new InvalidOperationException(item.Name);
+
+        private SelfEquipJudge Judge() => Wardrobe.For(State).JudgeWithTerms(_home.Ground, _world.Spells, out _);
+
+        private uint Read(uint guid)
+        {
+            _home.Vendor.R.Api.Identify(guid, ActionSource.Automation);
+            for (var n = 0; n < 200 && !State.Appraisals.TryGet(guid, out _); n++)
+            {
+                _home.Vendor.R.Tick(0.25);
+                _hands.Pump();
+                _home.Vendor.R.Tick();
+            }
+
+            Assert.True(State.Appraisals.TryGet(guid, out _), string.Create(CultureInfo.InvariantCulture, $"0x{guid:X8} is not read"));
+            return guid;
+        }
+    }
+}

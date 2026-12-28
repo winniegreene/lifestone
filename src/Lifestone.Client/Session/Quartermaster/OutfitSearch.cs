@@ -416,10 +416,11 @@ public static class OutfitSearch
         void One(int i)
         {
             var cache = new ConcurrentDictionary<string, Lazy<OutfitCandidate>>(StringComparer.Ordinal);
-            var run = Search(profiles[i], pool, worn, dominated, Lit, acting, cache, memo, gang, context.Pinned);
+            Func<OwnedArmour, double?>? lit = profiles[i].Terms.FillsOnGain ? null : Lit;
+            var run = Search(profiles[i], pool, worn, dominated, lit, acting, cache, memo, gang, context.Pinned);
             if (armour == GearJudgeMode.Report)
             {
-                run.Would = Search(profiles[i], pool, worn, dominated, Lit, tie, cache, memo, gang, context.Pinned);
+                run.Would = Search(profiles[i], pool, worn, dominated, lit, tie, cache, memo, gang, context.Pinned);
             }
 
             runs[i] = run;

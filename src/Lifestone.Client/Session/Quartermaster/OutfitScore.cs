@@ -427,6 +427,9 @@ public sealed record OutfitTerms(GearJudgeMode Mode, string Ground, Func<IReadOn
 
     internal OutfitHealthTie? HealthTie { get; init; }
 
+    /// <summary>True when a free place takes only a piece that gains: the fight prices every line the wearer has a use for, so a piece that changes nothing is no use to him.</summary>
+    internal bool FillsOnGain { get; init; }
+
     internal string Unit => Gear is null ? "% of the hour" : "equipment points";
 
     internal OutfitVerdict Evaluate(IReadOnlyList<Mage.WornPiece> pieces, int? lore, out HerSheet sheet, OutfitFastMemo? memo = null, bool exact = false)

@@ -28,7 +28,7 @@ internal static class SwordsmanSheet
 
     /// <summary>
     /// What he wears from the chest on: the plate over the shirt and the breeches he is created with (<c>HeadlessCharacter.Intent</c>'s first styles, by the dats' CharGen), each with its protections, its own spells and its mana. SELECT
-    /// object_Id, type, value FROM ace_world.weenie_properties_float (types 13 to 19) and weenie_properties_int (types 1, 4, 5, 9, 19, 28, 107, 108); SELECT object_Id, spell FROM ace_world.weenie_properties_spell_book.
+    /// object_Id, type, value FROM ace_world.weenie_properties_float (types 13 to 19) and weenie_properties_int (types 1, 4, 5, 9, 19, 28, 33, 107, 108, 114); SELECT object_Id, spell FROM ace_world.weenie_properties_spell_book.
     /// </summary>
     public static readonly IReadOnlyList<HandItem> Worn =
     [
@@ -36,7 +36,7 @@ internal static class SwordsmanSheet
         {
             Protections = [1.3f, 1f, 1f, 0.4f, 0.4f, 0.6f, 1f, 0.4f],
             Spells = own,
-            Ints = new Dictionary<uint, int> { [107] = 1000, [108] = 1000 },
+            Ints = new Dictionary<uint, int> { [33] = 1, [107] = 1000, [108] = 1000, [114] = 1 },
         }),
         new("Shirt", 130, 0x4, (EquipMask)0x1E, 75, ArmorLevel: 0) { Coverage = 0x68, Value = 15, Protections = [0.8f, 0.8f, 1f, 0.2f, 0.2f, 0.1f, 1f, 0.2f] },
         new("Wide Breeches", 2604, 0x4, (EquipMask)0x44, 90, ArmorLevel: 0) { Coverage = 0x13, Value = 20, Protections = [0.8f, 0.8f, 1f, 0.2f, 0.2f, 0.1f, 1f, 0.2f] },

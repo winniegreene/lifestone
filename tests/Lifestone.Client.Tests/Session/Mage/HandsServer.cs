@@ -215,6 +215,8 @@ internal sealed class HandsServer
                         (uint)EquipMask.Shield => Holds(EquipMask.Shield) || Holds(EquipMask.Held) || Holds(EquipMask.MissileWeapon) || Holds(EquipMask.TwoHanded),
                         (uint)EquipMask.Held => Holds((EquipMask)MainHand) || Holds(EquipMask.Shield),
                         var at when (at & MainHand) != 0 => Holds((EquipMask)MainHand),
+                        // clothing and armour by what they cover, not by their places (Creature_Equipment.cs GetEquippedItems)
+                        _ when wield.Item.Coverage != 0 => _items.Values.Any(i => i.Location != 0 && (i.Item.Coverage & wield.Item.Coverage) != 0),
                         var at => Holds((EquipMask)at),
                     });
                     Ops.Add((refused ? "refused:" : "wield:") + wield.Item.Name);
