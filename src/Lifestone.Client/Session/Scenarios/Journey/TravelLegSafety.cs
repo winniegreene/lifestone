@@ -57,7 +57,7 @@ internal abstract partial class TravelLeg
     protected const double FightBackReachMetres = HuntScenario.DefendReachMetres;
 
     private AttackWatch? _attackWatch;
-    private readonly List<Vitals.WalkStop> _walkStops = [];
+    private readonly GuardedWalkStops _walkStops = new();
 
     /// <summary>
     /// The attackers the fight-backs left on this leg, by guid (<see cref="Leave"/>): one that stayed beyond the cast range (M6 14 caught on the run: no longer left once its name is heard attacking her again,
@@ -237,13 +237,21 @@ internal abstract partial class TravelLeg
         }
     }
 
+    /// <summary>What stops a walk, asked on each of its frames.</summary>
+    private string? StopOnTheWalk()
+    {
+        _walkStops.Watch(S.State.Objects.WalkAwareness.Route, _runGoalAt);
+        return AttackerStops(atDoor: false);
+    }
+
     /// <summary>The loop of <see cref="GuardedWalk"/>, inside the walk's portal run.</summary>
     private IEnumerable<ActionHandle?> GuardedWalkLoop(string leg, string name, string label, uint cell, Vector3 at, TravelPurpose purpose, string why, LifeMark life, bool retreating, uint? takenInto, PortalKeepOff? keepOff, IReadOnlyList<CellFrame>? way, string? moveWhat, bool door, NavUseTarget? use)
     {
         var replanned = false;
         var (danceStops, afterDance) = (0, false); // M6 the dance before running on (rule b): the walk's stops for an owed dance, and whether the last stop was one
         var afterReroute = false; // the last stop asked for another way round a group (no fight; counted with the dance's stops)
-        _walkStops.Clear(); // M6 14 the crowded passage: this walk's stops by attackers, judged by progress (WalkStops)
+        _walkStops.Begin();
+        BeginLane();
         for (var walk = 0; ; walk++)
         {
             var travelMark = TravelMark;
@@ -256,7 +264,7 @@ internal abstract partial class TravelLeg
                 : afterDance ? string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after the walk dance")
                 : string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after fight-back {walk - danceStops}");
             afterReroute = false;
-            foreach (var h in Catching(WalkToPoint(name, label, cell, at, purpose, reason, () => AttackerStops(atDoor: false), keepOff, way, use), f => failure = f))
+            foreach (var h in Catching(WalkToPoint(name, label, cell, at, purpose, reason, StopOnTheWalk, keepOff, way, use), f => failure = f))
             {
                 if (!TeleportSince(travelMark) && S.State.Self.Position is { } p)
                 {
@@ -298,6 +306,22 @@ internal abstract partial class TravelLeg
                 yield break;
             }
 
+            if (failure is not null && !TeleportSince(travelMark) && !StopsForNone() && LaneRead.HostileInLane(S, failure, _laneFought) is var inLane and not 0)
+            {
+                foreach (var h in FightInLane(inLane, failure, leg, label, life, retreating, takenInto))
+                {
+                    yield return h;
+                }
+
+                if (EndsAfterFight(leg, label, retreating))
+                {
+                    yield break;
+                }
+
+                afterDance = false;
+                continue;
+            }
+
             if (failure is not null)
             {
                 if (walk > 0 && !replanned && !TeleportSince(travelMark))
@@ -313,7 +337,7 @@ internal abstract partial class TravelLeg
 
             if (WalkInterrupted is not { } stopped)
             {
-                if (!door || retreating || Context.Facts.RunOnly is not null || WalkStandsDown() || DoorStops() is not { } onHer)
+                if (!door || retreating || StopsForNone() || DoorStops() is not { } onHer)
                 {
                     yield break; // at the point
                 }
@@ -372,19 +396,29 @@ internal abstract partial class TravelLeg
                 yield return h;
             }
 
-            if (_walkEnded)
+            if (EndsAfterFight(leg, label, retreating))
             {
                 yield break;
             }
-
-            if (!retreating && ArrivedInside() is { } carried)
-            {
-                Log($"arrived: fight-back {FoughtBack} on the {leg} leg ended and the walk to {label} ends: {carried}");
-                yield break;
-            }
-
-            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg ended; the walk to {label} is planned again from {CellWord(S.State.Self.Position)}"));
         }
+    }
+
+    /// <summary>True when a fight on the walk ended it (<see cref="_walkEnded"/>), or left her inside the ground she walks to; else the walk is planned again.</summary>
+    private bool EndsAfterFight(string leg, string label, bool retreating)
+    {
+        if (_walkEnded)
+        {
+            return true;
+        }
+
+        if (!retreating && ArrivedInside() is { } carried)
+        {
+            Log($"arrived: fight-back {FoughtBack} on the {leg} leg ended and the walk to {label} ends: {carried}");
+            return true;
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg ended; the walk to {label} is planned again from {CellWord(S.State.Self.Position)}"));
+        return false;
     }
 
     /// <summary>
@@ -414,11 +448,11 @@ internal abstract partial class TravelLeg
         }
 
         var metres = HerPlanar() is { } herNow && _runGoal is { } goalNow ? (double?)System.Numerics.Vector2.Distance(herNow, goalNow) : null;
-        var routeLeft = metres is null ? null : RouteLeftNow();
+        var routeLeft = metres is not null && WhereSheStands().At is { } standsAt ? _walkStops.RouteLeft(standsAt, _runGoalAt) : null;
         if (!retreating)
         {
-            var verdict = Skirmish.OnWalk(S.State.OwnerFigures, _walkStops, metres, routeLeft, FoughtBack);
-            Log($"walk stops: the walk to {label}, stop {_walkStops.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
+            var verdict = Skirmish.OnWalk(S.State.OwnerFigures, _walkStops.All, metres, routeLeft, FoughtBack);
+            Log($"walk stops: the walk to {label}, stop {_walkStops.All.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
             if (verdict.Retreat)
             {
                 RetreatDue("cap", $"the walk to {label}: {verdict.Why}: {stopped}");
@@ -445,7 +479,7 @@ internal abstract partial class TravelLeg
 
         if (metres is { } stoppedAt)
         {
-            _walkStops.Add(new Vitals.WalkStop(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore, routeLeft));
+            _walkStops.Add(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore, routeLeft);
         }
 
         if (TookOnTheWalk(takenInto, fightMark, lastAlive, leg, label))
@@ -630,7 +664,7 @@ internal abstract partial class TravelLeg
 
     /// <summary>True when the health is read and under <paramref name="line"/> percent (a line of 0 never retreats).</summary>
     private bool HealthUnder(double line) =>
-        line > 0 && S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var cur, out var max) && max > 0 && cur * 100.0 < line * max;
+        line > 0 && Vitals.OwnHealthSpent.TryLevels(S, out var cur, out var max) && max > 0 && cur * 100.0 < line * max;
 
     // ------------------------------------------------------------------------------------------------ M6 14 retreat attackers: the retreat's own price (rule 4)
 
@@ -645,7 +679,7 @@ internal abstract partial class TravelLeg
     /// <param name="where">The way out in words, for the lines.</param>
     protected IEnumerable<ActionHandle?> DrinkForRecall(string where)
     {
-        if (!Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
+        if (ByCommand(RecallHome.LifestoneRecallSpell) || !Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
         {
             yield break;
         }
@@ -723,7 +757,9 @@ internal abstract partial class TravelLeg
         // The owner's ruling of 2026-11-24 (ManaWayOut.ForRecall): the recall is paid when the mana covers it, under the pound rule (it is recast until it lands), or under the potion rule with a mana drink held (drink, then cast).
         var manaRead = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         var cost = Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info) ? Vitals.ManaWayOut.RecallNeed(info, manaMax: 0) : 0u;
-        var payable = cost == 0 || !manaRead
+        var command = ByCommand(RecallHome.LifestoneRecallSpell);
+        var unlasting = command ? Context.Facts.WayHomeShort?.Invoke(S) : null;
+        var payable = command ? unlasting is null : cost == 0 || !manaRead
             || Vitals.ManaWayOut.ForRecall(Vitals.ManaWayOut.RuleOf(S.State), mana, cost, Vitals.ManaDrinks.FindForRecall(S.State, _recallDrinkScratch, out _, out _, out _)) != Vitals.RecallMana.Short;
         // M6 6 FXD2 (6-D4): the recall is judged as the bolt pick judges a bolt (the pack's components, LevelFloor.ShortOf over HeldForAccount) and on the tie (0x049E known false); either failing is the walk back, with the reason on the line.
         // M6, the recall's components: the one read every way home takes (RecallReadiness): a pack without the Item Enchantment focus is judged on the account's formula when the run knows the account, and a recall ACE refused for a
@@ -732,10 +768,11 @@ internal abstract partial class TravelLeg
         var known = read.Known;
         var shortOf = read.ShortOf;
         var judged = !read.Judged ? "components=not judged (the pack or its focus is unread)" : shortOf is null ? "components=held" : "components=short";
-        var tied = Context.Facts.LifestoneTied != false;
+        var tied = !read.Untied;
         var recall = known && payable && shortOf is null && tied && !read.Unavailable;
         var book = known
-            ? payable ? "lifestone_recall=yes" : string.Create(CultureInfo.InvariantCulture, $"lifestone_recall=yes but the mana {VitalWord(MageTemplate.MaxMana)} is under its {cost}")
+            ? payable ? command ? "lifestone_recall=command" : "lifestone_recall=yes" : unlasting is not null ? "lifestone_recall=command but " + unlasting
+                : string.Create(CultureInfo.InvariantCulture, $"lifestone_recall=yes but the mana {VitalWord(MageTemplate.MaxMana)} is under its {cost}")
             : "lifestone_recall=no";
         book += shortOf is not null ? $"; the pack is short for it: {shortOf}" : known ? "; " + judged : string.Empty;
         book += known && read.Unavailable ? "; ACE refused it for a component earlier this run (recall-unavailable:components)" : string.Empty;
@@ -764,7 +801,7 @@ internal abstract partial class TravelLeg
     private IEnumerable<ActionHandle?> RecallBack(string leg, string why, CellFrame? from, CellFrame? start, LifeMark life)
     {
         var home = HomeLifestone.Cell >> 16;
-        foreach (var h in MagicNow())
+        foreach (var h in RecallStance())
         {
             yield return h;
         }
@@ -779,7 +816,7 @@ internal abstract partial class TravelLeg
         string? notSent = null;
         var rule = Vitals.ManaWayOut.RuleOf(S.State);
         var rules = LifestoneRecallRules(rule, maxBusy: 0);
-        if (rule == Vitals.RecallRule.Pound)
+        if (rule == Vitals.RecallRule.Pound && !ByCommand(RecallHome.LifestoneRecallSpell))
         {
             Log(string.Create(CultureInfo.InvariantCulture, $"retreat on {leg}: the pound rule: Lifestone Recall is recast on a fizzle or a refusal for mana, up to {rules.MaxFizzles} tries at mana {VitalWord(MageTemplate.MaxMana)} ({Vitals.ManaWayOut.RecallTag})"));
         }
@@ -940,6 +977,11 @@ internal abstract partial class TravelLeg
             (guid, name, metres) = (wakerGuid, wakerName, wakerMetres); // the pull's next target: its waker while it sleeps (beyond the as-they-come reach too), then each member chasing her
         }
 
+        if (guid == 0 && LaneTarget(skip, out var laneGuid, out var laneName, out var laneMetres))
+        {
+            (guid, name, metres) = (laneGuid, laneName, laneMetres);
+        }
+
         return guid != 0;
     }
 
@@ -1055,7 +1097,7 @@ internal abstract partial class TravelLeg
         LeftRelease.Release(_left, _releasedLeft,
             left => (left.ForRange, watch.LastHeard(left.Name, out var heard)
                 && LeftRelease.AttackedAgain(left.At, left.Attacks, heard, watch.AttacksOf(left.Name).Attacks), left.Reach),
-            guid => Skirmish.PlanarMetres(guid, double.NaN),
+            Skirmish.MetresToLeft,
             (guid, left) =>
             {
                 var ago = watch.LastHeard(left.Name, out var at) ? string.Create(CultureInfo.InvariantCulture, $"{S.Clock.Now - at:0.0} s ago") : "at an unknown time";
@@ -1124,6 +1166,9 @@ internal abstract partial class TravelLeg
 
         return atDoor ? DoorStops() : RunPastStops() ?? WakeReachStops() ?? DanceStopsWalk();
     }
+
+    /// <summary>True on a road that stops for nobody (the run-only road), or while <see cref="WalkStandsDown"/>.</summary>
+    private bool StopsForNone() => Context.Facts.RunOnly is not null || WalkStandsDown();
 
     /// <summary>M6 8 G: true when no attacker stops a walk, by design (see the file's summary): the body is not present (a portal hop in flight, a teleport under way), or its health reads 0 (a death not yet handled).</summary>
     private bool WalkStandsDown() =>

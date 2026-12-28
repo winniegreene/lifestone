@@ -31,7 +31,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// the item lines re-cast, the fight resumed), untied (0x04A3, the runner route, its named refusal), a rotted corpse, a corpse not found, a second death before the trip, a death on the trip, and <c>vitae_grants=0</c> with no mod verb in every one.
 /// The scripted ACE answers the recall (<see cref="ScriptedCaster.CastHook"/>), the corpse's open, the pick-ups and the wields; the corpse leg is a scripted runner seam (the player walks to the corpse's cell); the inner fight is scripted.
 /// </summary>
-public sealed class DeathHandlerTests(ITestOutputHelper output)
+public sealed partial class DeathHandlerTests(ITestOutputHelper output)
 {
     public static TheoryData<string> Grounds => new() { "black-spawn-den-aluvian", "tusker-temple-fort-tethana" };
 
@@ -342,6 +342,9 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         /// <summary>M6 6 C1: the character's level, or null.</summary>
         public int? Level { get; }
 
+        /// <summary>ACE's side of the hands' items, which answers their wields in place of this rig; null: this rig answers every wield.</summary>
+        public HandsServer? Hands { get; set; }
+
         /// <summary>M6 6 C1: the held items ACE moves to the corpse at the death (the default: the wand and the first piece, a level-35-and-up death).</summary>
         public List<uint> Drops { get; } = [0x80000200, 0x80000201];
 
@@ -479,6 +482,7 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         {
             R.Tick(dt);
             Caster.Pump();
+            Hands?.Pump();
             Pump();
             Shops.Pump();
             R.Tick();
@@ -544,6 +548,7 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
                         _items[held] = onCorpse;
                         lost.Add(o.Name);
                         h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(held, 1));
+                        Hands?.Dropped(held);
                     }
                 }
 
@@ -559,6 +564,8 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
                 _corpseCell = cell;
                 h.Reducer.OnCreateObject(h.Context, _corpseCreate, isUpdate: false);
                 Land(Ground.Home.LifestoneCell);
+                h.Reducer.OnUpdateMotion(h.Context, new UpdateMotionMsg(WorldActionRig.Player, 1, ++_movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D })); // he stands up again (SetCombatMode, Player_Death.cs 255 @95ef426d)
+                R.CombatModeIs(CombatModes.NonCombat);
                 h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(CorpseGuid, 1)); // far from the lifestone: the client forgets it
                 At(3.0, () =>
                 {
@@ -705,6 +712,8 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
                     case FakeSendKind.NoLongerViewingContents:
                         var closing = send.Guid;
                         At(0.1, () => R.H.R.Reducer.OnCloseGroundContainer(R.H.R.Context, new GameEventHeader(WorldActionRig.Player, ++_event, GameEventTypes.CloseGroundContainer), new CloseGroundContainerEvent(closing)));
+                        break;
+                    case FakeSendKind.GetAndWieldItem when Hands?.Owns(send.Guid) == true:
                         break;
                     case FakeSendKind.GetAndWieldItem:
                         Wields.Add(send.Guid);

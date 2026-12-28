@@ -141,6 +141,29 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
         leg.Dispose();
     }
 
+    /// <summary>
+    /// A table stands across the middle of the wide doorway from 0x01E8016E to 0x01E8016F, its centre at x 20. The leg's own plan crosses beside it for the role whose walks do and through the middle for the mage, whether a worker
+    /// worked the rooms out first or not.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false, false, 20f)]
+    [InlineData(true, false, 17.75f)]
+    [InlineData(true, true, 17.75f)]
+    public void A_leg_crosses_a_doorway_beside_its_table_for_the_role_whose_walks_do(bool swordsman, bool workers, float x)
+    {
+        using var rig = new LegRig(Dats, new CellFrame(0x01E8016E, new AcFrame(new Vector3(17f, -42.5f, 0.005f), Quaternion.Identity)), workers, new RecordingLogSink());
+        rig.Policy = swordsman ? Policies.Swordsman() : Policies.Climber();
+        using var leg = rig.LegTo(new CellFrame(0x01E8016F, new AcFrame(new Vector3(17f, -47.5f, 0.005f), Quaternion.Identity)));
+        var real = Stopwatch.StartNew();
+        while (leg.Runner?.Path is null && real.Elapsed.TotalSeconds < 120)
+        {
+            Assert.Equal(TravelStatus.Running, rig.Step(leg));
+        }
+
+        Assert.Equal(NavPathStatus.Found, leg.Runner?.Path?.Status);
+        Assert.Equal(x, leg.Runner!.Path!.Waypoints.First(w => w.Doorway).At.Origin.X, 0.01f);
+    }
+
     private static (uint Cell, Vector3 At) Front(JourneyLegPlanner planner, RungPortal portal, in CellFrame from)
     {
         var (cell, front, _, _) = TravelLeg.HopFront(portal, portal.Cell, from, portal.KeepOffForFront(), (c, a) => LandDefs.IsOutdoorCell(c) || TravelLeg.FrontRoomIn(planner.CellsOf(c), c, a) is { Moved: 0f }); // the hop's own choice (M6 14 m6-14-plaza: a front in a neighbour's clearance is turned round the portal)
@@ -304,6 +327,11 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
             var (goal, keep, request) = FrontLeg(Planner, key, _walker.Position);
             return (new JourneyRunLeg(Planner, this, request, "cell-3", _now, _log), goal, keep);
         }
+
+        public Lifestone.Client.Session.Mage.CharacterPolicy Policy { set => _view.View.State.Policy = value; }
+
+        /// <summary>A leg on foot to a point of a room.</summary>
+        public JourneyRunLeg LegTo(in CellFrame to) => new(Planner, this, new TravelRequest(new TeleportDestination("room", [], new WorldLocation("room", new CellPosition(to.CellId, to.Origin), HasHeight: true, HeadingDegrees: 0), "a room's point"), TravelPurpose.Cell), "room", _now, _log);
 
         /// <summary>One frame in the autopilot host's order (AutopilotHost._Process): the jobs that ended settled, the leg stepped unless a job computes, the queued jobs handed over after; null when the step was held.</summary>
         public TravelStatus? HostStep(JourneyRunLeg leg, Lifestone.Client.Scheduling.ThinkingThread thinking)

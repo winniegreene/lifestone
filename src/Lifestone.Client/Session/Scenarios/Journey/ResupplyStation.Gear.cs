@@ -187,6 +187,7 @@ public sealed partial class ResupplyRun
             foreach (var h in ReviewSigils()) { yield return h; }
         }
         OutfitScoreDesk.For(S.State).Settle(ground); // --outfit-score: its reference pack is worked out while the gear phase appraises and sorts
+        Fighter.WeaponWorth.For(S.State).On(ground, S.Dats, S.SkillTable); // and the hands of one who swings are judged on it
         foreach (var h in AppraiseGear()) { yield return h; }
 
         foreach (var h in KeepGemBuffs()) { yield return h; } // M6 14 (the owner, 2026-11-15): keep Blackmoor's Favor active
@@ -194,7 +195,7 @@ public sealed partial class ResupplyRun
         var judge = Judge(ground);
         foreach (var h in ShedStones(ground, "the visit's start")) { yield return h; }
 
-        foreach (var h in AcademyOil()) { yield return h; } // M6 sprint: the Training Wand made an Academy Wand with the oil she carries, before the caster pick (ResupplyStation.AcademyOil.cs)
+        foreach (var h in UseOils()) { yield return h; } // before the caster pick, which judges what the oil made with the rest (StationLeg.AcademyOil.cs)
 
         foreach (var h in SwapBestCaster(ground, judge, OutfitSkills())) { yield return h; }
 
@@ -333,14 +334,15 @@ public sealed partial class ResupplyRun
         Log(Text($"gear: shoes: '{pick.Name}' 0x{pick.Guid:X8}: {handle.Outcome(Describe)}"));
     }
 
+    /// <summary>What the wear judges look at: all the gear held but what the hands of the role judge (<see cref="RoleHands.Judges"/>).</summary>
     private List<GearCandidate> HeldCandidates()
     {
         var list = new List<GearCandidate>();
         foreach (var item in PackLayout.Items(S.State))
         {
-            if (S.State.Objects.TryGet(item.Guid, out var o) && KeepAsideRule.NeedsAppraisal(o.ItemType))
+            if (S.State.Objects.TryGet(item.Guid, out var o) && KeepAsideRule.NeedsAppraisal(o.ItemType) && SelfEquipJudge.CandidateOf(S.State, o) is var candidate && !RoleHands.Judges(S.State, candidate))
             {
-                list.Add(SelfEquipJudge.CandidateOf(S.State, o));
+                list.Add(candidate);
             }
         }
 
@@ -476,6 +478,12 @@ public sealed partial class ResupplyRun
 
     private IEnumerable<ActionHandle?> SwapBestCaster(HuntingGround ground, SelfEquipJudge judge, IGearSkills skills)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands("the weapon pick")) { yield return h; }
+            yield break;
+        }
+
         var casters = HeldCandidates().Where(c => (c.ItemType & SelfEquipJudge.CasterType) != 0 && S.State.Self.Inventory.Find(c.Guid).Kind != InventoryPlaceKind.Equipped).ToList();
         var choice = judge.BestCaster(casters, SelfEquipJudge.Worn(S.State), skills, out var why);
         Log(why);
@@ -582,6 +590,12 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> RearmHands(SelfEquipJudge judge, string after)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands(after)) { yield return h; }
+            yield break;
+        }
+
         if (HeldCaster.Held(S.State))
         {
             yield break;
@@ -611,6 +625,26 @@ public sealed partial class ResupplyRun
             _noCaster = Text($"the hands hold no caster after {after}: the wield of '{pick.Name}' 0x{pick.Guid:X8} was refused ({on.Outcome(Describe)})");
             Log($"gear: STOP {GearFloor.NoCaster}: {_noCaster}");
         }
+    }
+
+    /// <summary>The weapon and the shield of a role that swings (<see cref="HandsRun"/>). Empty hands fail no trip: the refusal is counted and named, and the start audit and the fight's recovery fill them again.</summary>
+    private IEnumerable<ActionHandle?> FillHands(string at)
+    {
+        var run = new HandsRun();
+        var status = run.Step(S, S.Clock.Now);
+        while (status == HandsStatus.Running)
+        {
+            yield return null;
+            status = run.Step(S, S.Clock.Now);
+        }
+
+        SelfEquips += run.PutOnCount;
+        if ((status == HandsStatus.Failed ? run.Why : run.Gap) is { } missing)
+        {
+            _equipRefused.Add($"hands ({missing})");
+        }
+
+        Log($"gear: hands ({at}): {run.Why}{(run.Gap is { } gap ? "; gap: " + gap : string.Empty)}");
     }
 
     private string? _noCaster;
@@ -932,12 +966,12 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M6 2 b: the gear floor (<see cref="GearFloor"/>) of this trip: its lines join the buy list BESIDE the kit (never <c>supplies.kit</c>), first, so the caster is paid before the stock; the charge line is the caster's mana want
-    /// (<see cref="RefillWornMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>); a missing spare that cannot be bought is the same stop's line, logged, and the trip
+    /// (<see cref="RefillWornMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>), for a role that casts in the field; a missing spare that cannot be bought is the same stop's line, logged, and the trip
     /// goes on (the autopilot's audit is the stop for it, slice e).
     /// </summary>
     private bool PlanFloor(HuntingGround ground)
     {
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(S.State.Policy.Role));
         var unread = new List<string>();
         var plan = GearFloor.Plan(ground, GearFloor.StateOf(S.State, FloorPurse()), floorLevel, _casterWant, SelfEquipJudge.Worn(S.State));
         FloorPlan = plan;
@@ -968,10 +1002,18 @@ public sealed partial class ResupplyRun
 
         if (plan.Stop is { } stop)
         {
-            if (plan.CastersAfter == 0)
+            if (plan.CastersAfter == 0 && S.State.Policy.Role.CastsInTheField)
             {
                 Fail("gear floor: " + stop);
                 return false;
+            }
+
+            if (plan.CastersAfter == 0)
+            {
+                // Without one only his own buffs wait, so it comes after what he sells, his kits and his drinks
+                _restCaster = GearFloor.CheapestCaster(ground) is { } caster ? new ResupplyBuy(new StockLine(caster.Ware.Wcid, caster.Ware.Name, 1, 1, 1), caster.Vendor, 0, 1) { Rest = true } : null;
+                Log("gear floor: " + stop + " (the trip goes on: he fights with a weapon, and what he sells may pay for it)");
+                return true;
             }
 
             Log("gear floor: STOP " + stop + " (one caster is held: the trip goes on; the audit's stop is the autopilot's)");
@@ -1348,9 +1390,6 @@ public sealed partial class ResupplyRun
 
         return left;
     }
-
-    /// <summary>True while the server last said a combat mode (melee, missile or magic), not peace.</summary>
-    private bool InCombatMode() => S.State.Self.Qualities.CombatMode is CombatModes.Melee or CombatModes.Missile or CombatModes.Magic;
 
     /// <summary>
     /// M6 14 (live 2026-11-14: the Fire Sceptre's swap waited two visits in a row in the magic mode): the act between a swap's checks: the station, at home and in a safe moment, asks peace for the swap itself and logs the

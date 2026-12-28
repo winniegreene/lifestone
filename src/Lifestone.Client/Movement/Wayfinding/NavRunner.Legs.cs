@@ -222,7 +222,7 @@ public sealed partial class NavRunner
     {
         var leg = run.Leg;
 
-        // Check before: no hostile creature's awareness holds her (the fight's rule comes first: no jump is taken in a fight).
+        // Check before: no hostile creature's awareness holds her (the fight's rule comes first: no jump is taken in a fight), but for one that fight left standing.
         if (HostileOnHer(here) is { } hostile)
         {
             StopLeg(run, now, LegFightFailure, string.Create(CultureInfo.InvariantCulture, $"creature 0x{hostile.Creature.Guid:X8} stands {hostile.Metres:0.0} m from her, inside its awareness ({hostile.Creature.Radius:0.0} m): no jump is taken in a fight; not taken"));
@@ -236,7 +236,7 @@ public sealed partial class NavRunner
         var weenie = host.Live.Player.Weenie!;
         var trunk = new GhostBody(host.Mirror.World, host.Live, weenie);
         trunk.CopyFrom(host.Live);
-        var plan = PilotLegs.PlanOn(() => new GhostBody(host.Mirror.World, host.Live, weenie), trunk, leg, _body.JumpReachMetres);
+        var plan = PilotLegs.PlanWhereSheStands(() => new GhostBody(host.Mirror.World, host.Live, weenie), trunk, leg, _body.JumpReachMetres);
         run.Plan = plan;
         run.HealthBefore = before;
         var fields = LegPlanFields(run, position, before);
@@ -379,20 +379,20 @@ public sealed partial class NavRunner
             : string.Create(CultureInfo.InvariantCulture, $" (creature walls: {walls.Count}: {string.Join(", ", walls.Take(named).Select(c => string.Create(CultureInfo.InvariantCulture, $"0x{c.Guid:X8} {c.Wall:0.0} m")))}{(walls.Count > named ? " and more" : string.Empty)})");
     }
 
-    /// <summary>The nearest hostile creature whose awareness disc holds her on her storey (the run's creature layer, refreshed here from its feed), or null.</summary>
+    /// <summary>The nearest hostile creature whose awareness disc holds her on her storey (the run's creature layer, refreshed here from its feed), or null. One the walk runs past counts no more.</summary>
     private (NavCreature Creature, float Metres)? HostileOnHer(NavPoint here)
     {
         var me = here.Global;
         if (_creatureFeed is not null)
         {
-            Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal?.Guid ?? 0);
+            Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal?.Sought ?? 0);
         }
 
         (NavCreature Creature, float Metres)? found = null;
         foreach (var c in Creatures.All)
         {
             var metres = Vector2.Distance(me, c.Centre);
-            if (metres < c.Radius && (float.IsNaN(c.Z) || MathF.Abs(c.Z - here.Z) <= NavCreatures.StoreyBandMetres) && (found is null || metres < found.Value.Metres))
+            if (metres < c.Radius && !c.RunPast && (float.IsNaN(c.Z) || MathF.Abs(c.Z - here.Z) <= NavCreatures.StoreyBandMetres) && (found is null || metres < found.Value.Metres))
             {
                 found = (c, metres);
             }
@@ -404,7 +404,7 @@ public sealed partial class NavRunner
     /// <summary>The keys of one plan step, in a player's order: the run key, forward, the turn keys, the jump key (its press charges the bar, its release jumps).</summary>
     private void PressLeg(LegKeys keys)
     {
-        SetRunKey(keys.Run);
+        SetRunKey(keys.Run != _move.RunByDefault);
         SetForward(keys.Forward);
         SetTurn(keys.Turn);
         if (keys.Jump != _legJumpDown)
@@ -477,7 +477,7 @@ public sealed partial class NavRunner
             new("health", health is { } h ? $"{h.Current}/{h.Max}" : "unknown"),
             new("steps", plan.Steps.Count),
             new("bar", plan.Bar.ToString("0.00", CultureInfo.InvariantCulture)),
-            new("run_key", plan.RunKey),
+            new("runs", plan.Runs),
             new("flight_m", plan.FlightMetres.ToString("0.00", CultureInfo.InvariantCulture)),
             new("fall_m", plan.FallMetres.ToString("0.0", CultureInfo.InvariantCulture)),
             new("landing_speed", plan.LandingSpeed.ToString("0.00", CultureInfo.InvariantCulture)),

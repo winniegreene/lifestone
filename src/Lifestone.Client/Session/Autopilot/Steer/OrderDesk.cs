@@ -1166,7 +1166,7 @@ public sealed partial class OrderDesk
 
     /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c>, <c>guid</c> and <c>pieces</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
     private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null, IReadOnlyList<Lifestone.Client.Session.Mage.WornPiece>? away = null) =>
-        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid, away));
+        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive, session.State.Self.Qualities.Gender) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid, away));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));
@@ -1309,7 +1309,7 @@ public sealed partial class OrderDesk
     }
 
     private static SteerReport Report(SteerOrder order, CommandEntry entry, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
-        Make(order, StateOf(entry), entry.Name, entry.Detail, session, logic, utc, EntryEvidence(entry));
+        Make(order, StateOf(entry), entry.Name, entry.Detail, session, logic, utc, EntryEvidence(entry, session));
 
     /// <summary>
     /// An entry's state as a report writes it: every state not final (queued, held, waiting, taken) is <c>running</c> with the entry's own name; an instruction item that the runner ended past its life (cancelled, named
@@ -1326,7 +1326,7 @@ public sealed partial class OrderDesk
         _ => SteerState.Running,
     };
 
-    private static string EntryEvidence(CommandEntry entry) => SteerJson.Text(w =>
+    private static string EntryEvidence(CommandEntry entry, IGameSessionView session) => SteerJson.Text(w =>
     {
         w.WriteStartObject();
         w.WriteString("line", entry.Text);
@@ -1349,7 +1349,7 @@ public sealed partial class OrderDesk
             w.WriteStartArray("lines");
             foreach (var l in entry.Lines)
             {
-                w.WriteStringValue(l);
+                w.WriteStringValue(AutopilotVoice.Of(l, session.State.Self.Qualities.Gender));
             }
 
             w.WriteEndArray();
@@ -1509,7 +1509,7 @@ public sealed partial class OrderDesk
     }
 
     private SteerReport ItemReport(InstructRow row, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
-        Make(row.Id, row.Kind, StateOf(row.Entry), row.Entry.Name, row.Entry.Detail, session, logic, utc, EntryEvidence(row.Entry));
+        Make(row.Id, row.Kind, StateOf(row.Entry), row.Entry.Name, row.Entry.Detail, session, logic, utc, EntryEvidence(row.Entry, session));
 
     private void PostItem(InstructRow row, SteerReport report)
     {
@@ -2186,7 +2186,7 @@ public sealed partial class OrderDesk
         Make(order.Id, order.Kind, state, name, detail, session, logic, utc, evidence);
 
     private static SteerReport Make(string id, string kind, string state, string name, string detail, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, string? evidence = null) =>
-        new(id, kind, state, name, detail, utc, AutopilotHostLogic.LevelOf(session), logic.Scenario?.Ground.Key, logic.Scenario?.Cycle ?? 0, evidence);
+        new(id, kind, state, name, AutopilotVoice.Of(detail, session.State.Self.Qualities.Gender), utc, AutopilotHostLogic.LevelOf(session), logic.Scenario?.Ground.Key, logic.Scenario?.Cycle ?? 0, evidence);
 
     private void WriteStatusIfDue(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
     {
@@ -2299,7 +2299,7 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
         var cycle = scenario?.Cycle ?? 0;
         foreach (var (kind, text) in _held)
         {
-            Emit(kind, text, utc, level, ground, cycle);
+            Emit(kind, AutopilotVoice.Of(text, session.State.Self.Qualities.Gender), utc, level, ground, cycle);
         }
 
         _held.Clear();

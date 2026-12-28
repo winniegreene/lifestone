@@ -134,6 +134,9 @@ public static class DeathLegVerdict
     /// <summary>M6 7 BB: the <c>trip_abort=</c> of a corpse that holds something she needs but lies where the ground's <c>corpse_fetch</c> data does not call it safe (with <c>corpse_recovered=no</c>).</summary>
     public const string TripAbortCellUnsafe = "cell-unsafe";
 
+    /// <summary>The <c>trip_abort=</c> of a corpse in a quest's own place, whose walk asks for more of the buff bot's round than stands (<see cref="Mage.CorpseQuestWalk"/>; with <c>corpse_recovered=no</c>).</summary>
+    public const string TripAbortRoundShort = "round-short";
+
     /// <summary>M6 14 retreat attackers (rule 7): the <c>trip_abort=</c> of a corpse in an approach she cannot survive at her state (<see cref="Vitals.CorpseApproachRule"/>; with <c>corpse_recovered=no</c>): it is not walked to.</summary>
     public const string TripAbortApproach = "approach";
 

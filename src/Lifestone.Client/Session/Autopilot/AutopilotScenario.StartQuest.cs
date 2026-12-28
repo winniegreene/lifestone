@@ -83,7 +83,7 @@ public sealed partial class AutopilotScenario
     {
         if (QuestOf(key) is not { } quest)
         {
-            return "no quest of the catalog has the key";
+            return QuestNotOffered(key) ?? "no quest of the catalog has the key";
         }
 
         if (key == WhisperingBlade.Key && !order && (!_options.QuestsByFile ||
@@ -224,7 +224,7 @@ public sealed partial class AutopilotScenario
         }
 
         var (first, last) = StepRange(steps, quest.Steps.Count);
-        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ladder = _ladder ??= _options.RoleLadder;
         RungBuffRead? buffs = null;
         for (var i = first; i <= last; i++)
         {

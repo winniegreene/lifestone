@@ -416,10 +416,11 @@ public static class OutfitSearch
         void One(int i)
         {
             var cache = new ConcurrentDictionary<string, Lazy<OutfitCandidate>>(StringComparer.Ordinal);
-            var run = Search(profiles[i], pool, worn, dominated, Lit, acting, cache, memo, gang, context.Pinned);
+            Func<OwnedArmour, double?>? lit = profiles[i].Terms.FillsOnGain ? null : Lit;
+            var run = Search(profiles[i], pool, worn, dominated, lit, acting, cache, memo, gang, context.Pinned);
             if (armour == GearJudgeMode.Report)
             {
-                run.Would = Search(profiles[i], pool, worn, dominated, Lit, tie, cache, memo, gang, context.Pinned);
+                run.Would = Search(profiles[i], pool, worn, dominated, lit, tie, cache, memo, gang, context.Pinned);
             }
 
             runs[i] = run;
@@ -449,7 +450,7 @@ public static class OutfitSearch
         foreach (var p in owned.DistinctBy(p => p.Guid))
         {
             var a = p.Piece.Appraisal;
-            if (p.Place != ArmourPlace.Worn && (a is not { IsNotFound: false } || SelfEquipJudge.WieldUnmet(a, context.Skills) is not null || KeepAsideRule.DefenceSkillNeeded(a) is not null))
+            if (p.Place != ArmourPlace.Worn && (a is not { IsNotFound: false } || SelfEquipJudge.WieldUnmet(a, context.Skills) is not null || KeepAsideRule.DefenceSkillNeeded(a, context.GreatJudge?.Plan) is not null))
             {
                 refused++;
                 continue;
@@ -552,8 +553,11 @@ public static class OutfitSearch
         var body = pool.Where(p => IsBody(p) && (p.Piece.Coverage & occupied) == 0
             && ((p.Piece.Coverage & armoured) == 0 || ArmourBase.Level(p.Piece.Appraisal!) > 0));
         // Enumerating by id alone can spend the entire cover budget before reaching the best pair of boots.
+        // One who swings has no equipment points to order by: the strongest armour first.
+        var swings = run.Worn.Sheet.Swing is not null;
         var ordered = profile.Terms.Gear is { } gear
             ? body.OrderByDescending(p => gear.Of([ArmourSetRule.AsWorn(p)], profile.Lore).Total).ThenBy(p => p.Guid)
+            : swings ? body.OrderByDescending(p => ArmourBase.Level(p.Piece.Appraisal!) + ArmorReport.OwnImpenetrability(p.Piece.Appraisal!)).ThenBy(p => p.Guid)
             : body.OrderBy(p => p.Piece.Coverage).ThenBy(p => p.Guid);
         // A newly covered part needs no full suit. It can fill a gap alongside any legal cover of the old parts.
         var places = pool.Where(p => !IsBody(p) || (p.Piece.Coverage & needed) == 0).OrderBy(p => p.Guid).ToList();
@@ -589,7 +593,7 @@ public static class OutfitSearch
             }
 
             var best = Fill(ranked[i], places, Score, lit, tie, start: lockedRest, warm: Warm);
-            if (profile.Terms.Gear is not null)
+            if (profile.Terms.Gear is not null || swings)
             {
                 foreach (var piece in ranked[i])
                 {

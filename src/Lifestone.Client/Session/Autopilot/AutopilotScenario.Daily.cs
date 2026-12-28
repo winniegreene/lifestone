@@ -81,7 +81,7 @@ public sealed partial class AutopilotScenario
 
     private IReadOnlyList<DailySpell> DailyShopping() => _session is { } session
         ? DailyHuntReadiness.Shopping(_options, _context.QuestTimersInUse, session.Clock.Time.GetUtcNow(),
-            session.State, _context.Spells, _ground, _ladder ??= LadderLoader.WarMage)
+            session.State, _context.Spells, _ground, _ladder ??= _options.RoleLadder)
         : [];
 
     /// <summary>The home pass: each daily judged (<see cref="DailyQuests.Judge"/>) and logged; under on, the go-ahead set and each change of a call told on the HUD.</summary>
@@ -101,7 +101,11 @@ public sealed partial class AutopilotScenario
         {
             var task = _options.KillTasks.FirstOrDefault(t => t.Key == key);
             task?.SelectHunt(_options.GroundRules);
-            var quest = task?.Quest ?? QuestCatalog.Get(key);
+            if ((task?.Quest ?? QuestCatalog.For(_options.Role).FirstOrDefault(q => q.Key == key)) is not { } quest)
+            {
+                continue; // not one of the character's quests
+            }
+
             if (task is { InRound: true })
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{DailyQuests.LinePrefix}mode={DailyQuests.Word(mode)} key={key} level={level} call=in-round: its round runs ({task.State}): {(_options.ApproachHolds.GivenUpOf(task.Ground) is null ? "the kill task's own rule hunts and turns it in" : "its ground failed her and is set aside for one buff cycle, so her rung's ground stands")} ({why})"));
@@ -111,7 +115,7 @@ public sealed partial class AutopilotScenario
             var read = _options.QuestsByFile && Picks(level).Refusal(key) is { } word
                 ? new DailyRead(quest, DailyCall.Settings, word, null) // her file's word for the daily (off, command, or once and done) comes before the rule's own reads
                 : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now,
-                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= LadderLoader.WarMage).RequiredCastChance(), task?.Kill.Target?.Wcid));
+                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= _options.RoleLadder).RequiredCastChance(), task?.Kill.Target?.Wcid));
             _log.Info(LogCategory, $"{read.Line(mode, level)} ({why}; her ground {_ground.Key})");
             if (mode != DailyQuestMode.On)
             {

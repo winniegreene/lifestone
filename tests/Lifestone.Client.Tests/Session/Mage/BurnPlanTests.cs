@@ -21,9 +21,12 @@ public sealed class BurnPlanTests
     internal static IBuffProfile Her => BuffProfiles.Climber;
 
     /// <summary>The level III spell of <paramref name="line"/>, of its profile's id, power and duration, on a formula of a Copper Scarab and a Mandrake.</summary>
-    internal static SpellInfo LevelThree(string line)
+    internal static SpellInfo LevelThree(string line) => AtLevel(line, 3);
+
+    /// <summary>As <see cref="LevelThree"/>, of another level.</summary>
+    internal static SpellInfo AtLevel(string line, int level)
     {
-        var spell = Her.LineNamed(line)!.Spells[2];
+        var spell = Her.LineNamed(line)!.Spells[level - 1];
         return WorldActionRig.Spell(spell.Id, SpellType.Enchantment) with
         {
             Name = spell.Name,

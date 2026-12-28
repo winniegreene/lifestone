@@ -73,7 +73,7 @@ public static partial class SteerPicture
 
     // ------------------------------------------------------------------------------------------------ queue
 
-    private static void WriteQueueSheet(Utf8JsonWriter w, CommandRunner? orders)
+    private static void WriteQueueSheet(Utf8JsonWriter w, GameState state, CommandRunner? orders)
     {
         if (orders is null)
         {
@@ -86,12 +86,12 @@ public static partial class SteerPicture
         w.WriteBoolean("runner", true);
         w.WriteNumber("version", orders.QueueVersion);
         w.WriteNumber("edit_version", orders.MembershipVersion); // M7 slice S3: the version a queue edit's expect_version names
-        WriteEntryOrNull(w, "active", orders.Active);
-        WriteEntryOrNull(w, "paused", orders.Paused);
+        WriteEntryOrNull(w, state, "active", orders.Active);
+        WriteEntryOrNull(w, state, "paused", orders.Paused);
         w.WriteStartArray("queued");
         foreach (var entry in orders.Queued)
         {
-            WriteEntry(w, entry);
+            WriteEntry(w, state, entry);
         }
 
         w.WriteEndArray();
@@ -120,7 +120,7 @@ public static partial class SteerPicture
         w.WriteNull("default");
     }
 
-    private static void WriteEntryOrNull(Utf8JsonWriter w, string name, CommandEntry? entry)
+    private static void WriteEntryOrNull(Utf8JsonWriter w, GameState state, string name, CommandEntry? entry)
     {
         if (entry is null)
         {
@@ -129,10 +129,10 @@ public static partial class SteerPicture
         }
 
         w.WritePropertyName(name);
-        WriteEntry(w, entry);
+        WriteEntry(w, state, entry);
     }
 
-    private static void WriteEntry(Utf8JsonWriter w, CommandEntry entry)
+    private static void WriteEntry(Utf8JsonWriter w, GameState state, CommandEntry entry)
     {
         w.WriteStartObject();
         w.WriteString("id", entry.Id);
@@ -143,7 +143,7 @@ public static partial class SteerPicture
         w.WriteBoolean("person", entry.Person);
         w.WriteString("state", StateWord(entry.State));
         w.WriteString("name", entry.Name);
-        w.WriteString("detail", entry.Detail);
+        WriteSentence(w, state, "detail", entry.Detail);
         w.WriteString("group", entry.Group); // M7 slice S3: an instruction item's envelope, its place in it, its writer, its dedupe key and its own life (null for a lone command)
         w.WriteNumber("item", entry.Item);
         w.WriteString("by", entry.By);
@@ -453,10 +453,10 @@ public static partial class SteerPicture
             w.WriteNumber("id", entry.Id);
             w.WriteString("kind", Word(entry.Kind));
             w.WriteString("source", Word(entry.Source));
-            w.WriteString("summary", entry.Summary);
+            WriteSentence(w, session.State, "summary", entry.Summary);
             w.WriteString("outcome", Word(entry.Outcome.Kind));
             w.WriteNumber("code", entry.Outcome.Code);
-            w.WriteString("detail", entry.Outcome.Detail);
+            WriteSentence(w, session.State, "detail", entry.Outcome.Detail);
             w.WriteNumber("ms", Math.Round(entry.Milliseconds, 1));
             w.WriteString("utc", SteerJson.Utc(utc.AddSeconds(-(now - entry.CompletedAt))));
             w.WriteBoolean("rate_limited", entry.RateLimited);

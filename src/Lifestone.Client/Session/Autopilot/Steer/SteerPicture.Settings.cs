@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.Session.Autopilot.Steer;
 
@@ -14,7 +15,8 @@ public static partial class SteerPicture
     /// word, each quest's word in force (<c>quests</c>: the file's word, level or range, or today's word for a quest it does not list), and every line kept out (<c>problems</c>: line, kind, text). With no file read by this run's host, <c>file</c> is null and a note says why.
     /// </summary>
     /// <param name="live">The run's settings file, or null.</param>
-    public static string SettingsSheet(AutopilotSettingsLive? live) => SteerJson.Text(w =>
+    /// <param name="gender">The character's gender, for the words of a line kept out (<see cref="AutopilotVoice"/>).</param>
+    public static string SettingsSheet(AutopilotSettingsLive? live, int gender) => SteerJson.Text(w =>
     {
         w.WriteStartObject();
         w.WriteString("section", SettingsSection);
@@ -79,7 +81,7 @@ public static partial class SteerPicture
 
         w.WriteEndObject();
         w.WriteStartObject("quests");
-        foreach (var (key, first) in AutopilotSettingsFile.QuestDefaults())
+        foreach (var (key, first) in AutopilotSettingsFile.QuestDefaults(live.Rules.Policy.Role))
         {
             w.WriteString(key, settings.QuestsNow.Contains(key) ? AutopilotSettingsFile.NowWord : settings.QuestLevelsOf(key)?.ToString() ?? AutopilotSettingsFile.Word(settings.Quests.TryGetValue(key, out var use) ? use : first));
         }
@@ -91,7 +93,7 @@ public static partial class SteerPicture
             w.WriteStartObject();
             w.WriteNumber("line", problem.Line);
             w.WriteString("kind", problem.Kind.ToString());
-            w.WriteString("text", problem.Text);
+            w.WriteString("text", AutopilotVoice.Of(problem.Text, gender));
             w.WriteEndObject();
         }
 

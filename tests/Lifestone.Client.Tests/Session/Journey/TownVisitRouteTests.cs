@@ -57,6 +57,22 @@ public sealed class TownVisitRouteTests
         Assert.Equal([TownStopPhase.Answer, TownStopPhase.Rest, TownStopPhase.Notes], route.Select(s => s.Phase));
     }
 
+    /// <summary>The healer buys loot as the jeweler does, and the walk begins beside him. What he sells a swordsman to heal with waits for the coin of both, so the jeweler comes first. Another ware that waits moves him nowhere.</summary>
+    [Theory]
+    [InlineData(RemedyKind.Stamina, "Monyra the Jeweler", "Thelnoth Cort the Healer")]
+    [InlineData(null, "Thelnoth Cort the Healer", "Monyra the Jeweler")]
+    public void A_healer_whose_drinks_wait_for_the_coin_comes_after_the_buyers_of_the_loot(RemedyKind? remedy, string first, string second)
+    {
+        var healer = Named("Thelnoth Cort the Healer");
+        var needs = new List<TownStopNeed>
+        {
+            new(healer, [Buy(379, 20) with { Rest = true, Remedy = remedy }], Trade: true),
+            new(Named("Monyra the Jeweler"), [], Trade: true),
+        };
+
+        Assert.Equal([first, second], TownVisitRoute.Plan(needs, ResupplyPlanner.WorldMetres(healer.StopCell, healer.StopPoint ?? healer.Point)).Select(s => s.Vendor.Name));
+    }
+
     [Fact]
     public void The_peas_buyer_comes_first_among_the_stops_that_need_no_answer_and_each_vendor_is_one_stop()
     {

@@ -210,7 +210,7 @@ public sealed partial class ChatCommands
         // S05: the autopilot's help, ?, status and clear answer first while one is wired (docs/commands.md); retail's rows answer when it returns null.
         if (Autopilot is { } pilot && name.ToLowerInvariant() is "help" or "?" or "status" or "clear" && pilot.Command(name.ToLowerInvariant(), trimmed) is { } pilotLines)
         {
-            return new ChatCommandResult { Lines = [.. pilotLines.Select(l => new ChatCommandLine(ChatTextTypes.System, l))], ClientHandled = true };
+            return AutopilotLines(pilotLines);
         }
 
         switch (name.ToLowerInvariant())
@@ -249,7 +249,7 @@ public sealed partial class ChatCommands
         // The autopilot's orders (the command registry): after the client's own commands, before the channels and retail's unbuilt names (help, status and clear answer the autopilot while one is wired).
         if (Autopilot?.Command(name.ToLowerInvariant(), trimmed) is { } orderLines)
         {
-            return new ChatCommandResult { Lines = [.. orderLines.Select(l => new ChatCommandLine(ChatTextTypes.System, l))], ClientHandled = true };
+            return AutopilotLines(orderLines);
         }
 
         // S05: the rest of retail's table, then DoChannelCommand, then the whole line as Talk with its first character turned into '@' (ChatCommands.Table.cs).
@@ -311,9 +311,14 @@ public sealed partial class ChatCommands
     private static string JoinArgsAsName(string[] args) => Join(args).TrimStart('+');
 
     // M5 7 D145: /stop and /auto are the client's; nothing goes to the server (no handle), and the answer is a local system line.
-    private ChatCommandResult AutopilotLine(Func<IAutopilotChatControls, string> run) => Autopilot is { } controls
-        ? new ChatCommandResult { Lines = [new ChatCommandLine(ChatTextTypes.System, run(controls))], ClientHandled = true }
-        : Lines(ChatTextTypes.System, NoAutopilotLine);
+    private ChatCommandResult AutopilotLine(Func<IAutopilotChatControls, string> run) => Autopilot is { } controls ? AutopilotLines([run(controls)]) : Lines(ChatTextTypes.System, NoAutopilotLine);
+
+    /// <summary>What the autopilot answers to a typed line, in the words for the character's gender (<see cref="AutopilotVoice"/>).</summary>
+    private ChatCommandResult AutopilotLines(IReadOnlyList<string> said)
+    {
+        var gender = State?.Invoke().Self.Qualities.Gender ?? 0;
+        return new ChatCommandResult { Lines = [.. said.Select(l => new ChatCommandLine(ChatTextTypes.System, AutopilotVoice.Of(l, gender)))], ClientHandled = true };
+    }
 
     private static ChatCommandResult Lines(int type, string text, bool clientHandled = false) => new() { Lines = [new ChatCommandLine(type, text)], ClientHandled = clientHandled };
 

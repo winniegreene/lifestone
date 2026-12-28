@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
@@ -108,11 +109,18 @@ public sealed class RatingPlay
     private volatile Report? _report;
 
     public GroundExperience? Experience { get; init; }
-    private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent);
+    private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent, HandsSeen Hands, (int Others, int Own) Ending);
     private Inputs? _inputs;
     private EquippedItem[] _worn = [];
     private bool _wasHome;
     private double _settleUntil;
+    private double _handsSince = double.NaN;
+    private bool _handsGivenUp;
+
+    /// <summary>The most seconds a pass waits for what his hands hold and what he wears (<see cref="HandsSeen.Waits"/>): what one half of a caster swap may take.</summary>
+    public const double HandsWaitSeconds = CasterSwap.MaxHalfSeconds;
+
+    public const string HandsTodo = "TODO(rating-hands-wait)";
 
     /// <summary>How many maps this run built from the dats, and their summed time.</summary>
     public (int Maps, double Milliseconds) Built => _rating.Built;
@@ -132,6 +140,21 @@ public sealed class RatingPlay
     /// <summary>Her settings file's <c>gates = ignore</c> (<see cref="GroundPickRule.Decide"/>'s <c>gatesIgnored</c>): no survive verdict and no portal limit passes a ground over.</summary>
     public bool GatesIgnored { get; set; }
 
+    /// <summary>The run's buff options, for the two margins of <see cref="LineMargins"/>.</summary>
+    public BuffOptions Buff { get; init; } = new();
+
+    /// <summary>Whether the run asks the buff bot for its round (<see cref="Autopilot.AutopilotOptions.BuffBot"/>): nobody else renews a line that is not his own.</summary>
+    public bool AsksBuffBot { get; init; } = true;
+
+    /// <summary>
+    /// The seconds a line has to last to count in the sheet a hunt is picked by. In town he sets off for a hunt that outlasts every line nothing renews before he is home again: his own, which his mana does not, and one of another's when he
+    /// asks no bot. The bot renews its own once they are under the re-buff margin. In his ground both serve him until the margin at which a fight recasts without a lull. 0, every line counts, for a role that casts: her own pass renews at
+    /// her own level.
+    /// </summary>
+    private HerSheetLive.LineMargins LineMargins(bool swings, bool settingOff) =>
+        !swings ? default : settingOff ? new(AsksBuffBot ? Buff.RebuffMarginSeconds : BuffOptions.OneBuffCycleSeconds, BuffOptions.OneBuffCycleSeconds, _rating.Tables?.Tables.Spell) : new(Buff.HardMarginSeconds, Buff.HardMarginSeconds, _rating.Tables?.Tables.Spell);
+
+    private (int Others, int Own) _toldEnding;
     private int _passes;
     private bool _again;
 
@@ -208,11 +231,14 @@ public sealed class RatingPlay
         }
 
         var q = state.Self.Qualities;
+        var hands = SwingSheetLive.SeenOf(state);
+        var margins = LineMargins(hands.Swings, settingOff);
+        var ending = HerSheetLive.Ending(state, now, margins);
         if (_mode == RatingPlayMode.On && q.IsKnown)
         {
             // The immutable registry changes on a replacement enchantment too.
             // Do not start a map pass per spell while a buff service is casting.
-            var inputs = new Inputs(q.Level, today, q.TotalExperience - q.AvailableExperience, state.Self.Spellbook.Count, q.Enchantments, Experience?.Recent);
+            var inputs = new Inputs(q.Level, today, q.TotalExperience - q.AvailableExperience, state.Self.Spellbook.Count, q.Enchantments, Experience?.Recent, hands, ending);
             var equipped = state.Self.Inventory.Equipped;
             var changedGear = settingOff && !EquipmentMatches(equipped);
             if (changedGear)
@@ -222,7 +248,7 @@ public sealed class RatingPlay
             if (_inputs is { } previous && _passes > 0 && (previous != inputs || changedGear || (settingOff && !_wasHome)))
             {
                 _again = true;
-                _settleUntil = previous.Buffs != inputs.Buffs || changedGear ? now + 1 : now;
+                _settleUntil = previous.Buffs != inputs.Buffs || previous.Hands != inputs.Hands || previous.Ending != inputs.Ending || changedGear ? now + 1 : now;
             }
             _inputs = inputs;
             _wasHome = settingOff;
@@ -264,12 +290,18 @@ public sealed class RatingPlay
         }
 
         var start = _passes == 0 && (_mode == RatingPlayMode.Report || _startAsked);
-        if (_pass is null && (start || buffCycles > _ratedCycle || _again) && state.Self.Qualities.IsKnown)
+        if (_pass is null && (start || buffCycles > _ratedCycle || _again) && state.Self.Qualities.IsKnown && !WaitsForHands(hands, now))
         {
             var at = buffCycles > _ratedCycle ? AtBuffCycle : start ? AtRunStart : AtAskedAgain;
             (_again, _ahead, _last) = (false, null, null);
             var started = _clock.GetTimestamp();
-            var sheet = HerSheetLive.FromState(state, tables.Tables, now);
+            if (ending != _toldEnding)
+            {
+                _toldEnding = ending;
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: {ending.Others} of the {q.Enchantments.Length} lines on him are another's and end within {margins.Others:0} s: this pick counts none of them; {ending.Own} are his own, end within {margins.Own:0} s and his mana does not renew them: nor of these"));
+            }
+
+            var sheet = HerSheetLive.FromState(state, tables.Tables, now, ending != default ? HerSheetLive.Lasting(state, now, margins) : null);
             var grounds = _grounds();
             var held = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var g in grounds)
@@ -320,6 +352,38 @@ public sealed class RatingPlay
 
         _pass = null;
         _job = _rating.RunPick(() => Finish(pass, tables));
+    }
+
+    /// <summary>
+    /// True while a pass waits for what his hands hold: with a wand in them, or a sword the server has not shown, no kind has a figure and the pick would be none. Past <see cref="HandsWaitSeconds"/> he is rated as he stands, and what
+    /// is seen later rates him again.
+    /// </summary>
+    private bool WaitsForHands(in HandsSeen hands, double now)
+    {
+        if (hands.Waits is not { } why)
+        {
+            (_handsSince, _handsGivenUp) = (double.NaN, false);
+            return false;
+        }
+
+        if (double.IsNaN(_handsSince))
+        {
+            _handsSince = now;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: waits: {why}: his sheet is read once that is over, {HandsWaitSeconds:0} s at most"));
+        }
+
+        if (now - _handsSince < HandsWaitSeconds)
+        {
+            return true;
+        }
+
+        if (!_handsGivenUp)
+        {
+            _handsGivenUp = true;
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: {HandsTodo}: after {HandsWaitSeconds:0} s {why}: he is rated as he stands, and again when that changes"));
+        }
+
+        return false;
     }
 
     private void Finish(Pass pass, RatingTables tables)
@@ -384,7 +448,7 @@ public sealed class RatingPlay
         ArgumentNullException.ThrowIfNull(embedded);
         var wcids = maps.SelectMany(m => m.Map.Map?.Slots.Select(s => s.Wcid)
             ?? m.Ground.Outdoor?.Creatures.Select(c => c.Wcid) ?? []);
-        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
+        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }).AtLivePace();
         var plans = new Dictionary<string, IReadOnlySet<uint>>(StringComparer.Ordinal);
         var rated = new List<RatedGround>(maps.Count);
         foreach (var (ground, read) in maps)
@@ -402,7 +466,7 @@ public sealed class RatingPlay
         }
 
         var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored, incumbent);
-        return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans } : pick, rated, her);
+        return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans, HuntPulls = rated.Where(r => r.LargestPull is not null).ToDictionary(r => r.Key, r => r.LargestPull!.Value, StringComparer.Ordinal) } : pick, rated, her);
     }
 
     /// <summary>

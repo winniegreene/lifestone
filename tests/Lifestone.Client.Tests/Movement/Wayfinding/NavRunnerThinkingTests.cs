@@ -147,6 +147,25 @@ public sealed class NavRunnerThinkingTests
     }
 
     [Fact]
+    public void A_run_started_again_in_the_frame_that_asked_for_its_plan_takes_that_plan_back()
+    {
+        using var thinking = new ThinkingThread(new RecordingLogSink());
+        var rig = new S5Rig(50f, 50f, heading: 0f, new NavRunnerOptions { Thinking = thinking });
+        var map = Map(Flat(MovementTestKit.Block.LandBlockId));
+        rig.Paths.Map = map;
+        rig.Runner.Start(S5Rig.To(50f, 80f), rig.Body.Now);
+        rig.Runner.Step(rig.Body.Now);
+        Assert.True(thinking.Computing && map.IsLent, "the step asked for a plan");
+
+        rig.Runner.Start(S5Rig.To(60f, 80f), rig.Body.Now);
+
+        Assert.False(thinking.Computing || map.IsLent, "nobody waits for that plan");
+        Assert.Equal(NavRunState.Arrived, RunFor(rig, thinking, 30));
+        Assert.Equal(1, rig.Paths.PlanCalls);
+        Assert.True(Vector2.Distance(rig.Body.Xy, new Vector2(60f, 80f)) <= NavGoal.DefaultStopTolerance + 0.15f, $"stopped at {rig.Body.Xy}");
+    }
+
+    [Fact]
     public void A_plan_never_handed_over_fails_the_run_by_name_and_gives_the_map_back()
     {
         using var thinking = new ThinkingThread(new RecordingLogSink());

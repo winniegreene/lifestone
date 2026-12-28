@@ -1,6 +1,8 @@
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Threat;
+using Lifestone.Tests.Shared.Net;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -51,5 +53,28 @@ public sealed partial class FightScenarioTests
         var decided = r.Log.Lines.First(l => l.Contains("decide: ", StringComparison.Ordinal) && l.Contains(" on Tusker Guard 0x80001003 ", StringComparison.Ordinal));
         Assert.Contains("(health 100 % unknown, 12 m", decided, StringComparison.Ordinal);
         Assert.Contains("| chosen Debuff ", decided, StringComparison.Ordinal);
+    }
+
+    /// <summary>A weapon's blow is told by the name alone too. It comes off the creature the server holds for him, never off another of the name, and a blow at another name comes off neither.</summary>
+    [Fact]
+    public void A_blow_comes_off_the_creature_the_server_holds_for_him()
+    {
+        var r = new Rig();
+        r.Add(TuskerGuid, TuskerGuard, FloorCell, 48, "Tusker Guard");
+        r.Add(SecondTuskerGuid, TuskerGuard, FloorCell, 32, "Tusker Guard");
+        var scenario = r.Scenario(new FakeWalk());
+        for (var i = 0; i < 800 && scenario.LiveHealth.Selected == 0; i++)
+        {
+            r.Frame(scenario); // until the fight has picked its creature: from then on it hears the blows
+        }
+
+        SwingHold.Of(r.View).Ask(new ActionHandle(1, ActionKind.Attack, ActionSource.Test, "the test's attack", 0), TuskerGuid, 1);
+
+        foreach (var name in new[] { "Tusker Guard", "Drudge Skulker" })
+        {
+            r.R.Server((p, s) => AceM3Writers.AttackerNotification(p, s, name, 1, 0.1, 40, false, 0));
+        }
+
+        Assert.Equal((40.0, 0.0), (scenario.LiveHealth.DealtSince(TuskerGuid), scenario.LiveHealth.DealtSince(SecondTuskerGuid)));
     }
 }

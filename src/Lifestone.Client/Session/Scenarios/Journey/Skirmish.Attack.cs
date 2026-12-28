@@ -61,7 +61,14 @@ internal sealed partial class Skirmish
                 continue;
             }
 
-            if (_attackers.Count > 1 && (Bolt(a.Wcid, out _, out _) is not { } bolt
+            if (Swings)
+            {
+                if (!SwingReachOf(a.Guid).InReach)
+                {
+                    continue; // he fights what he can swing at from where he stands before what he must walk to
+                }
+            }
+            else if (_attackers.Count > 1 && (Bolt(a.Wcid, out _, out _) is not { } bolt
                 || PlanarMetres(a.Guid, a.Metres) > SpellReach(bolt)
                 || !ShotLedger.CanAim(S, bolt.Id, a.Guid)))
             {
@@ -73,6 +80,11 @@ internal sealed partial class Skirmish
         }
 
         var chosen = keep ? current : _targets.First(S, S.Clock.Now, _clear, SideOf, out _);
+        if (chosen == 0 && Swings && _attackers.Exists(a => a.Guid == current))
+        {
+            chosen = current; // the one he walks to
+        }
+
         if (chosen == 0 && fallback)
         {
             return true; // the normal blocked-shot, range and Life Magic rules still own this target
@@ -87,6 +99,11 @@ internal sealed partial class Skirmish
     {
         var wcid = o.Weenie.WeenieClassId;
         var health = ThreatBoard.For(session).Health.Read(o.Guid, clock);
+        if (Swings)
+        {
+            return _targets.Side(session, clock, o, health.Health, _swingSide?.At(session, wcid, clock).Choice?.DamagePerSecond ?? 0, Context.AttackTimes ?? CreatureAttackTimes.For(Context.Dats));
+        }
+
         var defence = host.Kinds.Of(wcid, o.Name ?? "creature").MagicDefence ?? 0;
         var bolt = CombatTargets.BestBolt(session.State, wcid, id => Context.Spells.GetValueOrDefault(id), id => _boltsRefused.Contains(id) || _permanentRefusals.Contains(id), cap: BoltCap);
         return _targets.Side(session, clock, o, health.Health, defence, bolt?.Expected ?? 0,

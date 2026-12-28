@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Metres">Her planar straight-line distance to the walk's goal when the walk was stopped.</param>
 /// <param name="Casts">The fight-back's casts.</param>
 /// <param name="Kills">The fight-back's kills.</param>
-/// <param name="RouteMetres">The land's route metres left to the goal then (<see cref="WalkStops.RouteLeft"/>); null when no route was known.</param>
+/// <param name="RouteMetres">The metres of way left to the goal then: the land's (<see cref="WalkStops.RouteLeft"/>), or a dungeon's rooms'; null when no way was known.</param>
 public readonly record struct WalkStop(double Metres, int Casts, int Kills, double? RouteMetres = null);
 
 /// <summary>The rule's answer: retreat or fight on, in words with its numbers.</summary>

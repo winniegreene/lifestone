@@ -69,11 +69,17 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     void ISkirmishHost.Log(string text) => Log(text);
 
+    double ISkirmishHost.HeldSeconds => HeldSeconds;
+
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
     uint ISkirmishHost.RefusalSince(int mark) => ChatRefusalSince(mark);
 
     IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => ReadyMagic();
+
+    IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => ReadyToFight();
+
+    void ISkirmishHost.Say(string sentence) => Say(sentence);
 
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => []; // the kill goes to peace after its loot (KillAndLoot) and the defence after its fight (DefendIfAttacked), as before
 
@@ -110,6 +116,12 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
         return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(_armedSeen && guid == _armed ? "in reach (the quest's hunt)" : guid == _laneTarget ? "in her way: it stands where the walk's plan cannot go round" : StepsCreature(guid) ? "the step's creature" : PulledNow(guid) ? "of the group she pulls (M6 aggro reach)" : "an attacker (M5 D88)")}");
     }
+
+    Autopilot.FightCause ISkirmishHost.StopsFor(uint guid) =>
+        guid == _laneTarget || PulledNow(guid) ? Autopilot.FightCause.InTheWay
+        : _armedSeen && guid == _armed ? Autopilot.FightCause.InSight
+        : StepsCreature(guid) ? Autopilot.FightCause.TheQuest
+        : Autopilot.FightCause.Attacked;
 
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
 
@@ -220,9 +232,21 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         LeftRelease.Release(_left, _released,
             left => (left.ForRange, _attackers.TryGetValue(left.Name, out var heard)
                 && LeftRelease.AttackedAgain(left.At, left.Attacks, heard.When, Threat.ThreatBoard.For(S).Find(left.Name)?.Attacks ?? 0), left.Reach),
-            guid => Skirmish.PlanarMetres(guid, double.NaN),
+            Skirmish.MetresToLeft,
             (guid, left) => Log(string.Create(CultureInfo.InvariantCulture, $"kill: '{left.Name}' 0x{guid:X8} was left {S.Clock.Now - left.At:0.0} s ago ({left.Why}) but attacked her again from within {left.Reach:0.#} m: it is no longer left (M6 14 caught on the run)")),
             new SharedRelease<LeftByFight>(left => left.Name, guid => S.State.Objects.TryGet(guid, out var o) && HostileReach.Names(o.Motion, S.State.Self.Guid)));
+
+    /// <summary>
+    /// <see cref="ReleaseLeft"/> for a role that swings, wherever a step looks for its attacker: one he ran past that comes into his reach and hits him stops his walk, as on a trip. For a caster only a fight-back asks it
+    /// (<see cref="NextToFight"/>).
+    /// </summary>
+    private void ReleaseSwingable()
+    {
+        if (_left.Count > 0 && S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            ReleaseLeft();
+        }
+    }
 
     /// <summary>The step's failure for a way out the skirmish set due (see the class).</summary>
     private static string KillFailure(string why) => why switch
@@ -236,14 +260,22 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// The kill of one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the defence against the attackers only, with the skirmish casting (see the class). Each turn: an attacker on her is fought first; else
     /// the step's creature is found, walked to and handed over for the shot check; the skirmish fights until none is left to fight or its way out is due (the step's failure by name).
     /// </summary>
-    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds)
+    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds, bool waits)
     {
-        foreach (var h in ReadyMagic()) { yield return h; }
+        foreach (var h in ReadyToFight()) { yield return h; }
 
-        var spell = Skirmish.BoltFor(wcid, out var bolt, out var lack);
-        Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
-        Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
-        Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            Log($"kill: the hands hold {RoleHands.Names(S.State)}; the skirmish swings (the swing is chosen again for each target)");
+        }
+        else
+        {
+            var spell = Skirmish.BoltFor(wcid, out var bolt, out var lack);
+            Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
+            Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
+            Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
+        }
+
         var deadline = S.Clock.Now + seconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
         var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take
@@ -272,6 +304,12 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     var target = NearestLiving(wcid, cell, near);
                     if (target == 0)
                     {
+                        if (!waits)
+                        {
+                            Log($"kill: no living {name} ({wcid}) stands within {SearchMetres:0} m of the point: the kill is over");
+                            yield break;
+                        }
+
                         Log($"kill: no living {name} ({wcid}) within {SearchMetres:0} m of the point; waiting up to {RespawnSeconds:0} s for one");
                         foreach (var h in Until(() => NearestLiving(wcid, cell, near) != 0 || LiveAttacker() != 0, RespawnSeconds)) { yield return h; }
 

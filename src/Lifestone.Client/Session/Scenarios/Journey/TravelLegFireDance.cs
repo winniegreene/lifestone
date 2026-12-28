@@ -30,7 +30,7 @@ internal abstract partial class TravelLeg
         }
 
         var defence = Kinds.Of(wcid, name).MagicDefence ?? 0; // M6 16 E1e: the bestiary's; a kind it holds no Magic Defense for is 0 as before, named once a kind a leg (LegKindRead)
-        var known = new KnownTargetHealth(guid, wcid, name, max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}, health drain resistance {DrainResist.Of(wcid):0.##}"), S.State.Chat.Total);
+        var known = new KnownTargetHealth(guid, wcid, name, max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}, health drain resistance {DrainResist.Of(wcid):0.##}"), S.State.Chat.Total, Fighter.BlowLog.Of(S).Total);
         Context.Facts.FightBackTarget = known;
         var health = PictureHealth.Points(ThreatBoard.For(S).Health, known, S.State, S.Clock.Now, out var read); // M6 16 Q5: the one picture
         return "its health as data: " + PictureHealth.Words(known, health, in read, S.State);

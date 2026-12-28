@@ -259,14 +259,14 @@ public sealed class ErrandLapseTests(ITestOutputHelper output)
         Assert.False(BuffLapseRule.KeepFromStart([new(BotLine("Armor Self"), false, 0)], QuestStation.FightExpectedSeconds)); // none stands on her: the margin's ask is the rule
 
         var self = new SelfState();
-        Assert.False(BuffLapseRule.BookCasts(self, "Armor Self")); // the book is not read
+        Assert.False(BuffLapseRule.BookCasts(self, "Armor Self", BuffProfiles.Climber)); // the book is not read
         self.Spellbook.IsKnown = true;
         self.Spellbook.Learn(LevelSix("Armor Self").Id);
-        Assert.False(BuffLapseRule.BookCasts(self, "Armor Self")); // its school is not trained
+        Assert.False(BuffLapseRule.BookCasts(self, "Armor Self", BuffProfiles.Climber)); // its school is not trained
         self.Qualities.Skills[MageTemplate.LifeMagic] = new SkillDesc(MageTemplate.LifeMagic, 21, 1, 2u, 0, 0u, 0, 0); // Armor Self is a Life Magic line
-        Assert.True(BuffLapseRule.BookCasts(self, "Armor Self"));
-        Assert.False(BuffLapseRule.BookCasts(self, "Focus Self")); // no level in the book
-        Assert.False(BuffLapseRule.BookCasts(self, Uncovered)); // no line of hers
+        Assert.True(BuffLapseRule.BookCasts(self, "Armor Self", BuffProfiles.Climber));
+        Assert.False(BuffLapseRule.BookCasts(self, "Focus Self", BuffProfiles.Climber)); // no level in the book
+        Assert.False(BuffLapseRule.BookCasts(self, Uncovered, BuffProfiles.Climber)); // no line of hers
     }
 
     [Fact]
@@ -278,12 +278,12 @@ public sealed class ErrandLapseTests(ITestOutputHelper output)
         self.Spellbook.IsKnown = true;
         self.Qualities.Skills[MageTemplate.CreatureEnchantment] = new SkillDesc(MageTemplate.CreatureEnchantment, 21, 1, 2u, 0, 0u, 0, 0);
 
-        var before = BuffLapseRule.Of(reads, line => BuffLapseRule.BookCasts(self, line));
+        var before = BuffLapseRule.Of(reads, line => BuffLapseRule.BookCasts(self, line, BuffProfiles.Climber));
         Assert.Equal((0, 2, "Focus Self"), (before.Own, before.BotOnly, before.BotLine)); // the warning's case: nothing of hers covers it
 
         self.Spellbook.Learn(LevelSix("Focus Self").Id); // the scroll the every-spell rule bought, read
-        var after = BuffLapseRule.Of(reads, line => BuffLapseRule.BookCasts(self, line));
-        Assert.True(BuffLapseRule.BookCasts(self, "Focus Self")); // the guard the errand's warning reads (AutopilotScenario.ErrandUncoveredLines)
+        var after = BuffLapseRule.Of(reads, line => BuffLapseRule.BookCasts(self, line, BuffProfiles.Climber));
+        Assert.True(BuffLapseRule.BookCasts(self, "Focus Self", BuffProfiles.Climber)); // the guard the errand's warning reads (AutopilotScenario.ErrandUncoveredLines)
         Assert.Equal((1, "Focus Self", 1, Uncovered), (after.Own, after.OwnLine, after.BotOnly, after.BotLine)); // hers now; only a line of no profile of hers is still warned
     }
 

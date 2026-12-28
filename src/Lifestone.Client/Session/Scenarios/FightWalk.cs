@@ -117,6 +117,12 @@ public interface IFightWalk : IDisposable
         return false;
     }
 
+    /// <summary><see cref="BeginLegTo"/> to a spot beside <paramref name="creature"/>, which the way there does not keep clear of (<see cref="NavGoal.Beside"/>). The default forgets who stands there.</summary>
+    bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description) => BeginLegTo(session, now, in goal, out description);
+
+    /// <summary>True when the way on foot between two cells is far round (<see cref="GroundTour.FarRound"/>). The default is false (a walk with no rooms).</summary>
+    bool FarRound(uint from, uint to) => false;
+
     /// <summary>
     /// M5 7 P7i: makes the floor round <paramref name="at"/> costly for the walk's planner until <paramref name="until"/> (the fight's clock; <see cref="RoomPatches"/>), so its plans go round the spot where walks stuck while
     /// another way exists. The default marks nothing: false, with <paramref name="description"/> naming why.
@@ -447,7 +453,8 @@ public sealed class RunnerLegs
     /// <param name="clock">The session clock (the leg's time limit).</param>
     /// <param name="description">What the leg is; or why none was planned.</param>
     /// <returns>False when no walk of the room graph joins the player's cell and the spot's.</returns>
-    public bool BeginTo(NavRunner runner, in CellFrame from, in CellFrame goal, double now, double clock, out string description)
+    /// <param name="creature">The creature the spot is beside, or 0.</param>
+    public bool BeginTo(NavRunner runner, in CellFrame from, in CellFrame goal, double now, double clock, out string description, uint creature = 0)
     {
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
@@ -467,10 +474,15 @@ public sealed class RunnerLegs
         _active = true;
         _spot = true;
         _pacing.BeginWalk(now);
-        runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(goal), goal.CellId) with { StopTolerance = _ground.Walk.StopWithinMetres }, now);
+        runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(goal), goal.CellId) with { StopTolerance = _ground.Walk.StopWithinMetres, Beside = creature }, now);
         description = $"leg {Legs} from 0x{from.CellId:X8} to the spot in 0x{goal.CellId:X8} on the runner (the room graph)";
         return true;
     }
+
+    private Func<uint, uint, bool>? _farRound;
+
+    /// <summary><see cref="GroundTour.FarRound"/> of the walk's rooms.</summary>
+    public bool FarRound(uint from, uint to) => (_farRound ??= GroundTour.FarRound(_rooms))(from, to);
 
     /// <summary>Plans and starts the leg to the next waypoint of the tour from <paramref name="from"/>.</summary>
     /// <param name="runner">The runner to run it on (made by the walk; restarted for each leg).</param>
@@ -1124,7 +1136,13 @@ public sealed class GroundWalk : IFightWalk
     public bool AvoidSpot(in CellFrame at, double until, out string description) => _legs.AvoidSpot(in at, until, out description);
 
     /// <inheritdoc/>
-    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description)
+    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => BeginLegBeside(session, now, in goal, 0, out description);
+
+    /// <inheritdoc/>
+    public bool FarRound(uint from, uint to) => _legs.FarRound(from, to);
+
+    /// <inheritdoc/>
+    public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description)
     {
         PlaceWhereSheStands(session);
         if (_walker is null || !_placed)
@@ -1135,7 +1153,7 @@ public sealed class GroundWalk : IFightWalk
 
         var from = _walker.Position;
         PlateCrossingPrice.Apply(_planner, _ground, session, _log, _plateCrossingLines);
-        return _legs.BeginTo(_runner!, in from, in goal, now, session.Clock.Now, out description);
+        return _legs.BeginTo(_runner!, in from, in goal, now, session.Clock.Now, out description, creature);
     }
 
     /// <inheritdoc/>

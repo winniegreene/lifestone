@@ -13,14 +13,14 @@ namespace Lifestone.Client.Session.Housing;
 /// (<c>price-short</c>, every short line named). A refusal is a named stop.</item>
 /// <item>For each dwelling of the block in order: the way to its guardian's place (<see cref="HouseLeg.TripToPlaceOf"/>: for 1423 at Mire Hill, the Town Network, Sawato and the Mire Hill Portal), the walk to the guardian
 /// and the Use (the window opens); an owned dwelling is passed by (<c>recovery=next-house</c>), and so is one whose way a creature she cannot beat stands on (the walk's <c>deadly-on-route</c>; on the last dwelling it fails the
-/// step by that name, <c>hop:aggro:deadly-on-route</c>); all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the file lists three of the block's houses). The pane
-/// filled from the packs, its lines logged; Buy pressed.</item>
+/// step by that name, <c>hop:aggro:deadly-on-route</c>); all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the order holds three of the block's houses). A block of one house is the one the character
+/// wants (<see cref="VillaFacts.BlockFor"/>): owned, it is the stop <see cref="HouseOwned"/>, and no other is bought. The pane filled from the packs, its lines logged; Buy pressed.</item>
 /// <item>After: the server's line ("Congratulations!  You now own this dwelling."), then within <see cref="HouseLeg.AfterSeconds"/> the HouseData (else one HouseQuery, <c>recovery=query-after-buy</c>): owned, a villa, at the
-/// dwelling's landblock; the writs fell by the price's and the lockpick is gone. Then Lifestone Recall home unless <c>back</c> is false.</item>
+/// dwelling's own cell; the writs fell by the price's and the lockpick is gone. Then Lifestone Recall home unless <c>back</c> is false.</item>
 /// </list>
 /// The line: <c>villa_purchase: block= house= guardian= price_before=&lt;PriceHeld&gt; price_after= tried= ok= reason=</c>.
 /// </summary>
-/// <param name="block">The block to buy in (<see cref="VillaFacts.Block1401"/> for the climber).</param>
+/// <param name="block">The block to buy in (<see cref="VillaFacts.BlockFor"/> for a climber).</param>
 /// <param name="opensAt">The first instant the account may buy (<see cref="VillaFacts.ClimberAccountOpensVillas"/> for the climber's account).</param>
 /// <param name="back">False to end the step at the guardian.</param>
 /// <param name="walkOnly">True for the walk-only test (<c>/villa walk</c> under <c>--villa-walk-only=on</c>): the walk to the block's first house's guardian, ended in his reach, with no house query, no Use and no purchase.</param>
@@ -34,6 +34,9 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
 
     /// <summary>The line's prefix.</summary>
     public const string LinePrefix = "villa_purchase:";
+
+    /// <summary>The stop when the one house of the block belongs to somebody else.</summary>
+    public const string HouseOwned = "house-owned";
 
     /// <summary>The block.</summary>
     public VillaBlock Block { get; } = block ?? throw new ArgumentNullException(nameof(block));
@@ -128,6 +131,7 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
 
                 Stage = "guardian";
                 string? deadly = null;
+                string? owner = null;
                 for (var n = 0; n < block.Houses.Count; n++)
                 {
                     var house = block.Houses[n];
@@ -158,7 +162,10 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
                     var open = S.State.Guardian!;
                     if (open.IsOwned)
                     {
-                        Log($"villa: recovery=next-house: house {house.HouseId} (guardian 0x{house.Guardian.Guid:X8}) is owned by {open.OwnerName}");
+                        owner = open.OwnerName;
+                        Log(block.Houses.Count == 1
+                            ? $"villa: house {house.HouseId} (guardian 0x{house.Guardian.Guid:X8}) is owned by {owner}, and it is the only one wanted"
+                            : $"villa: recovery=next-house: house {house.HouseId} (guardian 0x{house.Guardian.Guid:X8}) is owned by {owner}");
                         continue;
                     }
 
@@ -174,7 +181,13 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
 
                 if (_house is not { } chosen)
                 {
-                    Fail("block-owned", $"every dwelling of {block.Key} this file lists ({block.Houses.Count}) is owned (TODO(villa-more-houses): the block's other landblocks are not listed)");
+                    if (block.Houses.Count == 1)
+                    {
+                        Fail(HouseOwned, $"house {block.Houses[0].HouseId} is the one wanted and belongs to {owner}: no other is bought, and it is looked at again later");
+                        yield break;
+                    }
+
+                    Fail("block-owned", $"houses {string.Join(", ", block.Houses.Select(h => h.HouseId))} of {block.Key}, the purchase's order, are all owned (TODO(villa-more-houses): no other house of the block is tried)");
                     yield break;
                 }
 
@@ -225,9 +238,9 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
                 _after = ReadPrice();
                 var writs = Held(VillaFacts.WritWcid);
                 var picks = Held(VillaFacts.LockpickWcid);
-                if (owned.Type != block.Type || owned.Position.CellId >> 16 != chosen.House.Cell >> 16 || writs > writsBefore - block.Price.Writs || picks > picksBefore - block.Price.Lockpicks)
+                if (owned.Type != block.Type || owned.Position.CellId != chosen.House.Cell || writs > writsBefore - block.Price.Writs || picks > picksBefore - block.Price.Lockpicks)
                 {
-                    Fail("after-check", string.Create(CultureInfo.InvariantCulture, $"the HouseData says a {owned.Type} at 0x{owned.Position.CellId:X8} (want a {block.Type} in 0x{chosen.House.Cell >> 16:X4}); writs {writsBefore} -> {writs}, lockpicks {picksBefore} -> {picks}"));
+                    Fail("after-check", string.Create(CultureInfo.InvariantCulture, $"the HouseData says a {owned.Type} at 0x{owned.Position.CellId:X8} (want a {block.Type} at 0x{chosen.House.Cell:X8}); writs {writsBefore} -> {writs}, lockpicks {picksBefore} -> {picks}"));
                     yield break;
                 }
 

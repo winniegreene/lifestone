@@ -36,6 +36,9 @@ public enum ProfileRole
     /// <summary>Heal Self (M4 P5a): the Life Magic Boost spell that gives health back to the caster. Not a buff; never in the cycle.</summary>
     HealSelf,
 
+    /// <summary>Health to Stamina Self: the Life Magic Transfer spell that turns the caster's own health into stamina. Not a buff; never in the cycle.</summary>
+    HealthTransfer,
+
     /// <summary>Drain Health Other (M5 7 F7, the owner's D88): the Life Magic Transfer spell that takes a share of the target's health and gives most of it to the caster. Not a buff; never in the cycle; the fight casts it when its own health runs low.</summary>
     LifeDrain,
 

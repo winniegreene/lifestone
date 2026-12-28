@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
@@ -6,10 +5,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Tests.Session.Journey;
-using Lifestone.Data.Magic;
-using Lifestone.Net.Messages;
-using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Housing;
 
@@ -94,7 +89,7 @@ public sealed class StorageQuestMaterialsTests
         Assert.Equal([a], takes); // 98 + 1 fits, then 99 + 4 is past the capacity
         Assert.Equal("too-heavy", refused.Single().Token);
 
-        var house = VillaFacts.HouseAt(0xCB64)!;
+        var house = VillaFacts.HouseAt(0xCB640127)!;
         var memory = new VillaChestMemory();
         var materials = MaterialsWith(wandDone: false);
         Assert.Equal("chest-unread", StorageRule.FetchDue(house, memory, materials, lookUnread: true).Token);
@@ -106,7 +101,7 @@ public sealed class StorageQuestMaterialsTests
         Assert.Equal("in-chest", due.Token);
         Assert.Contains("the chest 0x70389000 holds 'Pyreal Mote' x2: the quest atlan-wand uses it", due.Why, StringComparison.Ordinal);
         Assert.Equal("no-quest-material", StorageRule.FetchDue(house, memory, MaterialsWith(wandDone: true), lookUnread: true).Token); // the wand done for good: nothing is kept, so nothing is fetched
-        Assert.Equal("walk-missing", StorageRule.FetchDue(VillaFacts.HouseAt(0x038B), memory, materials, lookUnread: true).Token);
+        Assert.Equal("walk-missing", StorageRule.FetchDue(VillaFacts.HouseAt(0x038B011F), memory, materials, lookUnread: true).Token);
         Assert.Equal("no-house", StorageRule.FetchDue(null, memory, materials, lookUnread: true).Token);
 
         var spec = VillaStations.Spec(VillaStep.Storage, items: [0x80001234u], materials: materials, fetch: true);
@@ -125,7 +120,7 @@ public sealed class StorageQuestMaterialsTests
     [Fact]
     public void The_fetch_before_an_errand_is_due_only_when_her_packs_are_short_of_the_quest()
     {
-        var house = VillaFacts.HouseAt(0xCB64)!;
+        var house = VillaFacts.HouseAt(0xCB640127)!;
         var materials = QuestMaterials.Of([WandQuest]);
         Dictionary<uint, int> covers = new() { [Mote] = 4, [Sliver] = 1, [Nugget] = 1, [Bar] = 1 }, shortOf = new() { [Mote] = 4, [Sliver] = 1, [Nugget] = 1 }, ingot = new() { [Ingot] = 1 };
         VillaChestMemory OneUnseen() { var m = new VillaChestMemory(); m.Saw(house.Chests[0].Guid, []); return m; }
@@ -197,85 +192,23 @@ public sealed class StorageQuestMaterialsTests
         Assert.True(basement.LineOf("reason=" + reason) >= 0, basement.Dump);
     }
 
-    /// <summary>The basement's chest as the server answers it: its Use lists its contents (0196) and ends (UseDone), a move into or out of it is the 0022, and the close is the 0052.</summary>
-    private sealed class Basement
+    /// <summary>The player in villa 1423's basement, beside its first chest.</summary>
+    private sealed class Basement : VillaServer
     {
-        private readonly Dictionary<uint, HashSet<uint>> _inChest = [];
-        private readonly HashSet<uint> _packs = [];
-        public bool RefuseEmptying { get; set; }
-        private int _seen;
-        private uint _event = 100;
-
         public Basement()
+            : base(new VendorRig(1000), VillaFacts.HouseAt(0xCB640127))
         {
-            Rig = new VendorRig(1000);
-            Shops = new ScriptedShop(Rig) { AnswersIdentify = true };
-            House = VillaFacts.HouseAt(0xCB64)!;
-            Chest = House.Chests[0];
-            var state = Rig.State;
-            state.House = new OwnedHouse(new HouseDataMsg(1_700_000_000, 1_700_000_000, (uint)HouseType.Villa, false, [], [], new AcPosition(House.House.Cell, House.House.Point, Quaternion.Identity)), 0);
-            state.HouseStatus = HouseOwnership.Owned;
-            foreach (var chest in House.Chests)
-            {
-                Rig.PlaceAt(chest.Guid, chest.Name, chest.Cell, chest.Point, 1f, chest.Wcid);
-                _inChest[chest.Guid] = [];
-            }
-
-            Rig.StandAt(Chest.Cell, Chest.Point + new Vector3(0.5f, 0, 0)); // in the basement beside the chest: no house recall
+            TellHouse();
+            Rig.StandAt(Chest.Cell, Chest.Point + new Vector3(0.5f, 0, 0)); // no house recall
             Rig.Tick();
         }
 
-        public VendorRig Rig { get; }
+        public VillaHouse House => Mine!;
 
-        public ScriptedShop Shops { get; }
+        public PlacedThing Chest => House.Chests[0];
 
-        public VillaHouse House { get; }
-
-        public PlacedThing Chest { get; }
-
-        /// <summary>An item in the chest, with its burden and stack.</summary>
-        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack, uint itemType = 0x80, int index = 0)
-        {
-            var target = House.Chests[index].Guid;
-            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: itemType);
-            Rig.H.R.Reducer.OnCreateObject(
-                Rig.H.R.Context,
-                basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize, WeenieClassId = wcid, ContainerId = target, Burden = (ushort)burden, StackSize = stack } },
-                isUpdate: false);
-            _inChest[target].Add(guid);
-        }
-
-        private void View(uint id, IEnumerable<uint> items) =>
-            Rig.H.R.Reducer.OnViewContents(Rig.H.R.Context, new GameEventHeader(VendorRig.Player, ++_event, GameEventTypes.ViewContents),
-                new ViewContentsEvent(id, [.. items.Select(g => new ViewContentsEntry(g, _packs.Contains(g) ? 1u : 0u))]));
-
-        public void Pack(uint id, uint owner, params uint[] items)
-        {
-            _packs.Add(id);
-            _inChest[id] = [.. items];
-            var basis = ReducerHarness.Create(id, ReducerHarness.Stamps(), null, name: "Pack", itemType: PackSwap.ContainerType);
-            Rig.H.R.Reducer.OnCreateObject(Rig.H.R.Context, basis with
-            {
-                Weenie = basis.Weenie with { WeenieClassId = PackSwap.PackWcid, ContainerId = owner, ItemsCapacity = PackLayout.SidePackCapacity },
-            }, isUpdate: false);
-            if (owner == VendorRig.Player)
-            {
-                Rig.Put(id, containerType: 1);
-                View(id, items);
-            }
-            else _inChest[owner].Add(id);
-            foreach (var item in items)
-            {
-                var content = ReducerHarness.Create(item, ReducerHarness.Stamps(), null, name: "Ring", itemType: 8);
-                Rig.H.R.Reducer.OnCreateObject(Rig.H.R.Context, content with
-                {
-                    Weenie = content.Weenie with { WeenieClassId = 9999, ContainerId = id },
-                }, isUpdate: false);
-            }
-            Rig.Tick();
-        }
-
-        public JourneyContext Context() => new() { Character = "Qwinnie", Account = "qwinnie", Log = Rig.H.Log, Travel = new LogisticsStationTests.TripTravel(Rig), Spells = new Dictionary<uint, SpellInfo>() };
+        /// <summary>An item in the house's chest <paramref name="index"/>, with its burden and stack.</summary>
+        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack, uint itemType = 0x80, int index = 0) => InChest(House.Chests[index], guid, name, wcid, burden, stack, itemType);
 
         public void PackShop()
         {
@@ -286,57 +219,6 @@ public sealed class StorageQuestMaterialsTests
             shop.ContainerTypes[PackSwap.PackWcid] = 1;
             Rig.Tick();
         }
-
-        public void Pump()
-        {
-            Shops.Pump();
-            var sends = Rig.H.Net.Sends;
-            for (; _seen < sends.Count; _seen++)
-            {
-                var send = sends[_seen];
-                if (send.Kind == FakeSendKind.Use && _inChest.TryGetValue(send.Guid, out var contents))
-                {
-                    View(send.Guid, contents);
-                    foreach (var id in contents.Where(_packs.Contains)) View(id, _inChest[id]);
-                    Rig.UseDone();
-                }
-                else if (send.Kind == FakeSendKind.PutItemInContainer)
-                {
-                    var to = uint.Parse(send.Target!, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
-                    if (RefuseEmptying && to == VendorRig.Player)
-                    {
-                        Rig.ItemRefusal(send.Guid);
-                        continue;
-                    }
-                    foreach (var (chest, held) in _inChest)
-                    {
-                        if (chest == to)
-                        {
-                            held.Add(send.Guid);
-                        }
-                        else
-                        {
-                            held.Remove(send.Guid);
-                        }
-                    }
-
-                    Rig.Put(send.Guid, to, _packs.Contains(send.Guid) ? 1u : 0u);
-                }
-                else if (send.Kind == FakeSendKind.NoLongerViewingContents)
-                {
-                    Rig.H.R.Reducer.OnCloseGroundContainer(Rig.H.R.Context, new GameEventHeader(VendorRig.Player, ++_event, GameEventTypes.CloseGroundContainer), new CloseGroundContainerEvent(send.Guid));
-                }
-            }
-        }
-
-        public ScenarioStatus Run(IStation station)
-        {
-            return new J3aStationRig(Rig.R).Run(station.Start(Context()), 300, pump: Pump);
-        }
-
-        public IEnumerable<string> Lines => Rig.H.Log.Entries.Select(e => e.Message);
-
-        public int LineOf(string part) => Lines.ToList().FindIndex(l => l.Contains(part, StringComparison.Ordinal));
 
         public string Dump => string.Join(" | ", Lines.Where(l => l.Contains("storage", StringComparison.Ordinal)));
     }

@@ -146,6 +146,33 @@ public sealed class PlayPresentationFlowTests
         Assert.DoesNotContain(name, error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// A character made again shares the list with its old copy until the server drops that, and the server lists the copy that has been in the world first. The living one is entered, and the login screens' row of the name is the living one too: the
+    /// rows pending deletion come last there.
+    /// </summary>
+    [Fact]
+    public void Of_two_characters_with_the_name_the_living_one_is_entered_and_clicked()
+    {
+        using var h = new LiveHarness();
+        h.Server.Characters.Insert(0, new Lifestone.Tests.Shared.Net.AceCharacter(0x50000009, "Amy", 3600));
+        using var world = new FakeWorld();
+        using var flow = new PlayPresentationFlow(h.Session, world, new PlayFlowOptions("amy"), h.Log);
+        LogIn(h);
+        h.Run(1.0);
+
+        var list = h.State.Characters;
+        Assert.Equal((0x50000009u, true), (list.Entries[0].Guid, list.Entries[0].PendingDeletion));
+        Assert.Equal(ScriptedAceSession.Amy, list.Named("AMY")!.Value.Guid);
+        Assert.Equal(ScriptedAceSession.Amy, list.SelectedGuid);
+        Assert.Equal(1, Entered(h, ActionSource.Host));
+        Assert.Equal(1, flow.Arrivals);
+
+        var rows = Lifestone.Client.RetailUi.Screens.CharacterManagementRules.DisplayOrder(list.Entries).Select(i => list.Entries[i]);
+        Assert.Equal(list.Named("Amy"), rows.First(r => r.Name == "Amy"));
+        var screens = File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Session", "ThrowawayScreens.cs")); // a Godot node: its lookup is pinned in the source
+        Assert.Contains("session.State.Characters.Named(name) is not { } slot", screens, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_server_teleport_and_the_server_s_other_words_about_the_player_reach_the_world_in_order()
     {

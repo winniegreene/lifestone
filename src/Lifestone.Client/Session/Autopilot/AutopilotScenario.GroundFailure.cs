@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 
@@ -21,13 +22,30 @@ public sealed partial class AutopilotScenario
     private bool AutomaticWayOut => _state == AutopilotState.Travel && CanReplaceHunt
         && (ReferenceEquals(_spec, RungOutSpec) || ReferenceEquals(_spec, DenTravelSpec));
 
+    private int _homeStopsWithoutGround;
+
+    /// <summary>
+    /// True when he has waited at home a whole <see cref="FirstPickGate.BoundSeconds"/> and no ground is safe for him. The known state then decides as at any time home: the bot is asked if its round is due, and lines of his own
+    /// that are due are cast, so the next assessment weighs him with them (<see cref="CharacterRole.AsksAgainWithoutGround"/>).
+    /// </summary>
+    private bool NoGroundAsksHomeAgain(IGameSessionView session)
+    {
+        if (!AutomaticHunt() || !session.State.Policy.Role.AsksAgainWithoutGround || !_options.FirstPick.HomeStopsDue(_clock))
+        {
+            return false;
+        }
+
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: TODO(rating-no-ground): no ground his settings let the rating take is safe for him at level {session.State.Self.Qualities.Level} with what stands on him: he has waited at home for {FirstPickGate.BoundSeconds:0.#} s or more, time {++_homeStopsWithoutGround} of this run. The stops at home are asked again now: the bot if its round is due, his own lines if any is due. Then the next assessment"));
+        return true;
+    }
+
     // Resolve ownership here. The same ground failure, hold and recovery
     // apply whether the trip ran on foot, through portals or by recall.
     private ScenarioStatus? FailedHuntStation(string stop, string why)
     {
-        if (_deathPending || _deathAnsweredCut)
+        if (_deathPending || _deathAnsweredCut || RecoveryTable.ReasonOf(null, 0, why) == ActionReason.NoWeaponHeld)
         {
-            return null;
+            return null; // a death comes first, and no ground is at fault for an empty hand: the recovery table fills it
         }
 
         if (RetreatedOutGround(stop, _context.Facts.RouteOut) is { } ground)
@@ -147,7 +165,7 @@ public sealed partial class AutopilotScenario
         _log.Warn(LogCategory, $"ladder: calibration miss: ground={ground} level={level} kind={miss.Kind.Token()}: the rating's verdict for it was {VerdictWords(ground, lease?.Until.Rated)}; what happened: {miss.Why}");
     }
 
-    /// <summary>What was said of <paramref name="ground"/> before she went: the rating's pick when her own switch chose it, and the way out's approach lines as they were printed; else what is missing.</summary>
+    /// <summary>What was said of <paramref name="ground"/> before she went: the rating's pick when her own switch chose it, else what its last pick said of it, and the way out's approach lines as they were printed; else what is missing.</summary>
     private string VerdictWords(string ground, RatedSwitchFacts? rated)
     {
         var said = new List<string>();
@@ -155,6 +173,10 @@ public sealed partial class AutopilotScenario
         {
             var survives = _options.GroundRules?.GatesIgnored == true ? "not-judged (gates = ignore in her settings file)" : $"yes (death bar {GroundPickRule.DeathBar}, rated strict)";
             said.Add(string.Create(CultureInfo.InvariantCulture, $"her own switch by the rating: buff_cycle={rated.Cycle} from={rated.From} from_xp_h={rated.FromXpPerHour:0} to={rated.To} to_xp_h={rated.ToXpPerHour:0} gain={rated.Gain * 100:+0;-0}% survives={survives}"));
+        }
+        else if (_options.FirstPick.LastSaid(ground) is { } last)
+        {
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"the rating's last pick weighed it: buff_cycle={last.Cycle} xp_h={last.Row.XpPerHour ?? 0:0} survives={(last.Row.Survives ? "yes" : "no")}: {last.Row.Why}"));
         }
 
         if (_approachSaid.TryGetValue(ground, out var lines))

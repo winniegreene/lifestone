@@ -21,15 +21,18 @@ internal static class VillaRig
     public static void NoHouse(ApWorld w) =>
         w.Trip.Vendor.H.R.Reducer.OnHouseStatus(w.Trip.Vendor.H.R.Context, new GameEventHeader(WorldActionRig.Player, (uint)Interlocked.Increment(ref _event), GameEventTypes.HouseStatus), new HouseStatusEvent(HouseStatusEvent.NoHouse));
 
-    /// <summary>The server's HouseData (0x0225) of a villa the account owns, its rent free this period (the rent paid), its period begun at <paramref name="rentTime"/>.</summary>
-    public static void Owned(ApWorld w, DateTimeOffset rentTime)
+    /// <summary>The server's HouseData (0x0225) of the villa the account owns (null: the purchase order's first), its rent free this period (the rent paid), its period begun at <paramref name="rentTime"/>.</summary>
+    public static void Owned(ApWorld w, DateTimeOffset rentTime, VillaHouse? house = null) => Owned(w.Trip.Vendor, rentTime, house);
+
+    /// <inheritdoc cref="Owned(ApWorld, DateTimeOffset, VillaHouse?)"/>
+    public static void Owned(VendorRig rig, DateTimeOffset rentTime, VillaHouse? house = null)
     {
         var start = (uint)rentTime.ToUnixTimeSeconds();
-        w.Trip.Vendor.H.R.Reducer.OnHouseData(
-            w.Trip.Vendor.H.R.Context,
+        rig.H.R.Reducer.OnHouseData(
+            rig.H.R.Context,
             new GameEventHeader(WorldActionRig.Player, (uint)Interlocked.Increment(ref _event), GameEventTypes.HouseData),
-            new HouseDataMsg(start, start, (uint)VillaFacts.Block1401.Type, true, [], [], ReducerHarness.Position(VillaFacts.Block1401.Houses[0].House.Cell)));
-        w.Trip.Vendor.R.Tick();
+            new HouseDataMsg(start, start, (uint)VillaFacts.Block1401.Type, true, [], [], ReducerHarness.Position((house ?? VillaFacts.Block1401.Houses[0]).House.Cell)));
+        rig.R.Tick();
     }
 
     /// <summary>

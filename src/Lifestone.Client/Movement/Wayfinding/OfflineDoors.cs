@@ -19,8 +19,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// (<see cref="UsesBeyondReach"/>): live, ACE walks her within it first, and that walk is not in the rig.</para>
 /// <para><b>A lever</b> does what ACE does (<see cref="DoorLevers"/>' remarks): it opens a shut door at once and shuts an open one. The server's check of its use radius is made here: a Use from
 /// beyond it does nothing (the runner never sends such a Use). The levers have no body here.</para>
-/// <para><b>The reset</b> (<c>Door.Reset</c>): its reset interval after the last use, a door shuts again, or opens again when it stands open by default. No Use in the rig unlocks a door, so a door's lock is
-/// ACE's at start throughout.</para>
+/// <para><b>The reset</b> (<c>Door.Reset</c>): its reset interval after the last use, a door shuts again, or opens again when it stands open by default, and its lock is ACE's at start again.</para>
+/// <para><b>A key</b> (<see cref="Keys"/>) takes the lock off a shut, locked door and leaves it shut (<c>UnlockerHelper.UseUnlocker</c>, <c>Lock.cs</c> @95ef426d).</para>
 /// <para><b>The lock</b> is the walk's to read, as live: unknown until the runner asks (<see cref="ReadLock"/>, the appraisal, <c>AppraiseInfo.cs:135</c>), then ACE's. One thread, the rig's.</para>
 /// </remarks>
 /// <param name="table">The door-lever table: a door it holds is worked by its levers.</param>
@@ -49,6 +49,12 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
 
     /// <summary>The doors Used, in order.</summary>
     public List<uint> DoorsUsed { get; } = [];
+
+    /// <summary>The key she carries that fits a door's lock, by the door, or null for none; null: she carries no key.</summary>
+    public Func<uint, uint?>? Keys { get; set; }
+
+    /// <summary>The doors a key took the lock off, in order.</summary>
+    public List<uint> Unlocked { get; } = [];
 
     /// <summary>Uses of a door from beyond its use radius: ACE takes such a Use once its own walk has brought her within it, and that walk is not in the rig.</summary>
     public int UsesBeyondReach { get; private set; }
@@ -111,6 +117,7 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
             if (Now >= at && _doors.TryGetValue(guid, out var door))
             {
                 _resetsAt.Remove(guid);
+                door.Relock();
                 host.SetState(guid, door.DefaultOpen ? door.ShutState | (uint)PhysicsState.Ethereal : door.ShutState);
             }
         }
@@ -184,6 +191,21 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
     }
 
     /// <inheritdoc/>
+    public uint? KeyTo(uint door) => Keys?.Invoke(door);
+
+    /// <inheritdoc/>
+    public ActionHandle? Unlock(uint door, uint key)
+    {
+        if (_doors.TryGetValue(door, out var row) && row.Locked && host.TryGetObject(door, out var obj) && (obj.State & PhysicsState.Ethereal) == 0)
+        {
+            row.Unlock();
+            Unlocked.Add(door);
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<DoorCrossing> Crossings(IReadOnlyList<NavDoor> doors, INavPathSource paths) => DoorCrossings.Map(doors, paths, gates: true);
 
     /// <inheritdoc/>
@@ -223,6 +245,8 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
     /// <summary>A door of the walk's world and its state.</summary>
     private sealed class Door(uint guid, string name, CellFrame at, uint setupId, float scale, uint shutState, bool usable, bool defaultLocked, bool defaultOpen, float resetSeconds, float? useRadius, IReadOnlyList<DoorLever> levers)
     {
+        private readonly bool _lockedByDefault = defaultLocked;
+
         public uint Guid => guid;
 
         public string Name => name;
@@ -246,10 +270,18 @@ public sealed class OfflineDoors(DoorLevers table, ServerObjectPhysicsHost host,
 
         public IReadOnlyList<DoorLever> Levers => levers;
 
-        /// <summary>ACE's lock: the walk never unlocks a door.</summary>
-        public bool Locked => defaultLocked;
+        /// <summary>ACE's lock: its default until a key takes it off, and again once the door resets.</summary>
+        public bool Locked { get; private set; } = defaultLocked;
 
-        /// <summary>Where the walk read the lock from (<c>appraised</c> or <c>refused-use</c>), or null while it has not.</summary>
+        /// <summary>Where the walk read the lock from (<c>appraised</c>, <c>refused-use</c> or the server's word after a key), or null while it has not.</summary>
         public string? LockedFrom { get; set; }
+
+        public void Unlock()
+        {
+            Locked = false;
+            LockedFrom = "property-update";
+        }
+
+        public void Relock() => Locked = _lockedByDefault;
     }
 }

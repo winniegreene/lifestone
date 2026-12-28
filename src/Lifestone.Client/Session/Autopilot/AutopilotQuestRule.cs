@@ -30,7 +30,11 @@ public sealed record TrophyQuestInput(
     bool KnowsLifestoneRecall,
     uint? BodyCell,
     IReadOnlyList<HuntingGround> Grounds,
-    TravelRoutes Routes);
+    TravelRoutes Routes)
+{
+    /// <summary>The way home is the /lifestone command (<see cref="Mage.CharacterRole.HomeByCommand"/>): <see cref="KnowsLifestoneRecall"/> says whether it is open, and no spell is in the book.</summary>
+    public bool HomeByCommand { get; init; }
+}
 
 /// <summary>One trophy quest's decision (<see cref="AutopilotQuestRule.Calls"/>): run the quest station from <see cref="From"/>, or a named refusal (<see cref="From"/> null).</summary>
 /// <param name="Quest">The trophy quest.</param>
@@ -341,12 +345,12 @@ public static class AutopilotQuestRule
 
         if (input.KnowsLifestoneRecall)
         {
-            return new(quest, item, count, due, held, JourneyPlans.FromHome, null, string.Create(c, $"Lifestone Recall is in the book, so the way home from {hunt.Ground} does not pass {goalPlace} (D58): a trip of its own from Holtburg by the Town Network to {place.Name}"));
+            return new(quest, item, count, due, held, JourneyPlans.FromHome, null, string.Create(c, $"{(input.HomeByCommand ? "she goes home by /lifestone" : "Lifestone Recall is in the book")}, so the way home from {hunt.Ground} does not pass {goalPlace} (D58): a trip of its own from Holtburg by the Town Network to {place.Name}"));
         }
 
         var leads = ExitLeadsTo(ground!, input.BodyCell!.Value, input.Level, goal, input.Routes, out var plan);
         return leads
-            ? new(quest, item, count, due, held, JourneyPlans.FromGround, null, string.Create(c, $"below Lifestone Recall the way home from {hunt.Ground} (route {plan}) starts with its exit into {goalPlace}: the turn-in to {place.Name} sits between the exit and the way home (D58)"))
+            ? new(quest, item, count, due, held, JourneyPlans.FromGround, null, string.Create(c, $"{(input.HomeByCommand ? "with /lifestone refused" : "below Lifestone Recall")} the way home from {hunt.Ground} (route {plan}) starts with its exit into {goalPlace}: the turn-in to {place.Name} sits between the exit and the way home (D58)"))
             : new(quest, item, count, due, held, JourneyPlans.FromHome, null, string.Create(c, $"the way home from {hunt.Ground} (route {plan}) does not start with an exit into {goalPlace}: a trip of its own to {place.Name}"));
     }
 
@@ -507,11 +511,16 @@ public static class AutopilotQuestRule
     private static bool ExitLeadsTo(HuntingGround ground, uint cell, int level, uint goal, TravelRoutes routes, out string plan)
     {
         var landblock = cell >> 16;
-        var input = new RungRouteInput(ground, RungDirection.Home, RungWhere.AtGround, TownNetworkTrip.PlaceKeyOf(landblock, routes) ?? RungRoute.Hex(landblock), level, false, false, false, PortalTie.Unknown, false);
-        var decided = RungRoute.Decide(input, routes);
+        var decided = RungRoute.Decide(HomeWithoutRecall(ground, TownNetworkTrip.PlaceKeyOf(landblock, routes) ?? RungRoute.Hex(landblock), level), routes);
         plan = decided.RouteKey;
         var first = decided.Legs.Count == 0 ? null : decided.Legs[0];
         return first is { Kind: RungLegKind.Hop, Portal: { } p } && first.Label.StartsWith("exit:", StringComparison.Ordinal) && SamePlace(p.DestLandblock, goal, routes);
+    }
+
+    /// <summary>The input of the way home from inside <paramref name="ground"/> for a character with no recall to cast.</summary>
+    private static RungRouteInput HomeWithoutRecall(HuntingGround ground, string place, int level)
+    {
+        return new RungRouteInput(ground, RungDirection.Home, RungWhere.AtGround, place, level, false, false, false, PortalTie.Unknown, false);
     }
 
     private static bool SamePlace(uint landblock, uint goal, TravelRoutes routes) =>

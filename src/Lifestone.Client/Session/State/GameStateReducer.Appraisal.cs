@@ -22,7 +22,8 @@ internal sealed partial class GameStateReducer
     public void OnIdentifyResponse(in InboundContext context, in GameEventHeader header, IdentifyResponseMsg message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var appraisal = _state.Appraisals.Add(message, _clock.Now);
+        var self = _state.Self;
+        var appraisal = _state.Appraisals.Add(message, _clock.Now, self.Inventory.Equipped.Any(e => e.Guid == message.Guid) ? self.Qualities.Enchantments : null);
         NoteDoorLock(appraisal);
         ReleaseUnknownHeld(appraisal);
         Changed();

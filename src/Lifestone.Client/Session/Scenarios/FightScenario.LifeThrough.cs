@@ -213,7 +213,7 @@ public sealed partial class FightScenario
     private bool LifeThroughPlans(IGameSessionView session, double clock, in CellFrame here, uint guid)
     {
         _lifePlan = default;
-        if (!_options.LifeThrough || _options.ArenaHere || _options.SpellId != 0)
+        if (!_options.LifeThrough || _options.ArenaHere || _options.SpellId != 0 || OnlyACasterDoes(session, "the life magic through a wall"))
         {
             return false;
         }

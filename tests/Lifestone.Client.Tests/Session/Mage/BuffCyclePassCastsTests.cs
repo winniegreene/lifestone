@@ -109,6 +109,23 @@ public sealed class BuffCyclePassCastsTests
         Assert.Equal(inside.Count, count);
     }
 
+    /// <summary>What a role that swings wants is read the same with a sword in its hand as with a caster: the pass brings the caster itself.</summary>
+    [Fact]
+    public void A_role_that_swings_wants_its_lines_whatever_its_hands_hold()
+    {
+        var t = new Rig(new BuffOptions { RebuffMarginSeconds = 300 });
+        t.R.H.State.Policy = Policies.Swordsman();
+        var held = t.Reads(t.Now, out var count);
+        Assert.NotEmpty(held);
+        var due = t.Cycle.RebuffDue(t.Now, 300);
+        t.Caster.WandToPack();
+
+        Assert.Equal(held, t.Reads(t.Now, out var without));
+        Assert.Equal(count, without);
+        Assert.Equal(due, t.Cycle.RebuffDue(t.Now, 300));
+        Assert.DoesNotContain(t.R.H.Log.Entries, e => e.Message.Contains("TODO(", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Only_a_changed_books_pass_with_nothing_to_cast_settles()
     {

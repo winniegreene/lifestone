@@ -62,7 +62,7 @@ public sealed partial class FightScenario
             return PolicyOn(session) ? ManaLoopByPolicy(session, clock, mana, manaMax, stamina, staminaMax) : ManaLoopBySum(session, clock, mana, manaMax, stamina, staminaMax); // M6 14 (m6-vitals-policy): the climber's fills by the numbers (FightScenario.VitalsPolicy.cs); the ladder's vitals_policy.on off: M6 8 H's rule by the sum; every other character keeps the rule below (D95)
         }
 
-        var rules = LadderLoader.WarMage.Vitals;
+        var rules = LadderLoader.For(session.State.Policy.Role).Vitals;
         if (_manaConversion != 0 || _options.ArenaHere || mana >= rules.ManaLoopUnder || session.State.Self.Position is not { } here)
         {
             return false;
@@ -128,7 +128,7 @@ public sealed partial class FightScenario
     /// </summary>
     private bool ManaLoopBySum(IGameSessionView session, double clock, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
-        var rules = LadderLoader.WarMage.Vitals;
+        var rules = LadderLoader.For(session.State.Policy.Role).Vitals;
         _manaLoopHoldsPress = false;
         if (_options.ArenaHere || session.State.Self.Position is not { } here)
         {

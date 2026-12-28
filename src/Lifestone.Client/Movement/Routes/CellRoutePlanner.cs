@@ -179,7 +179,7 @@ public sealed class CellRoutePlanner
     private PhysicsSetup? _human;
     private PhysicsObj? _standProbe;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other), Stair?> _stairs;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other), float[]> _offsets;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other, bool BesideFurniture), float[]> _offsets;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, Vector3 Centre, float Side), IReadOnlyList<CellFrame>?> _steps;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other, float Offset), (CellFrame? Approach, CellFrame Push)> _pairs;
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CellStructureLibrary, Dictionary<LandblockCoord, PhysicsWorld>> Worlds = [];
@@ -271,7 +271,7 @@ public sealed class CellRoutePlanner
 
         internal System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other), Stair?> Stairs { get; } = new();
 
-        internal System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other), float[]> Offsets { get; } = new();
+        internal System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, ushort Polygon, uint Other, bool BesideFurniture), float[]> Offsets { get; } = new();
 
         internal System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, Vector3 Centre, float Side), IReadOnlyList<CellFrame>?> Steps { get; } = new();
 
@@ -359,6 +359,12 @@ public sealed class CellRoutePlanner
     /// (logged once a run by <see cref="NotePitReach"/>). Null: no body is planning (a draft, a tour's walk lengths, a test), and the profile's jumps are taken as its data says; the runner checks the body's flight before it jumps.
     /// </summary>
     public float? JumpReachMetres { get; set; }
+
+    /// <summary>
+    /// Whether a wide doorway with furniture across its middle is crossed beside it (<see cref="CrossingOffsets"/>): the middle then stands only when the walk through it climbs by the step (<see cref="ClimbsByTheStep"/>). A
+    /// walk's own, as its role says (<see cref="Session.Mage.CharacterRole.CrossesBesideFurniture"/>); the memo keeps both answers.
+    /// </summary>
+    public bool CrossesBesideFurniture { get; set; }
 
     /// <summary>
     /// M6 14 pit-hold: the pit and its side when <paramref name="cellId"/> is one of <see cref="Jumps"/>' floorless pit cells and <paramref name="point"/> (landblock-local) stands on a side's lip (<see cref="PitJump.LipSideOf"/>): a body held
@@ -1343,7 +1349,7 @@ public sealed class CellRoutePlanner
         ArgumentNullException.ThrowIfNull(cell);
         return portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is not { } other
             ? [0f]
-            : _offsets.GetOrAdd((cell.Id, portal.PolygonId, other.Id), _ => FindCrossings(cell, portal, other));
+            : _offsets.GetOrAdd((cell.Id, portal.PolygonId, other.Id, CrossesBesideFurniture), _ => FindCrossings(cell, portal, other));
     }
 
     private float[] FindCrossings(EnvCellData cell, CellPortalData portal, EnvCellData other)
@@ -1430,12 +1436,45 @@ public sealed class CellRoutePlanner
     private bool CrossingStands(PhysicsWorld world, EnvCellData cell, CellPortalData portal, float offset, bool settled)
     {
         var (approach, push) = settled ? SettledPairAt(cell, portal, offset) : PairAt(cell, portal, offset);
-        return PairWalks(world, cell, portal, offset, approach, push);
+        return PairWalks(world, cell, portal, offset, approach, push) && (!CrossesBesideFurniture || ClimbsByTheStep(world, StartOf(cell, portal, offset, approach), push));
+    }
+
+    private CellFrame StartOf(EnvCellData cell, CellPortalData portal, float offset, CellFrame? approach) =>
+        approach ?? new CellFrame(cell.Id, new AcFrame(Waypoint(cell, portal, 0f, offset).Origin, Quaternion.Identity));
+
+    /// <summary>
+    /// False when the ground from <paramref name="from"/> to <paramref name="push"/> rises more than <see cref="StepUpMetres"/> between two samples <see cref="PushSampleMetres"/> apart. The ground probe starts a step up with a
+    /// foot <see cref="HumanHalfWidth"/> in radius, so it also takes for ground a surface up to that much higher: the top of the table 0x020002FB, 0.93 m up, across the doorway from 0x01E8016E to 0x01E8016F, which a body
+    /// beside the table never steps onto. A sample that finds no ground is left to <see cref="PairWalks"/>. The caller holds the world's lock.
+    /// </summary>
+    private static bool ClimbsByTheStep(PhysicsWorld world, CellFrame from, CellFrame push)
+    {
+        var (a, b) = (from.Origin, push.Origin);
+        var length = Vector2.Distance(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y));
+        var z = a.Z;
+        for (var s = PushSampleMetres; s <= length + 1e-3f; s += PushSampleMetres)
+        {
+            var t = MathF.Min(s / length, 1f);
+            var at = new CellFrame(t < 0.5f ? from.CellId : push.CellId, new AcFrame(Vector3.Lerp(a, b, t) with { Z = z }, Quaternion.Identity));
+            if (!world.TryFixedGroundZ(at, StairFoot, out var found, out _))
+            {
+                continue;
+            }
+
+            if (found - z > StepUpMetres)
+            {
+                return false;
+            }
+
+            z = found;
+        }
+
+        return true;
     }
 
     /// <summary><see cref="CrossingStands"/> for a given pair at <paramref name="offset"/>: the walk from its approach (the doorway itself when there is none) to its push passes the pre-check's probe (<see cref="ProbeWalks"/>).</summary>
     private bool PairWalks(PhysicsWorld world, EnvCellData cell, CellPortalData portal, float offset, CellFrame? approach, CellFrame push) =>
-        ProbeWalks(world, approach ?? new CellFrame(cell.Id, new AcFrame(Waypoint(cell, portal, 0f, offset).Origin, Quaternion.Identity)), push, Body(world));
+        ProbeWalks(world, StartOf(cell, portal, offset, approach), push, Body(world));
 
     /// <summary>
     /// The human body the planner places (<see cref="FootStands"/>, <see cref="ProbeWalks"/>), in <paramref name="world"/>; null without the dats. The caller holds the world's lock.

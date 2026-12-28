@@ -41,6 +41,14 @@ public sealed record LeatherSet(string Quest, GroundVendor Vendor, IReadOnlyList
     /// <summary>The one set there is today: the Pathwarden quest's (Holtburg's blacksmith). A set by town is <c>TODO(m6-leather-towns)</c>.</summary>
     public static LeatherSet? Default => Loaded.Value;
 
+    /// <summary>The set <paramref name="role"/> buys in the robe's place, or null for a role that buys none (<see cref="CharacterRole.BuysLeatherSet"/>).</summary>
+    /// <param name="role">The role.</param>
+    public static LeatherSet? For(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return role.BuysLeatherSet ? Default : null;
+    }
+
     /// <summary>The parts of the body the set covers.</summary>
     public uint Coverage => Pieces.Aggregate(0u, (a, p) => a | p.Coverage);
 

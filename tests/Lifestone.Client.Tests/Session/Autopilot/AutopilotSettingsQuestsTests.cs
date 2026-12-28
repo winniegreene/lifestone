@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -17,6 +18,8 @@ public sealed class AutopilotSettingsQuestsTests
     private static readonly DateTimeOffset Now = new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
 
     private static IReadOnlySet<string> Quests => AutopilotSettingsFile.QuestKeys();
+
+    private static IReadOnlyList<Quest> Hers => QuestCatalog.For(CharacterRole.WarMage);
 
     private static AutopilotGroundRules Rules(string quests) => AutopilotGroundRules.Of(File, AutopilotSettingsFile.Parse("[Quests]\n" + quests, null, Quests).Settings);
 
@@ -115,8 +118,8 @@ public sealed class AutopilotSettingsQuestsTests
         var rungs = AutopilotJobSource.LadderQuestKeys(LadderLoader.WarMage);
 
         Assert.NotEmpty(rungs);
-        Assert.Equal(QuestCatalog.All.Select(q => q.Key).Where(k => !rungs.Contains(k)), first.Quests.Keys); // the dailies and the villa's stone fetches have a line too; --daily-quests stays the dailies' master switch
-        Assert.All(QuestCatalog.All.Where(q => !rungs.Contains(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
+        Assert.Equal(Hers.Select(q => q.Key).Where(k => !rungs.Contains(k)), first.Quests.Keys); // the dailies and the villa's stone fetches have a line too; --daily-quests stays the dailies' master switch
+        Assert.All(Hers.Where(q => !rungs.Contains(q.Key)), q => Assert.Equal(AutopilotSettingsFile.PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command, first.Quests[q.Key]));
         Assert.Equal((AutopilotQuestUse.Command, AutopilotQuestUse.Auto, AutopilotQuestUse.Auto), (first.Quests[KillTask], first.Quests[Wand], first.Quests[Tusk]));
         Assert.Equal(AutopilotQuestUse.Command, first.Quests["downgrade-war-magic"]); // an on-demand quest: only an order runs it, today and with the file
         Assert.Empty(first.QuestLevels);
@@ -139,7 +142,7 @@ public sealed class AutopilotSettingsQuestsTests
         for (var level = 1; level <= 126; level++)
         {
             var picks = AutopilotQuestPicks.OfFile(rules, level);
-            foreach (var quest in QuestCatalog.All)
+            foreach (var quest in Hers)
             {
                 if (DailyQuests.Is(quest.Key))
                 {
@@ -159,9 +162,9 @@ public sealed class AutopilotSettingsQuestsTests
                 Assert.Null(rules.QuestRefusal(quest.Key, QuestTaker.Order, level));
             }
 
-            var without = JobMenu.Build(new JobMenuInput(AutopilotJob.LevelUp, level, 1_000_000, QuestCatalog.All, timers, Now, ladder));
-            var with = JobMenu.Build(new JobMenuInput(AutopilotJob.LevelUp, level, 1_000_000, QuestCatalog.All, timers, Now, ladder, rules));
-            Assert.Equal(JobMenu.SummaryLine(without, 1_000_000, QuestCatalog.All.Count), JobMenu.SummaryLine(with, 1_000_000, QuestCatalog.All.Count));
+            var without = JobMenu.Build(new JobMenuInput(AutopilotJob.LevelUp, level, 1_000_000, Hers, timers, Now, ladder));
+            var with = JobMenu.Build(new JobMenuInput(AutopilotJob.LevelUp, level, 1_000_000, Hers, timers, Now, ladder, rules));
+            Assert.Equal(JobMenu.SummaryLine(without, 1_000_000, Hers.Count), JobMenu.SummaryLine(with, 1_000_000, Hers.Count));
         }
     }
 
@@ -219,7 +222,7 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Equal(AutopilotQuestUse.Off, read.Quests[Wand]);
         Assert.Equal(AutopilotQuestUse.Command, read.Quests[KillTask]);
         Assert.Equal(AutopilotQuestUse.Auto, read.Quests["aidene-iron-spined-chittick-kill-task"]);
-        Assert.Equal(Quests.Order(StringComparer.Ordinal), read.Quests.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Hers.Select(q => q.Key).Where(Quests.Contains).Order(StringComparer.Ordinal), read.Quests.Keys.Order(StringComparer.Ordinal));
         Assert.Null(AutopilotSettingsFile.WithCatalog(written, read, ["tusker-armory"], AutopilotSettingsFile.QuestDefaults()));
 
         var rules = AutopilotGroundRules.Of(File, AutopilotSettingsFile.Parse("[Quests]\n", null, Quests).Settings);

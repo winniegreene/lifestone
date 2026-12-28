@@ -11,6 +11,7 @@ using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
@@ -93,6 +94,7 @@ public sealed partial class DoraBuildScenario : IScenario
     private bool _tieDone;
     private readonly HashSet<uint> _outfitLeft = [];
     private readonly Dictionary<uint, uint> _built = []; // a load's items made this run: the file's guid of the item to the built one's
+    private uint _gemAnswered; // the skill whose gem's question this run answered
     private IEnumerator<ActionHandle?>? _wear;
     private ActionHandle? _wearHandle;
     private WieldResult? _wearResult;
@@ -184,13 +186,13 @@ public sealed partial class DoraBuildScenario : IScenario
     /// <summary>The steps sent, in order.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
-    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie (<see cref="DoraBuild.TiedOnFoot"/> for a role that casts none), her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
     public string VerdictFields(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={(state.Policy.Role.CastsInTheField ? _tied : DoraBuild.TiedOnFoot)} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
     }
 
     /// <inheritdoc/>
@@ -423,12 +425,12 @@ public sealed partial class DoraBuildScenario : IScenario
             }
 
             _pending = null;
-            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            if (outcome.Kind != ActionOutcomeKind.Confirmed && !(outcome.Kind == ActionOutcomeKind.Sent && _last!.Kind == DoraStepKind.AnswerGem)) // ACE sends nothing back for an answer: the skill's class is the check
             {
                 return Fail(_last!.Label, outcome);
             }
 
-            _log.Info(DoraBuild.LogCategory, _last!.Label + ": confirmed" + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
+            _log.Info(DoraBuild.LogCategory, _last!.Label + (outcome.Kind == ActionOutcomeKind.Sent ? ": sent" : ": confirmed") + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
             _wait.Reset();
             if (_last.Kind == DoraStepKind.Build)
             {
@@ -514,11 +516,18 @@ public sealed partial class DoraBuildScenario : IScenario
                 }
 
                 return Go(session, "vitals");
-            case DoraStepKind.Done when _plan.Copy is not null:
+            case DoraStepKind.Done when _plan.Copy is not null || !session.State.Policy.Role.CastsInTheField:
                 // A copy is the file as saved. Her own pass would burn components the file carries (a live load lost a Pyreal Scarab and 42 Prismatic Tapers to it) and her enchantments are not carried, so her
                 // buffs come from her play, as the source's do.
                 _log.Info(DoraBuild.LogCategory, next.Label);
-                _log.Info(DoraBuild.LogCategory, "buffs: no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play");
+                _log.Info(DoraBuild.LogCategory, "buffs: " + (_plan.Copy is null
+                    ? $"no pass in the build: {session.State.Policy.Role.Title} puts a weapon away to cast, and the play does that"
+                    : "no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play"));
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    _log.Info(DoraBuild.LogCategory, "tie: none is cast: " + (session.State.Policy.Role.HomeByCommand ? "the way home is the /lifestone command" : "the way home is on foot"));
+                }
+
                 _afterBuffs = true;
                 return Go(session, "kit");
             case DoraStepKind.Done:
@@ -555,7 +564,7 @@ public sealed partial class DoraBuildScenario : IScenario
                 _trimLast = null;
                 _outfitLeft.Clear();
                 _built.Clear();
-                _builtArriving = 0;
+                (_builtArriving, _gemAnswered) = (0, 0);
                 (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
                 (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
                 (_tie, _tieEnd, _tieMark, _tieFill, _tieFills, _tied, _tieLogged) = (null, null, -1, null, 0, "no", null);
@@ -602,6 +611,8 @@ public sealed partial class DoraBuildScenario : IScenario
                 MageStatKind.Vital => actions.RaiseVital(next.Raise.Id, checked((uint)next.Amount), ActionSource.Host),
                 _ => actions.RaiseSkill(next.Raise.Id, checked((uint)next.Amount), ActionSource.Host),
             },
+            DoraStepKind.UseGem => actions.Use(next.Item, ActionSource.Host),
+            DoraStepKind.AnswerGem => AnswerGem(session, next.Id),
             DoraStepKind.Learn => tools.LearnSpells(next.Spells!, ActionSource.Host),
             DoraStepKind.Spawn => tools.SpawnItem(next.Id, checked((int)Math.Min(next.Amount, int.MaxValue)), ActionSource.Host),
             DoraStepKind.Build => BuildOf(session, next),
@@ -1299,7 +1310,7 @@ public sealed partial class DoraBuildScenario : IScenario
         {
             if (q.TryGetSkill(id, out var s))
             {
-                stats[(MageStatKind.Skill, id)] = new DoraStat(s.Ranks, s.Experience, s.AdvancementClass < HeadlessCharacter.TrainedSkill);
+                stats[(MageStatKind.Skill, id)] = new DoraStat(s.Ranks, s.Experience, s.AdvancementClass < HeadlessCharacter.TrainedSkill, s.AdvancementClass >= HeadlessCharacter.SpecializedSkill);
             }
         }
 
@@ -1334,7 +1345,17 @@ public sealed partial class DoraBuildScenario : IScenario
 
         var mine = _plan.Spells.ToHashSet();
         var foreign = state.Self.Spellbook.Spells.Keys.Where(id => !mine.Contains(id)).ToArray();
-        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear, _built);
+        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear, _built, _plan.Gems.FirstOrDefault(g => GemQuestion(state, g.Skill) is not null)?.Skill ?? _gemAnswered);
+    }
+
+    private static PendingConfirmation? GemQuestion(GameState state, uint skill) =>
+        state.PendingConfirmations.FirstOrDefault(c => c.Text.Contains(SpecializeSkills.Question(DoraCopy.SkillName(skill)), StringComparison.Ordinal));
+
+    private ActionHandle AnswerGem(IGameSessionView session, uint skill)
+    {
+        var question = GemQuestion(session.State, skill) ?? throw new InvalidOperationException("TODO(dora-build-step): no question of the gem of " + DoraCopy.SkillName(skill) + " is open to answer");
+        _gemAnswered = skill;
+        return session.Actions.RespondToConfirmation(question.Type, question.Context, accepted: true, ActionSource.Host);
     }
 
     /// <summary>The ground's worn kit lines her outfit blocks as she stands (<see cref="DoraBuild.KitBlocked"/>).</summary>
@@ -1368,7 +1389,9 @@ public sealed partial class DoraBuildScenario : IScenario
             SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book))).ToList();
         if (_plan.Copy is null)
         {
-            return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+            var lines = DoraBuild.BuildLines(_plan, _ground);
+            lines.UnionWith(DoraBuild.Hands(state));
+            return DoraBuild.ClearOf(pack, lines, KitBlocked(state));
         }
 
         // The sale's read leaves the side packs and the foci out; they take her seven pack slots, so a load reads them too (after the contents of the packs, which must go before their pack).

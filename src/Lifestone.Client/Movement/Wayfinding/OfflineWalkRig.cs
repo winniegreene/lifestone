@@ -28,6 +28,17 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
     /// <summary>The Run skill the body walks with (<see cref="OfflinePlayerWeenie.PlaceholderRunSkill"/>: about 7.7 m/s; 15: about 4.8 m/s, a low-level character).</summary>
     public int RunSkill { get; init; } = OfflinePlayerWeenie.PlaceholderRunSkill;
 
+    /// <summary>The Jump skill the body leaps with.</summary>
+    public int JumpSkill { get; init; } = OfflinePlayerWeenie.PlaceholderJumpSkill;
+
+    /// <summary>
+    /// Her health, for a walk whose rooms have jump and drop legs (docs/wayfinding.md, "Jump and drop legs"): the ghost pilot, who alone takes them, then steers it as it steers a live walk. Null: no pilot.
+    /// </summary>
+    public int? PilotHealth { get; init; }
+
+    /// <summary>The character's run-by-default option (<see cref="MovementOptions.RunByDefault"/>), on as in retail's default options: a run key held down walks.</summary>
+    public bool RunByDefault { get; init; } = true;
+
     /// <summary>Called once with the map after the start's landblocks are attached and before the first plan: a planted fault for the checks of the checker itself (null: none).</summary>
     public Action<NavMap>? TamperAfterAttach { get; init; }
 
@@ -48,6 +59,9 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
     /// the start, the goal and the body as it walks stand there; a door is worked as ACE works it (<see cref="OfflineDoors"/>). Creatures and portals are not among them.
     /// </summary>
     public Func<ushort, IReadOnlyList<PlacedObject>>? Placed { get; init; }
+
+    /// <summary>The key she carries that fits a placed door's lock, by the door's id, or null for none (null: she carries no key).</summary>
+    public Func<uint, uint?>? Keys { get; init; }
 
     /// <summary>The world's land as a whole, for far goals (null: the walk knows only the attached tiles).</summary>
     public WorldRoutes? Routes { get; init; }
@@ -145,6 +159,9 @@ public sealed record OfflineWalkResult
     /// <summary>The doors the walk Used, in order.</summary>
     public IReadOnlyList<uint> DoorsUsed { get; init; } = [];
 
+    /// <summary>The doors she unlocked with a key (<see cref="OfflineWalkRequest.Keys"/>), in order.</summary>
+    public IReadOnlyList<uint> DoorsUnlocked { get; init; } = [];
+
     /// <summary>Doors the runner saw open after its Use.</summary>
     public int DoorsOpened { get; init; }
 
@@ -238,8 +255,8 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
 
         var now = 0.0;
         using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, request.Name);
-        var walker = OfflineWalker.Create(dats, world, log, new OfflinePlayerWeenie(request.RunSkill), geometry, animations, sink: audit,
-            options: dungeonLegs ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null);
+        var walker = OfflineWalker.Create(dats, world, log, new OfflinePlayerWeenie(request.RunSkill, request.JumpSkill), geometry, animations, sink: audit,
+            options: new MovementOptions { RunByDefault = request.RunByDefault, SteadyStepSeconds = dungeonLegs || request.PilotHealth is not null ? MovementOptions.SteadyStep : 0.0 });
         session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
         world.UseTime(0.0);
         if (!walker.Place(request.Start))
@@ -287,7 +304,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         if (request.LeverDoors is not null || request.Placed is not null)
         {
             host ??= new ServerObjectPhysicsHost(world, dats, geometry, log);
-            doors = new OfflineDoors(request.LeverDoors ?? DoorLevers.None, host, dats, walker.Physics, () => walker.Position);
+            doors = new OfflineDoors(request.LeverDoors ?? DoorLevers.None, host, dats, walker.Physics, () => walker.Position) { Keys = request.Keys };
             if (request.Placed is null)
             {
                 doors.PlaceLevered(Around(request.Start.CellId).Concat(Around(request.Goal.CellId ?? request.Goal.Point.LandblockId)));
@@ -323,6 +340,11 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             Pilot = dungeonLegs ? new GhostPilotHost(walker.Controller) : null,
             PilotLeadDeadline = !dungeonLegs,
         };
+        if (request.PilotHealth is { } health)
+        {
+            options = options with { PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), PilotLeadDeadline = false, Health = () => (health, health) };
+        }
+
         using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, options, log, request.Creatures);
         if (request.JourneyKeepOff && Session.Scenarios.Journey.JourneyRunLeg.LegKeepOffOf(request.KeepOff, [], NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global) is { } keep)
         {
@@ -420,6 +442,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             ObjectsPlaced = placed,
             DoorsPlaced = doors?.Placed ?? 0,
             DoorsUsed = doors is null ? [] : [.. doors.DoorsUsed],
+            DoorsUnlocked = doors is null ? [] : [.. doors.Unlocked],
             DoorsOpened = runner.DoorsOpened,
             DoorUsesBeyondReach = doors?.UsesBeyondReach ?? 0,
         };

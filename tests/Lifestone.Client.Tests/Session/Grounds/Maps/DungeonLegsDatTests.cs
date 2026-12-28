@@ -205,7 +205,7 @@ public sealed class DungeonLegsDatTests(DatSetFixture fixture, ITestOutputHelper
         var time = new SimulatedTime();
         using var session = GameSession.Offline(_ => { }, time, NullLogSink.Instance);
         var now = 0.0;
-        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(HerRun, HerJump), geometry, new DatAnimationSource(dats), options: new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep });
+        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(HerRun, HerJump), geometry, new DatAnimationSource(dats), options: new MovementOptions { RunByDefault = true, SteadyStepSeconds = MovementOptions.SteadyStep });
         session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
         world.UseTime(0.0);
         Assert.True(walker.Place(ShaftFloor));

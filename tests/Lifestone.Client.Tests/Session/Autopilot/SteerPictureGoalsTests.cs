@@ -28,7 +28,7 @@ public sealed class SteerPictureGoalsTests(ITestOutputHelper output)
     private const uint Sliver = 6355; // step 6's product
     private const uint Ingot = 6331; // step 9's product, the Quality Pyreal Ingot
     private const int HuntStep = 4; // atlan-wand.json: "hunt-until 16 Pyreal Motes in the Crater Caves"
-    private const ushort MireHill = 0xCB64; // housevilla1423 (VillaFacts.Block1401)
+    private const uint MireHill = 0xCB640127; // housevilla1423 (VillaFacts.Block1401)
 
     private static Quest WandQuest => QuestCatalog.Get(Wand);
 
@@ -245,5 +245,19 @@ public sealed class SteerPictureGoalsTests(ITestOutputHelper output)
         var bare = none.RootElement.GetProperty("goals");
         Assert.Equal((JsonValueKind.Null, JsonValueKind.Null, "not-owned"), (bare.GetProperty("target_level").ValueKind, bare.GetProperty("finish").ValueKind, bare.GetProperty("villa").GetProperty("state").GetString()));
         Assert.Equal(JsonValueKind.Null, bare.GetProperty("villa").GetProperty("asked").ValueKind);
+    }
+
+    /// <summary>A swordsman's goals name the weapon of his own ladder in the wand's place.</summary>
+    [Fact]
+    public void A_swordsmans_goals_name_his_sword()
+    {
+        var rig = new Rig();
+        rig.View.State.Policy = Policies.Swordsman();
+        using var doc = JsonDocument.Parse(SteerPicture.Goals(rig.View, Run(null) with { Finish = FinishGoals.All }, null));
+        var goals = doc.RootElement.GetProperty("goals");
+        Assert.False(goals.TryGetProperty("wand", out _));
+        var sword = goals.GetProperty("sword");
+        Assert.Equal((true, "unknown"), (sword.GetProperty("asked").GetBoolean(), sword.GetProperty("state").GetString()));
+        Assert.True(goals.GetProperty("villa").GetProperty("asked").GetBoolean());
     }
 }

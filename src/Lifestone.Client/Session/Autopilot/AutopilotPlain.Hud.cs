@@ -53,6 +53,24 @@ public static partial class AutopilotPlain
 
     private static string Left(double? seconds) => seconds is { } left ? $" ({PlainNumbers.Span(left)} left)" : string.Empty;
 
+    /// <summary>Why the healing kits call a trip: <c>Healing kits nearly used up (9 uses left).</c></summary>
+    /// <param name="uses">The uses left in all the kits held.</param>
+    /// <param name="noDrink">True when no drink that heals is left beside them.</param>
+    internal static string KitsLow(int uses, bool noDrink) =>
+        uses > 0 ? string.Create(CultureInfo.InvariantCulture, $"Healing kits nearly used up ({uses:N0} {(uses == 1 ? "use" : "uses")} left).")
+            : noDrink ? "Out of healing kits and health drinks." : "Out of healing kits.";
+
+    /// <summary>What a character that heals with kits and drinks carries of one kind, in the supplies: <c>58 healing kit uses (town under 13).</c>, <c>Drinks for 120 stamina.</c></summary>
+    /// <param name="kind">The kind.</param>
+    /// <param name="amount">The uses of the kits, or what the drinks give back.</param>
+    /// <param name="under">The uses under which a trip is due; 0: none.</param>
+    internal static string RemedyHeld(Grounds.RemedyKind kind, long amount, int under) => kind switch
+    {
+        Grounds.RemedyKind.Kit => string.Create(CultureInfo.InvariantCulture, $"{amount:N0} healing kit {(amount == 1 ? "use" : "uses")}{(under > 0 ? string.Create(CultureInfo.InvariantCulture, $" (town under {under:N0})") : string.Empty)}."),
+        Grounds.RemedyKind.Stamina => string.Create(CultureInfo.InvariantCulture, $"Drinks for {amount:N0} stamina."),
+        _ => string.Create(CultureInfo.InvariantCulture, $"Drinks for {amount:N0} health."),
+    };
+
     /// <summary>A stock line in the supplies: the count, the name and the rule it is judged by: <c>412 Prismatic Tapers (town under 25).</c>, <c>20 Mana Potions.</c></summary>
     /// <param name="o">The line as the trigger judged it.</param>
     internal static string StockHeld(in StockOutlook o)
@@ -66,9 +84,10 @@ public static partial class AutopilotPlain
             (StockRule.FloorOnly, StockCall.AtFloor) => "too few to cast",
             (StockRule.FloorOnly, _) when o.Under > 0 => string.Create(c, $"skip spells below {o.Under:N0}"),
             (StockRule.PotionsOut or StockRule.DrinksCovered, _) => "sell on next visit",
+            (StockRule.NotCast, _) => "no spell needs them yet",
             (StockRule.Carried, _) => "unavailable in her shops",
             (StockRule.Fills, _) => string.Create(c, $"hunt target {o.Keep:N0}"),
-            (StockRule.SkipOnly, _) => "only buffs she can skip use them",
+            (StockRule.SkipOnly, _) => o.OwnBuffs ? "only her own buffs use them" : "only buffs she can skip use them",
             (StockRule.Normal, _) when o.Under > 0 => string.Create(c, $"town under {o.Under:N0}"),
             _ => null,
         };
@@ -128,7 +147,11 @@ public static partial class AutopilotPlain
         : buffLeft is > 0 and var left ? $"Buff bot trip due. First buff expires in {PlainNumbers.Span(left)}."
         : "Buff bot trip due.";
 
-    internal static string RebuffIn(double seconds) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}." : "Buff refresh due.";
+    /// <summary>When the next buffs are due.</summary>
+    /// <param name="seconds">The seconds left, 0 when they are due.</param>
+    /// <param name="waits">True while they wait for a moment in which nothing can attack, as the casting takes the weapon out of the hands.</param>
+    internal static string RebuffIn(double seconds, bool waits = false) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}."
+        : waits ? "Buff refresh due once nothing can attack her." : "Buff refresh due.";
 
     internal static string SaleTripIn(double seconds) => seconds > 0 ? $"Sale trip due in {PlainNumbers.Span(seconds)}." : "Sale trip due.";
 
@@ -152,6 +175,24 @@ public static partial class AutopilotPlain
     internal static string RebuffWhy(int due, double marginSeconds) => due == 1
         ? $"One buff had less than {PlainNumbers.Span(marginSeconds)} left."
         : string.Create(CultureInfo.InvariantCulture, $"{due} buffs had less than {PlainNumbers.Span(marginSeconds)} left.");
+
+    /// <summary>Why a role that casts nothing in the field stops for its own buffs: <c>3 of her buffs are off or have less than 5m left, and she has the mana to cast.</c></summary>
+    /// <param name="due">The lines a pass has to cast, or null when they were not counted.</param>
+    /// <param name="stronger">Those of them that have more time left and that he can cast at a higher level.</param>
+    /// <param name="marginSeconds">The time left a line is cast again at.</param>
+    internal static string OwnRebuffWhy(int? due, int stronger, double marginSeconds)
+    {
+        var running = PlainNumbers.Span(marginSeconds);
+        return (due - stronger, stronger) switch
+        {
+            (null, _) => "Some of her buffs are off or about to wear off, and she has the mana to cast.",
+            (1, 0) => $"One of her buffs is off or has less than {running} left, and she has the mana to cast it.",
+            (var off, 0) => string.Create(CultureInfo.InvariantCulture, $"{off} of her buffs are off or have less than {running} left, and she has the mana to cast."),
+            (0, 1) => "She can cast one of her buffs at a higher level now, and she has the mana to cast it.",
+            (0, _) => string.Create(CultureInfo.InvariantCulture, $"She can cast {stronger} of her buffs at a higher level now, and she has the mana to cast."),
+            var (off, more) => string.Create(CultureInfo.InvariantCulture, $"{(off == 1 ? "One of her buffs is off or has" : $"{off} of her buffs are off or have")} less than {running} left, she can cast {(more == 1 ? "another" : $"{more} others")} at a higher level now, and she has the mana to cast."),
+        };
+    }
 
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>

@@ -158,6 +158,21 @@ public sealed class StationSetAsideTests
         Assert.Equal(0, RollMastery.Gain(book, q, skill)); // a stronger one stands: nothing to gain
     }
 
+    /// <summary>One book, two roles: a Mastery Self is cast at a roll, and counted before it, only by a character that casts in the field.</summary>
+    [Fact]
+    public void A_role_that_casts_nothing_in_the_field_casts_no_mastery_at_a_roll()
+    {
+        (int Known, int Gain) AtRoll(CharacterPolicy policy)
+        {
+            var state = new GameState { Policy = policy };
+            state.Self.Spellbook.Learn(1768);
+            return (RollMastery.AtRoll(state, MageTemplate.Alchemy).Count, RollMastery.GainAtRoll(state, MageTemplate.Alchemy));
+        }
+
+        Assert.Equal((1, 35), AtRoll(Policies.Climber()));
+        Assert.Equal((0, 0), AtRoll(Policies.Swordsman()));
+    }
+
     [Theory]
     [InlineData("the way to the Tusker Holding")]
     [InlineData("the hunt at the Tusker Holding")]

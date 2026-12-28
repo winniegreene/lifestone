@@ -141,7 +141,7 @@ public sealed partial class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geo
             }
 
             LeapsLanded++;
-            found.Add(new MapWay("leap", d.FromCell, proof.EndCell, d.Start, proof.End, [], Vector3.Distance(d.Start, proof.End), null, NeedMetres: proof.RunKey ? proof.FlightMetres : null));
+            found.Add(new MapWay("leap", d.FromCell, proof.EndCell, d.Start, proof.End, [], Vector3.Distance(d.Start, proof.End), null, NeedMetres: proof.Runs ? proof.FlightMetres : null));
         }
 
         return found;

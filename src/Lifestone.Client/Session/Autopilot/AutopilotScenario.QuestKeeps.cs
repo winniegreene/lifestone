@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -7,7 +8,7 @@ namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
 /// The quest materials the sale keeps (<see cref="QuestUseHolds"/>): at each run's start the autopilot publishes what the quests she may still run use, so a quest's pick-up, give or wear item is never sold or dropped at home while
-/// its errand can use it (docs/pack-rules.md, <c>quest-item</c>).
+/// its errand can use it (docs/pack-rules.md, <c>quest-item</c>). For a role that swings it names the creatures these quests hunt too, for which a weapon is kept (<c>gear-hands-kept</c>).
 /// </summary>
 public sealed partial class AutopilotScenario
 {
@@ -20,7 +21,7 @@ public sealed partial class AutopilotScenario
     private QuestMaterials QuestMaterialsInUse(bool includeOrders = false)
     {
         var timers = _context.QuestTimersInUse;
-        var possible = (TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers));
+        var possible = HerQuests.Where(q => QuestMaterials.StillToRun(q, timers));
         return QuestMaterials.Of(includeOrders ? possible.Concat(_context.OrderQuests.All) : possible, QuestRunning?.Key);
     }
 
@@ -30,6 +31,14 @@ public sealed partial class AutopilotScenario
         if (_session is not { } session)
         {
             return;
+        }
+
+        if (session.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            var (worth, level) = (Fighter.WeaponWorth.For(session.State), session.State.Self.Qualities.Level);
+            worth.Read(session.Dats, session.SkillTable);
+            worth.Quarry = [.. HerQuests.Where(q => q.Ladder is { } band && level < band.BeforeLevel && Picks(level).Allows(q.Key) && QuestMaterials.StillToRun(q, _context.QuestTimersInUse))
+                .SelectMany(q => q.Steps).Where(s => s.Kind == QuestStepKind.HuntUntil).SelectMany(s => s.Carriers ?? []).Select(c => (c.Wcid, c.Name)).Distinct()];
         }
 
         var materials = QuestMaterialsInUse();

@@ -19,9 +19,6 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 public abstract partial class QuestStepLeg
 {
-    /// <summary>The walker's failure words before the guid of the body in the lane (<c>NavRunner</c>'s <c>no path: npc-in-lane:0x&lt;guid&gt;</c>).</summary>
-    private const string LaneMarker = "npc-in-lane:0x";
-
     private readonly HashSet<uint> _laneFought = [];
     private uint _laneTarget;
 
@@ -33,19 +30,6 @@ public abstract partial class QuestStepLeg
         public bool Recovered { get; set; }
 
         public string Why { get; set; } = "no rest for mana was taken";
-    }
-
-    /// <summary>The guid of the body the walker's <paramref name="failure"/> names in the lane, or 0 for any other failure.</summary>
-    /// <param name="failure">The travel's failure text, or null.</param>
-    public static uint LaneBlockerIn(string? failure)
-    {
-        var at = failure?.IndexOf(LaneMarker, StringComparison.Ordinal) ?? -1;
-        if (at < 0 || failure!.Length < at + LaneMarker.Length + 8)
-        {
-            return 0;
-        }
-
-        return uint.TryParse(failure.AsSpan(at + LaneMarker.Length, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var guid) ? guid : 0;
     }
 
     /// <summary>
@@ -64,29 +48,6 @@ public abstract partial class QuestStepLeg
         : policy && !mayLieDown ? $"from level {RestPolicy.LieDownUnderLevel}, or with Mana Conversion trained, she does not rest for mana"
         : null;
 
-    /// <summary>The living hostile creature <paramref name="failure"/> names in the lane and this walk has not fought, or 0 (a peaceful NPC, a gone or dead creature, any other failure).</summary>
-    private uint HostileInLane(string? failure)
-    {
-        var guid = LaneBlockerIn(failure);
-        // A refused drop/jump names the creature whose awareness covers takeoff.
-        // It need not have swung yet. Reuse the bounded lane fight and replan
-        // from rest, leaving the movement guard and its landing checks intact.
-        if (guid == 0 && failure is not null)
-        {
-            const string marker = ": creature 0x";
-            var leg = failure.IndexOf(NavRunner.LegFightFailure + ": the ", StringComparison.Ordinal);
-            var at = leg < 0 ? -1 : failure.IndexOf(marker, leg, StringComparison.Ordinal);
-            if (at < 0 || failure.Length < at + marker.Length + 8 ||
-                !uint.TryParse(failure.AsSpan(at + marker.Length, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out guid) ||
-                !Alive(guid) || Distance(guid) > HuntScenario.DefendReachMetres)
-            {
-                return 0;
-            }
-        }
-
-        return guid != 0 && !_laneFought.Contains(guid) && S.State.Objects.TryGet(guid, out var o) && HostileCreatureFeed.IsHostile(o, S.State.Self.Guid) ? guid : 0;
-    }
-
     /// <summary>The fight with the creature in the lane (see the class): one line before, the fight, the check that the server did not move her, one line after; a failed fight is a failed walk.</summary>
     private IEnumerable<ActionHandle?> FightInLane(uint guid, string what, int fights)
     {
@@ -101,7 +62,12 @@ public abstract partial class QuestStepLeg
         foreach (var h in LootSlain()) { yield return h; }
 
         Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight in the lane on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
-        Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it)" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+        if (Alive(guid))
+        {
+            S.State.Objects.WalkAwareness.RunPast(guid); // no way led to it from here: its body on the next plan would end the same walk on the same refusal
+        }
+
+        Log(string.Create(c, $"walk fight-back {fights + 1}: '{name}' 0x{guid:X8} {(Alive(guid) ? "still stands (the fight left it): its body is off this walk's plans" : "is dead")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
     }
 
     /// <summary>
@@ -114,7 +80,7 @@ public abstract partial class QuestStepLeg
         var (killWcid, victim, killRest) = (_killWcid, _victim, _fightRest); // a kill's own walk can meet a creature in the lane: the kill's step creature and its rest are its own again after this fight
         try
         {
-            foreach (var h in ReadyMagic()) { yield return h; }
+            foreach (var h in ReadyToFight()) { yield return h; }
 
             var rest = new ManaRest();
             _fightRest = rest;

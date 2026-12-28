@@ -55,12 +55,12 @@ public sealed partial class AutopilotScenario
     /// <summary>The compiler a scripted test gives the take, else null: <see cref="ErrandCompiler.Compile"/>.</summary>
     internal Func<string, string, QuestPlace, IReadOnlyList<(ErrandItem Item, IReadOnlyList<ErrandStepPlan> Steps)>, DateTimeOffset, CompiledErrand>? ErrandCompileForTest { get; set; }
 
-    /// <summary>The quest whose key is <paramref name="key"/>: the order quest book's compiled errand, else the run's quests (<see cref="TrophyQuests"/>, else the catalog's), else null.</summary>
+    /// <summary>The quest whose key is <paramref name="key"/>: the order quest book's compiled errand, else the run's quests (<see cref="HerQuests"/>), else a skill's gem errand (<see cref="SpecializeSkills"/>), else null.</summary>
     /// <param name="key">The quest's key.</param>
     internal Quest? QuestOf(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _context.OrderQuests.Find(key) ?? (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key);
+        return _context.OrderQuests.Find(key) ?? HerQuests.FirstOrDefault(q => q.Key == key) ?? SpecializeSkills.Find(key);
     }
 
     /// <summary>
@@ -543,7 +543,7 @@ public sealed partial class AutopilotScenario
     /// <param name="state">The session's read model.</param>
     /// <param name="level">Her level.</param>
     private EverySpellReserve OrderReserve(GameState state, int level) =>
-        EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), Math.Max(0, state.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(state, [], BuffBotWire.FeeWcid)), potions: state.OwnerFigures.Potions); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
+        EverySpellPlan.ReserveOf(_ground, level, _context.Facts.BuffBotOn?.Invoke() ?? false, _context.Facts.EverySpellVilla, state.HouseStatus, 0, OrderBuyPlanned, DrinkDitch.Now(state, _context.Spells, out _), Math.Max(0, state.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(state, [], BuffBotWire.FeeWcid)), potions: state.OwnerFigures.Potions, state: state); // decision E9: the trip's own rule, read live as the resupply's is (ResupplyStation.EverySpell.cs)
 
     /// <summary>True when <paramref name="key"/> is an order's compiled key (it starts <see cref="ErrandCompiler.KeyPrefix"/>) that the order quest book does not hold: no station may begin for it (risk G1).</summary>
     /// <param name="key">The quest's key.</param>

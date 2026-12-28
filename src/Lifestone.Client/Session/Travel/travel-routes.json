@@ -218,9 +218,10 @@
       "landblocks": [
         "0xCE94",
         "0xCE95",
-        "0xCC95"
+        "0xCC95",
+        "0xCF95"
       ],
-      "source": "0xCE94: weenie_properties_position object_Id 42815 position_Type 2 (facility-hub-to-eastham): destination; 0xCE95: landblock_instance guid 0x7CE95089 (weenie 43065, eastham-to-network): cell; 0xCC95: Midhill Cottages Portal 0x7CC9500B; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0xCE94: weenie_properties_position object_Id 42815 position_Type 2 (facility-hub-to-eastham): destination; 0xCE95: landblock_instance guid 0x7CE95089 (weenie 43065, eastham-to-network): cell; 0xCC95: Midhill Cottages Portal 0x7CC9500B; 0xCF95: Asheron's Island portal 0x7CF953EA (eastham-to-asherons-island); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "new-colier",
@@ -425,7 +426,7 @@
     },
     {
       "key": "mire-hill",
-      "name": "the Mire Hill drop and the walk to villa 1423's guardian",
+      "name": "the Mire Hill drop and the walks to its villas",
       "landblocks": [
         "0xCB64"
       ],
@@ -529,6 +530,24 @@
         "0xB425"
       ],
       "source": "ACE World v0.9.296, weenie_properties_position 14641 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "asherons-island",
+      "name": "Asheron's Island",
+      "landblocks": [
+        "0xD693"
+      ],
+      "source": "weenie_properties_position object_Id 33558 position_Type 2 (eastham-to-asherons-island): destination; landblock_instance guid 0x7D6933E8 (weenie 35293, asherons-island-to-castle): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds)"
+    },
+    {
+      "key": "asherons-castle",
+      "name": "Asheron's Castle (the Wardens of Enlightenment)",
+      "landblocks": [
+        "0xD59A",
+        "0xD599",
+        "0xD699"
+      ],
+      "source": "0xD59A: weenie_properties_position object_Id 35293 position_Type 2 (asherons-island-to-castle): destination; 0xD599: landblock_instance guid 0x7D599041 (weenie 45393, the Shield Warden of Enlightenment): cell; 0xD699: landblock_instance guid 0x7D699003 (weenie 32453, a Warden of Enlightenment): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds)"
     }
   ],
   "edges": [
@@ -621,6 +640,66 @@
       "max_level": null,
       "bitmask": 1,
       "source": "AutoPlace.Overlay from MapWorld.Portals: landblock_instance guid 0x7CC9500B (weenie_Class_Id 15175, Midhill Cottages Portal): cell, origin and facing; weenie_properties_position object_Id 15175 position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
+    },
+    {
+      "key": "eastham-to-asherons-island",
+      "name": "Asheron's Island",
+      "from": "eastham",
+      "to": "asherons-island",
+      "wcid": 33558,
+      "guid": "0x7CF953EA",
+      "cell": "0xCF950037",
+      "origin": {
+        "x": 161.523,
+        "y": 147.169,
+        "z": 19.937
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": -0.707107
+      },
+      "dest_cell": "0xD6930005",
+      "dest_origin": {
+        "x": 18.435,
+        "y": 113.644,
+        "z": -0.095
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 49,
+      "source": "landblock_instance guid 0x7CF953EA (weenie_Class_Id 33558, Asheron's Island): cell, origin and facing; weenie_properties_position object_Id 33558 position_Type 2: destination; weenie_properties_int object_Id 33558 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
+    },
+    {
+      "key": "asherons-island-to-castle",
+      "name": "Asheron's Castle",
+      "from": "asherons-island",
+      "to": "asherons-castle",
+      "wcid": 35293,
+      "guid": "0x7D6933E8",
+      "cell": "0xD6930006",
+      "origin": {
+        "x": 20.1916,
+        "y": 132.842,
+        "z": -0.033125
+      },
+      "facing": {
+        "w": 0.999733,
+        "x": 0,
+        "y": 0,
+        "z": -0.023105
+      },
+      "dest_cell": "0xD59A0039",
+      "dest_origin": {
+        "x": 177,
+        "y": 1.21,
+        "z": 373.501
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 49,
+      "source": "landblock_instance guid 0x7D6933E8 (weenie_Class_Id 35293, Asheron's Castle): cell, origin and facing; weenie_properties_position object_Id 35293 position_Type 2: destination; weenie_properties_int object_Id 35293 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
     },
     {
       "key": "network-to-refuge",
@@ -2658,7 +2737,7 @@
       "max_level": null,
       "bitmask": 1,
       "source": "landblock_instance guid 0x700070AD (weenie_Class_Id 42849, Sawato Portal): cell and origin; weenie_properties_position object_Id 42849 position_Type 2: destination; weenie_properties_int object_Id 42849 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
-      "note": "M6 villa: the second hop of the purchase trip to villa 1423 at Mire Hill, after holtburg-to-network"
+      "note": "M6 villa: the second hop of the purchase trip to a villa at Mire Hill, after holtburg-to-network"
     },
     {
       "key": "sawato-to-mire-hill",
@@ -2689,7 +2768,7 @@
       "max_level": null,
       "bitmask": 1,
       "source": "landblock_instance guid 0x7CA5D008 (weenie_Class_Id 14273, Mire Hill Portal): cell and origin; weenie_properties_position object_Id 14273 position_Type 2: destination; weenie_properties_int object_Id 14273 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
-      "note": "M6 villa: the third hop of the purchase trip to villa 1423 at Mire Hill"
+      "note": "M6 villa: the third hop of the purchase trip to a villa at Mire Hill"
     },
     {
       "key": "network-to-xarabydun",

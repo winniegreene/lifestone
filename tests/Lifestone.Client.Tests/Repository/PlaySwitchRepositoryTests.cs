@@ -39,6 +39,8 @@ public sealed partial class PlaySwitchRepositoryTests
         ["--autopilot-job"] = Launch,
         ["--autopilot-start"] = Launch,
         ["--autopilot-den-run"] = Launch,
+        ["--climber-recreate"] = Launch,
+        ["--climber-resume"] = Launch,
         ["--autopilot-steer-orders"] = Desk,
         ["--autopilot-steer-observe"] = Desk,
         ["--mcp-role"] = Desk,

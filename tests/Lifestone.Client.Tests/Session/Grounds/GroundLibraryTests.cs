@@ -9,14 +9,14 @@ namespace Lifestone.Client.Tests.Session.Grounds;
 
 public sealed class GroundLibraryTests(ITestOutputHelper output)
 {
-    private const string Key = "auto-test-5948";
+    internal const string Key = "auto-test-5948";
     private const string Settings = "[Settings]\nrestock = trip\n";
     private readonly RecordingLogSink _log = new();
     private readonly GroundLibrary _library = new([]);
     private string _text = Settings;
     private GeneratedGroundFiles[] _files = [Bundle()];
 
-    private static GeneratedGroundFiles Bundle(string extra = "", string key = Key)
+    internal static GeneratedGroundFiles Bundle(string extra = "", string key = Key)
     {
         var profile = GroundCatalog.ResourceText("tusker-armory.json")!.Replace("\"key\": \"tusker-armory\"", $"\"key\": \"{key}\"", StringComparison.Ordinal) + extra;
         var routes = JsonNode.Parse(TravelRoutes.ResourceText()!)!["grounds"]!["tusker-armory"]!.DeepClone();

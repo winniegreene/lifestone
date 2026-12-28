@@ -115,6 +115,9 @@ public readonly record struct LogisticsVerdict(LogisticsKind Kind, LogisticsCaus
     /// <summary>M6 7 AU: the focus behind a <see cref="LogisticsCause.Foci"/> trip, else null.</summary>
     public FocusNeed? Focus { get; init; }
 
+    /// <summary>For the line of what heals him, the uses left in all the kits held; else null.</summary>
+    public int? KitUses { get; init; }
+
     /// <summary>M6 14 T: the pyreals the sale behind a <see cref="LogisticsCause.Sale"/> trip is expected to pay (each offered item's Value at its best buyer's rate), else 0.</summary>
     public long SalePayout { get; init; }
 
@@ -214,6 +217,9 @@ public enum StockRule
 
     /// <summary>A component only buffs she may skip burn (<see cref="LogisticsCounters.IsSkipOnly"/>): short, it calls no trip of its own.</summary>
     SkipOnly,
+
+    /// <summary>A component nothing the role casts burns (<see cref="LogisticsCounters.IsNotCast"/>, and none of its own buffs by the stated plan): no stop, no trip, no buy, and those held are kept.</summary>
+    NotCast,
 }
 
 /// <summary>What the last counted <see cref="LogisticsCounters.Check"/> made of a stock line.</summary>
@@ -243,7 +249,11 @@ public enum StockCall
 /// <param name="Rule">How the line is judged.</param>
 /// <param name="Call">What the check made of it.</param>
 /// <param name="CoinWanted">For <see cref="StockCall.HeldBack"/>, the purse in pyreals (coin and note faces) at which the trip goes (<see cref="LogisticsCounters.HeldBackCoin"/>); else 0.</param>
-public readonly record struct StockOutlook(StockLine Line, int Held, int Keep, int Under, StockRule Rule, StockCall Call, long CoinWanted);
+public readonly record struct StockOutlook(StockLine Line, int Held, int Keep, int Under, StockRule Rule, StockCall Call, long CoinWanted)
+{
+    /// <summary>True for a component only the character's own buffs burn, as it casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>).</summary>
+    public bool OwnBuffs { get; init; }
+}
 
 /// <summary>
 /// M6 item 1 d (slice c's loose end): the learn triggers held after a learn trip that bought nothing (a short purse, a refused buy), so the counters do not call the same trip again at once. A hold on a spell lasts until the purse
@@ -344,22 +354,25 @@ public sealed class LearnHolds
 /// </remarks>
 public sealed class LogisticsCounters
 {
-    private readonly StockLine[] _lines;
-    private readonly StockLine[] _profile;
-    private readonly bool[] _spare;
-    private readonly int[] _spareKeep;
-    private readonly StockOutlook[] _outlook;
-    private readonly bool[] _skipOnly;
-    private readonly bool[] _skipShort;
-    private readonly int[] _keepBeforePlan;
-    private readonly bool[] _carried;
-    private readonly bool[] _floorOnly;
-    private readonly bool[] _atFloor;
-    private readonly bool[] _heldBack;
-    private readonly bool[] _accountOnly;
+    private StockLine[] _lines;
+    private StockLine[] _profile;
+    private bool[] _spare;
+    private int[] _spareKeep;
+    private StockOutlook[] _outlook;
+    private bool[] _skipOnly;
+    private bool[] _skipShort;
+    private int[] _keepBeforePlan;
+    private bool[] _carried;
+    private bool[] _floorOnly;
+    private bool[] _atFloor;
+    private bool[] _heldBack;
+    private bool[] _accountOnly;
     private bool _accountOff;
-    private readonly bool[] _drinkLine;
+    private bool[] _drinkLine;
     private bool _drinksOff;
+    private CharacterRole _role = CharacterPolicy.Other.Role;
+    private RemedyLines? _remedies;
+    private int _level;
     private bool _ditchRead;
     private int _ditchKey;
     private object? _ditchBook;
@@ -369,7 +382,7 @@ public sealed class LogisticsCounters
     private readonly Func<uint, bool> _holdsFocus;
     private static readonly HashSet<uint> AllFociWcids = [.. GearKit.FociWcids];
     private long _noteFaces;
-    private readonly int[] _held;
+    private int[] _held;
     private readonly int _burdenTripPercent;
     private readonly int _lootLoadLinePercent;
     private readonly int _tripEveryCycles;
@@ -380,8 +393,9 @@ public sealed class LogisticsCounters
     private TaperFigures _taperFigures = TaperFigures.Defaults;
     private bool _fillTapers;
     private readonly HuntingGround _ground;
-    private readonly Ladder? _ladder;
-    private readonly bool _rungNamesGround;
+    private readonly bool _sellsScrolls;
+    private Ladder? _ladder; // LadderOf's last answer
+    private bool _rungNamesGround; // whether a rung of it names the ground
     private object? _learnBook;
     private int _learnKey;
 
@@ -393,6 +407,10 @@ public sealed class LogisticsCounters
     private int _needsSeen;
     private readonly int _saleTripValue;
     private bool _learnCoinShort;
+
+    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for a role that casts only its own buffs (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys the scroll.</summary>
+    private bool LearnShort => _learnCoinShort && _role.CastsInTheField;
+
     private const uint FocusContainerType = 2;
     private readonly HashSet<uint> _fociHeld = [];
     private readonly IReadOnlySet<uint> _fociWcids = FociPlan.WcidsOf(ScrivenerCatalog.Default);
@@ -404,7 +422,7 @@ public sealed class LogisticsCounters
     private long _salePayout;
     private readonly List<LearnNeed> _learnQueue = new(8);
     private readonly List<LearnNeed?> _learnFloor = new(8); // M6 sprint (m6-gate-learn-floor): each queued need's gate level, or null
-    private readonly long[] _heldBackCoin;
+    private long[] _heldBackCoin;
     private readonly LootBuyer[] _buyers;
     private readonly int _tripSpendPercent;
     private bool _saleWaits;
@@ -466,9 +484,21 @@ public sealed class LogisticsCounters
         _saleTripValue = ground.Loot?.SaleTripValue ?? 0;
         _buyers = [.. ground.LootBuyers];
         _tripSpendPercent = Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100);
-        _ladder = ground.Scriveners.Count > 0 ? LadderLoader.WarMage : null; // M6 1 c: the learn trigger only where the home town has scriveners; its rung is the plan's (ScrivenerLearnPlan.RungOf) at each read
-        _rungNamesGround = _ladder is { } ladder && ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground.Key, r.Band.From) is not null); // read once: RungOf answers null on any other ground for a character the ladder does not build
+        _sellsScrolls = ground.Scriveners.Count > 0; // the learn trigger only where the home town has scriveners; its rung is the plan's (ScrivenerLearnPlan.RungOf) at each read
     }
+
+    /// <summary>The ladder of the session's role, or null where the home town has no scriveners. Whether a rung names the ground is read once a ladder: a character no ladder builds gets no rung on any other ground. Allocation-free while the role stands.</summary>
+    private Ladder? LadderOf(GameState state)
+    {
+        if (_sellsScrolls && LadderLoader.For(state.Policy.Role) is var ladder && !ReferenceEquals(ladder, _ladder))
+        {
+            (_ladder, _rungNamesGround) = (ladder, NamesGround(ladder, _ground.Key));
+        }
+
+        return _ladder;
+    }
+
+    private static bool NamesGround(Ladder ladder, string ground) => ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground, r.Band.From) is not null);
 
     private bool _revitalizeWanted;
 
@@ -487,7 +517,7 @@ public sealed class LogisticsCounters
     public LearnNeed? LearnDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
+        if (LadderOf(state) is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.PlaysLadder))
         {
             return null;
         }
@@ -508,11 +538,11 @@ public sealed class LogisticsCounters
         _learnCoinShort = false;
         _learnQueue.Clear();
         _learnFloor.Clear();
-        if (ScrivenerLearnPlan.RungOf(_ladder, _ground.Key, state) is { } rung)
+        if (ScrivenerLearnPlan.RungOf(ladder, _ground.Key, state) is { } rung)
         {
             // M6 7 AT (live, 2026-11-06: five trips in 25 minutes, one scroll each): a learn trip goes when the purse pays the next two scrolls due (the first the trip would buy and the one after it in the plan's order; the one alone when it is the last) or holds the ground's learn_trip_coin, not for each scroll.
             var casters = CasterGain.Of(state, rung.Element is { } element && SelfEquipJudge.ElementBits.TryGetValue(element, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
-            foreach (var need in _ladder.WithPlanCastChance(state.OwnerFigures.PlanCastChance).LearnNeeds(_ground, rung, q, state.Self.Spellbook, ScrivenerCatalog.Default, botCovers, OrderLines, casters))
+            foreach (var need in ladder.WithPlanCastChance(state.OwnerFigures.PlanCastChance).LearnNeeds(_ground, rung, q, state.Self.Spellbook, ScrivenerCatalog.Default, botCovers, OrderLines, casters, role: state.Policy.Role))
             {
                 if (need is { Kind: LearnNeedKind.Due, Spell: { } spell } && !refused.ContainsKey(spell.SpellId))
                 {
@@ -537,9 +567,9 @@ public sealed class LogisticsCounters
     /// (owner ruling of 2026-12-10, in docs/autopilot-rules.md under foci first).
     /// </summary>
     private long FociReserveOf(GameState state, IReadOnlySet<uint> fociRefused) =>
-        _ladder is null || !state.Policy.StarterFoci
+        !_sellsScrolls || !state.Policy.StarterFoci
             ? 0
-            : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _)?.Price ?? 0;
+            : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _, state.Policy.Role)?.Price ?? 0;
 
     /// <summary>Use the same session's focus and spell refusals for both shopping and the quest quote.</summary>
     private static SaleMemory ShopHistory(GameState state) => SaleDesk.For(state).Memory;
@@ -565,7 +595,7 @@ public sealed class LogisticsCounters
             return GateCashRead.Fixed(sum, PurseOf(state), CarriedSalePayout(state));
         }
 
-        if (_ladder is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
+        if (LadderOf(state) is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
         {
             why = $"TODO(quest-hold-cash-state): {_ground.Key} has no scrivener ladder, or her book or qualities are unread";
             return null;
@@ -574,7 +604,7 @@ public sealed class LogisticsCounters
         var memory = ShopHistory(state);
         var refused = memory.FociRefused;
         var focus = state.Policy.StarterFoci
-            ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _)
+            ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _, state.Policy.Role)
             : null;
         var rung = ladder.Rungs.FirstOrDefault(r => r.Band.Holds(beforeLevel));
         if (rung?.GroundKey is not { } key || GroundCatalog.TryGet(key) is not { } destination)
@@ -782,7 +812,7 @@ public sealed class LogisticsCounters
     public FocusNeed? FociDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !state.Policy.StarterFoci) // the climber's plan, over the foci the pack holds (_fociHeld): a lost starter focus is bought back first; BSD Mage keeps its kit's foci
+        if (!_sellsScrolls || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !state.Policy.StarterFoci) // the climber's plan, over the foci the pack holds (_fociHeld): a lost starter focus is bought back first; BSD Mage keeps its kit's foci
         {
             return null;
         }
@@ -798,7 +828,7 @@ public sealed class LogisticsCounters
 
         _fociKey = key;
         _fociDue = null;
-        var need = FociPlan.Next(_ground, ScrivenerCatalog.Default, q, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out var why);
+        var need = FociPlan.Next(_ground, ScrivenerCatalog.Default, q, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out var why, state.Policy.Role);
         if (need is null)
         {
             _fociNote = "foci: not due: " + why;
@@ -1021,7 +1051,10 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut);
+    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level) && !IsForOwnBuffs(index);
+
+    /// <summary>True for a component the role burns for its own buffs alone, by the stated plan (<see cref="BurnPlan"/>): bought at a visit made for another reason, to the plan's count.</summary>
+    private bool IsForOwnBuffs(int index) => IsNotCast(_lines[index].Wcid, _role, _level) && _needs.KeepOf(_lines[index].Wcid) > 0;
 
     /// <summary>True for the Mana Potion's line over the rule's level (<c>potions_max_level</c>), as read at the last counted <see cref="Check"/>: the rule carries none.</summary>
     /// <param name="index">The line's index.</param>
@@ -1032,11 +1065,24 @@ public sealed class LogisticsCounters
     /// <param name="ditch">The stamina dance covers her mana.</param>
     public static bool IsDitchedDrink(uint wcid, bool ditch) => ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && wcid != Vitals.ManaPotionRule.Wcid;
 
-    /// <summary>The line a trip, a stop and a buy leave alone: the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>), a ditched drink (<see cref="IsDitchedDrink"/>), or the Mana Potion's while the rule carries none.</summary>
+    /// <summary>True for a component's line (a scarab, the Prismatic Taper) of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>). From the fee's level the buff bot is paid in Platinum Scarabs, so their line stands.</summary>
+    /// <param name="wcid">The line's weenie.</param>
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">The character's level.</param>
+    public static bool IsNotCast(uint wcid, CharacterRole role, int level)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return !role.CastsInTheField && FociComponents.IsFociSlot(wcid) && (wcid != BuffBotWire.FeeWcid || level < BuffBotWire.FeeLevel);
+    }
+
+    /// <summary>The line a trip, a stop and a buy leave alone: the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>), a ditched drink (<see cref="IsDitchedDrink"/>), the Mana Potion's while the rule carries none, or one nothing is cast with (<see cref="IsNotCast"/>).</summary>
     /// <param name="wcid">The line's weenie.</param>
     /// <param name="ditch">The stamina dance covers her mana.</param>
     /// <param name="potionsOut">The Mana Potion rule carries none now (<see cref="Vitals.ManaPotionRule.Carries(GameState)"/> is false).</param>
-    public static bool IsSuspendedLine(uint wcid, bool ditch, bool potionsOut) => FociComponents.IsAccountOnly(wcid) || IsDitchedDrink(wcid, ditch) || (potionsOut && wcid == Vitals.ManaPotionRule.Wcid);
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">The character's level.</param>
+    public static bool IsSuspendedLine(uint wcid, bool ditch, bool potionsOut, CharacterRole role, int level) =>
+        FociComponents.IsAccountOnly(wcid) || IsDitchedDrink(wcid, ditch) || (potionsOut && wcid == Vitals.ManaPotionRule.Wcid) || IsNotCast(wcid, role, level);
 
     /// <summary>The trip line of the stock line <paramref name="index"/> as the counters judge it: the line's own; the Prismatic Taper line's is its keep while <see cref="FillsTapers"/>. Every reader of a line's short reads it here.</summary>
     /// <param name="index">The line's index.</param>
@@ -1174,6 +1220,11 @@ public sealed class LogisticsCounters
     /// </summary>
     private bool DrinksDitchedNow(GameState state)
     {
+        if (!_role.CastsInTheField)
+        {
+            return DrinkDitch.Now(state, null, out _drinksWhy);
+        }
+
         var table = DrinkDitch.TableOf(state, null);
         if (table.Count == 0)
         {
@@ -1249,7 +1300,7 @@ public sealed class LogisticsCounters
     /// the coin can pay it. A line under its <c>stop_under</c> is never held back.
     /// </summary>
     /// <param name="index">The line's index.</param>
-    public bool IsHeldBack(int index) => _heldBack[index];
+    public bool IsHeldBack(int index) => _heldBack[index] || (RemedyAt(index) is { } kind && _remedies?.Choice(kind) is { Paid: false });
 
     /// <summary>M6 14 T: the pyreals the purse must hold before the held-back line <paramref name="index"/> calls its trip (the wares to <see cref="ClearOf"/> at the vendor's price, over the trip's share); 0 for a line not held back.</summary>
     /// <param name="index">The line's index.</param>
@@ -1264,9 +1315,11 @@ public sealed class LogisticsCounters
     public static int ClearOf(StockLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        var floor = Math.Max(line.TripUnder, line.StopUnder);
-        return line.Keep <= floor ? floor : floor + ((line.Keep - floor + 1) / 2);
+        return ClearCount(line.Keep, Math.Max(line.TripUnder, line.StopUnder));
     }
+
+    /// <summary>The same for a line with <paramref name="keep"/> and the line <paramref name="floor"/>. Allocation-free.</summary>
+    internal static int ClearCount(int keep, int floor) => keep <= floor ? floor : floor + ((keep - floor + 1) / 2);
 
     /// <summary>
     /// M6 14 pack room (<c>m6-pack-room</c>): the visit's burden budget cuts the keep of the stock line <paramref name="index"/> to <paramref name="keep"/> (<see cref="PackBudgetRule"/>), never under its trip and stop lines nor over the
@@ -1298,9 +1351,9 @@ public sealed class LogisticsCounters
     /// <summary>The Prismatic Taper rule the lines stand at, as the last counted <see cref="Check"/> applied it (<see cref="TaperRule.Ground"/> while not every focus is held).</summary>
     public TaperRule TaperRuleNow => _taperRule;
 
-    /// <summary>The keep the taper ruling holds the line <paramref name="index"/> at, which no budget cuts (<see cref="TaperRuling"/>); 0 for any other line, or while the ground's line stands.</summary>
+    /// <summary>The keep the taper ruling holds the line <paramref name="index"/> at, which no budget cuts (<see cref="TaperRuling"/>), or that of a line of <see cref="RemedyLines"/>, which is what its use asks for; 0 for any other line, or while the ground's line stands.</summary>
     /// <param name="index">The line's index.</param>
-    public int RuledKeepOf(int index) => index == _taperIndex && _taperRule != TaperRule.Ground ? TaperRuling.KeepOf(_taperRule, _taperFigures) : 0;
+    public int RuledKeepOf(int index) => IsRemedy(index) ? _lines[index].Keep : index == _taperIndex && _taperRule != TaperRule.Ground ? TaperRuling.KeepOf(_taperRule, _taperFigures) : 0;
 
     /// <summary>The index of the Prismatic Taper line, or -1 when the ground stocks none.</summary>
     public int TaperIndex => _taperIndex;
@@ -1349,7 +1402,7 @@ public sealed class LogisticsCounters
     /// </summary>
     private void AssertTaperRule()
     {
-        if (_taperIndex < 0)
+        if (_taperIndex < 0 || IsForOwnBuffs(_taperIndex)) // the plan's count stands: a ruled keep is for a mage's bolts
         {
             return;
         }
@@ -1468,7 +1521,7 @@ public sealed class LogisticsCounters
     {
         for (var i = 0; i < _lines.Length; i++)
         {
-            if (_carried[i] && !_floorOnly[i] && _held[i] < _lines[i].StopUnder)
+            if (_carried[i] && !_floorOnly[i] && !IsNotCast(_lines[i].Wcid, _role, _level) && _held[i] < _lines[i].StopUnder)
             {
                 return i;
             }
@@ -1492,10 +1545,73 @@ public sealed class LogisticsCounters
     /// <summary>True once a check counted the pack and judged the lines (<see cref="OutlookOf"/> before it holds the profile's lines, nothing held and no call).</summary>
     public bool OutlookCounted { get; private set; }
 
+    /// <summary>The lines of the kits and the drinks the character carries, after the ground's own; null for a role that carries none, and before a check has read the role.</summary>
+    public RemedyLines? RemedyLines => _remedies;
+
+    /// <summary>True for a line of <see cref="RemedyLines"/>: the role's, in no ground's file.</summary>
+    /// <param name="index">The line's index.</param>
+    public bool IsRemedy(int index) => index >= _groundStock.Count;
+
+    /// <summary>What the line <paramref name="index"/> is carried for when it is one of <see cref="RemedyLines"/>, else null.</summary>
+    /// <param name="index">The line's index.</param>
+    public RemedyKind? RemedyAt(int index) => IsRemedy(index) ? RemedyLines.Kinds[index - _groundStock.Count] : null;
+
+    /// <summary>What a trip pays his kits and his drinks with: the purse, and what the loot he carries brings when the visit sells it first.</summary>
+    private long RemedyPurse(GameState state) => PurseOf(state) + CarriedSalePayout(state);
+
+    /// <summary>
+    /// Chooses the kits and the drinks by <paramref name="purse"/>. A check counts the loot he carries in it. A visit that has sold, or has nothing to sell, asks again with the coin alone, which stands until the next check.
+    /// </summary>
+    /// <param name="state">The read model, read by the last check.</param>
+    /// <param name="purse">The coin there is for them.</param>
+    internal void ChooseRemedies(GameState state, long purse) =>
+        _remedies?.Apply(state, TripShare(purse), purse, _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
+
+    /// <summary>The ground's lines stand first for every role, and a role that carries kits and drinks has a line a kind after them.</summary>
+    private void TakeRole(CharacterRole role)
+    {
+        _role = role;
+        _needsSeen = int.MinValue; // a role that casts only its own buffs has its lines sized by the plan alone
+        _remedies = role.Remedies is { } own ? new RemedyLines(_ground, own) : null;
+        var (from, count) = (_groundStock.Count, _groundStock.Count + (_remedies is null ? 0 : RemedyLines.Kinds.Count));
+        if (count == _lines.Length)
+        {
+            return;
+        }
+
+        Array.Resize(ref _lines, count);
+        Array.Resize(ref _profile, count);
+        Array.Resize(ref _spare, count);
+        Array.Resize(ref _spareKeep, count);
+        Array.Resize(ref _outlook, count);
+        Array.Resize(ref _skipOnly, count);
+        Array.Resize(ref _skipShort, count);
+        Array.Resize(ref _keepBeforePlan, count);
+        Array.Resize(ref _carried, count);
+        Array.Resize(ref _floorOnly, count);
+        Array.Resize(ref _atFloor, count);
+        Array.Resize(ref _heldBack, count);
+        Array.Resize(ref _accountOnly, count);
+        Array.Resize(ref _drinkLine, count);
+        Array.Resize(ref _held, count);
+        Array.Resize(ref _heldBackCoin, count);
+        (_keepBeforeCut, _keepRaised) = (null, null);
+        for (var i = from; i < count; i++)
+        {
+            _lines[i] = _profile[i] = new StockLine(0, string.Empty, 0, 0, 0); // a check chooses the ware
+            _outlook[i] = new StockOutlook(_lines[i], 0, 0, 0, StockRule.Normal, StockCall.None, 0);
+        }
+    }
+
     /// <summary>Stock only. HUD refreshes need the same counts as Check without planning sales, foci or spell purchases.</summary>
     internal LogisticsVerdict CheckStock(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (_role != state.Policy.Role)
+        {
+            TakeRole(state.Policy.Role);
+        }
+
         if (_lines.Length == 0)
         {
             return LogisticsVerdict.AllWell;
@@ -1507,8 +1623,10 @@ public sealed class LogisticsCounters
             return Unread(LogisticsCause.PackUnread, 0);
         }
 
+        _level = state.Self.Qualities.Level;
         ApplyNeeds();
         Array.Clear(_held);
+        _remedies?.BeginCount();
         _noteFaces = PurseView.NotesHeld(state); // M6 16 E5a1: the quartermaster's read of every note held (M6 7 V: a note pays at its face), kept until the next check
         _fociHeld.Clear();
         var unsettled = CountPack(state, inventory.Pack);
@@ -1544,6 +1662,11 @@ public sealed class LogisticsCounters
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
+        if (_remedies is not null)
+        {
+            ChooseRemedies(state, RemedyPurse(state));
+            TripDesk.For(state).Remedies = _remedies;
+        }
 
         for (var i = 0; i < _lines.Length; i++)
         {
@@ -1583,7 +1706,7 @@ public sealed class LogisticsCounters
         OutlookCounted = true;
         if (due >= 0)
         {
-            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0);
+            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0) { KitUses = RemedyAt(due) is RemedyKind.Kit or RemedyKind.Health ? (int)_remedies!.Amount(RemedyKind.Kit) : null };
         }
 
         return LogisticsVerdict.AllWell;
@@ -1653,12 +1776,12 @@ public sealed class LogisticsCounters
             return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Foci, null, 0, 0, 0, 0) { Focus = focus }; // M6 7 AU: the foci, right after what the Burrow's gate names
         }
 
-        if (LearnDue(state) is { } learn)
+        if (_role.CastsInTheField && LearnDue(state) is { } learn)
         {
             return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Learn, null, 0, 0, 0, 0) { Learn = learn }; // M6 1 c (D41): the plan's next level, readable and sold at home
         }
 
-        if (!skipSale && _saleTripValue > 0 && (_learnCoinShort || AnyHeldBack()) && CarriedSaleValue(state) is var carried && carried >= _saleTripValue)
+        if (!skipSale && _saleTripValue > 0 && (LearnShort || AnyHeldBack()) && CarriedSaleValue(state) is var carried && carried >= _saleTripValue)
         {
             // M6 7 AT: the sale trip, after every other trigger. M6 14 T: only when the coin with the sale's payout pays a want (a scroll's batch, or a held-back line lifted clear): a sale that does not raise enough is no trip, it waits.
             if (SalePays(state, _salePayout))
@@ -1682,6 +1805,8 @@ public sealed class LogisticsCounters
             : _carried[i] ? StockRule.Carried
             : _accountOnly[i] ? StockRule.AccountOnly
             : IsPotionOut(i) ? StockRule.PotionsOut
+            : IsForOwnBuffs(i) ? StockRule.SkipOnly
+            : IsNotCast(_lines[i].Wcid, _role, _level) ? StockRule.NotCast
             : IsSuspended(i) ? StockRule.DrinksCovered
             : _skipOnly[i] ? StockRule.SkipOnly
             : i == _taperIndex && _fillTapers ? StockRule.Fills
@@ -1706,29 +1831,38 @@ public sealed class LogisticsCounters
                 _skipShort[i] = true; // docs/session.md section 194.1 (m6-burn-skip): only buffs she may skip burn it: no trip of its own; the buff waits for the next trip, which buys it
                 call = StockCall.WaitsForTrip;
             }
-            else if (_ground.PriceOf(_lines[i].Wcid) is { } price && price > 0)
+            else if (_ground.SupplyPriceOf(_lines[i].Wcid) is { } price && price > 0)
             {
                 // M6 7 V (r1h: level 10, 14 coin, the Mana Potion trip called again and again): a trip the purse cannot pay for is no trip. M6 14 T: nor is one that would leave the line on its trip line: the wares to lift it clear (ClearOf) at the
                 // vendor's price (the profile's), inside one trip's share of the purse; no price listed: the trip stands.
                 purse = purse < 0 ? PurseOf(state) : purse;
                 var cost = (long)price * (ClearOf(_lines[i]) - _held[i]);
-                if (TripShare(purse) < cost)
+                var spends = IsRemedy(i) ? RemedyPurse(state) : purse;
+                var whole = IsRemedy(i) && _lines[i].StopUnder > 0; // nothing is left that heals him
+                var unpaid = false;
+                if (RemedyAt(i) is { } remedy && _remedies!.Choice(remedy) is { Paid: false })
+                {
+                    unpaid = true; // what a visit buys before it leaves its share too little
+                    cost += remedy == RemedyKind.Stamina && _remedies.Choice(RemedyKind.Kit) is { } kits ? (long)kits.Price * Math.Max(0, kits.Keep - kits.Held) : 0;
+                }
+
+                if (unpaid || (whole ? spends : TripShare(spends)) < cost)
                 {
                     _heldBack[i] = true;
-                    _heldBackCoin[i] = PurseFor(cost);
+                    _heldBackCoin[i] = whole ? cost : PurseFor(cost);
                     call = StockCall.HeldBack;
                 }
             }
         }
 
-        _outlook[i] = new StockOutlook(_lines[i], _held[i], _lines[i].Keep, under, rule, call, _heldBackCoin[i]);
+        _outlook[i] = new StockOutlook(_lines[i], _held[i], _lines[i].Keep, under, rule, call, _heldBackCoin[i]) { OwnBuffs = IsForOwnBuffs(i) };
         return call;
     }
 
     /// <summary>M6 14 T: true when the purse with <paramref name="payout"/> more pays a want the coin alone cannot: the next scrolls' batch (<see cref="PickLearn"/>), or a held-back stock line lifted clear of its trip line. Allocation-free.</summary>
     private bool SalePays(GameState state, long payout)
     {
-        if (_learnCoinShort && PickLearn(state, payout, out _) is not null)
+        if (LearnShort && PickLearn(state, payout, out _) is not null)
         {
             return true;
         }
@@ -1769,7 +1903,7 @@ public sealed class LogisticsCounters
             }
         }
 
-        var want = _learnCoinShort && _learnQueue.Count > 0 && _learnQueue[0].Spell is { } first
+        var want = LearnShort && _learnQueue.Count > 0 && _learnQueue[0].Spell is { } first
             ? string.Create(CultureInfo.InvariantCulture, $"the next scrolls (the first {first.Name}, {_ground.PriceOf(first.ScrollWcid) ?? 0})")
             : string.Create(CultureInfo.InvariantCulture, $"{what} (a purse of {least})");
         return string.Create(CultureInfo.InvariantCulture, $"sale held back: the loot the sale would offer is worth {_saleValue} Value (the sale line {_saleTripValue}) and would pay about {_salePayout}; with the purse {purse} that is {purse + _salePayout}, which does not pay {want}: no trip, the fight goes on until the loot or the coin does");
@@ -1848,6 +1982,15 @@ public sealed class LogisticsCounters
         {
             if (_carried[i])
             {
+                continue;
+            }
+
+            if (IsForOwnBuffs(i))
+            {
+                var count = _needs.KeepOf(_profile[i].Wcid); // the plan's count alone: the ground's are a mage's, for her bolts
+                _lines[i] = _profile[i] with { Keep = count, TripUnder = Math.Min(_profile[i].TripUnder, count), StopUnder = Math.Min(_profile[i].StopUnder, count) };
+                _skipOnly[i] = true; // a buff waits for the next visit
+                _keepBeforePlan[i] = _profile[i].Keep; // for the day the plan burns none of it
                 continue;
             }
 
@@ -1932,17 +2075,17 @@ public sealed class LogisticsCounters
     }
 
     /// <summary>
-    /// The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held, the line it was judged against (<see cref="StockOutlook.Under"/>) and the skippable buffs that burn it. Allocates: ask
+    /// The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held, the line it was judged against (<see cref="StockOutlook.Under"/>), the skippable buffs that burn it and whether they are its only use (<see cref="StockOutlook.OwnBuffs"/>). Allocates: ask
     /// when <see cref="SkipShortMask"/> changes.
     /// </summary>
-    public IReadOnlyList<(StockLine Line, int Held, int Under, IReadOnlyList<string> Buffs)> SkipShort()
+    public IReadOnlyList<(StockLine Line, int Held, int Under, IReadOnlyList<string> Buffs, bool OwnBuffs)> SkipShort()
     {
-        var list = new List<(StockLine, int, int, IReadOnlyList<string>)>();
+        var list = new List<(StockLine, int, int, IReadOnlyList<string>, bool)>();
         for (var i = 0; i < _skipShort.Length; i++)
         {
             if (_skipShort[i])
             {
-                list.Add((_lines[i], _held[i], _outlook[i].Under, _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : []));
+                list.Add((_lines[i], _held[i], _outlook[i].Under, _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : [], _outlook[i].OwnBuffs));
             }
         }
 
@@ -2074,6 +2217,7 @@ public sealed class LogisticsCounters
                 _fociHeld.Add(wcid);
             }
 
+            _remedies?.Count(state, item);
             for (var line = 0; line < _lines.Length; line++)
             {
                 if (_lines[line].Wcid == wcid)

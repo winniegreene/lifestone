@@ -115,9 +115,9 @@ public sealed partial class FightScenario
     }
 
     /// <summary>True when a rest may not start or go on (<see cref="PullRestHostileOwn"/> decides, as ever); the board is asked for a creature of the ground within the rule's reach beside it (report-only).</summary>
-    private bool PullRestHostile(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget)
+    private bool PullRestHostile(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget, out bool leftAlone)
     {
-        var hostile = PullRestHostileOwn(session, in here, rule, out what, out hurtTarget);
+        var hostile = PullRestHostileOwn(session, in here, rule, out what, out hurtTarget, out leftAlone);
         if (ShadowsReady(session))
         {
             var query = new ThreatQuery(rule.AggroMetres, 0, ThreatHeard.Hits, ThreatStanding.Targets) { Targets = _shadowGroundWcids, Here = here, Skip = _shadowKilled };

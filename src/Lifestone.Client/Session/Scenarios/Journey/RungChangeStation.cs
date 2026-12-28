@@ -274,7 +274,7 @@ public sealed partial class RungChangeStation : IStation
                 _plan = onFoot;
             }
 
-            Context.Facts.RouteOut = direction == RungDirection.Out && _plan.RouteKey != RungRoute.NoRoute ? (ground.Key, RouteOf(_plan)) : null; // the ground a retreat, a lost race or a death on this way out is a failure of
+            Context.Facts.RouteOut = direction == RungDirection.Out && RouteOf(_plan) is not (RungRoute.NoRoute or RungRoute.TripRoute) ? (ground.Key, RouteOf(_plan)) : null; // the ground a retreat, a lost race or a death on this way out is a failure of
             _tied = _plan.Tied;
             _gem = _gem == "used" ? _gem : _plan.Gem;
             _gate = _plan.Gate;
@@ -771,7 +771,7 @@ public sealed partial class RungChangeStation : IStation
         {
             var landblock = leg.Cell >> 16;
             HopStep = "recall:lifestone";
-            foreach (var h in MagicNow())
+            foreach (var h in RecallStance())
             {
                 yield return h;
             }

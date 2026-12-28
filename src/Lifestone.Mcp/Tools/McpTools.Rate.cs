@@ -36,7 +36,7 @@ public sealed partial class McpTools
 
     private readonly Lock _rateGate = new();
     private DatSet? _rateDats;
-    private (CreatureAttackTimes Times, CreaturePaces Paces)? _rateTables;
+    private (CreatureAttackTimes Times, CreaturePaces Paces, HerTables Hers)? _rateTables;
     private SimulateJob? _simulate;
 
     /// <summary>The dats' folder the rating reads; null: the default one (<see cref="DatSet.ResolveDirectory(string?)"/>).</summary>
@@ -96,8 +96,8 @@ public sealed partial class McpTools
         {
             _rateDats ??= DatSet.Open(RateDatDirectory);
             var source = new DatAnimationSource(_rateDats);
-            _rateTables ??= (CreatureAttackTimes.For(_rateDats), CreaturePaces.FromDats(source));
-            var read = Sheet(args, _rateDats);
+            _rateTables ??= (CreatureAttackTimes.For(_rateDats), CreaturePaces.FromDats(source), HerTables.FromDats(_rateDats, string.Empty));
+            var read = Sheet(args, _rateTables.Value.Hers);
             if (read.Sheet is not { } sheet)
             {
                 return ToolAnswer.Refused(read.Refusal!);
@@ -130,24 +130,32 @@ public sealed partial class McpTools
             var pack = members.ToArray();
             RatedSpotHer.ForFight(sheet, pack, _rateTables.Value.Times, _rateTables.Value.Paces);
             var fight = GroupRating.Of(sheet, pack, FightStart.Full(sheet, RatedSpotHer.RetreatShare), GroundPickRule.DeathBar);
+            var about = new JsonObject
+            {
+                ["character"] = sheet.Name,
+                ["level"] = sheet.Level,
+                ["war_magic"] = sheet.WarMagic,
+                ["life_magic"] = sheet.LifeMagic,
+                ["health"] = sheet.HealthMax,
+                ["mana"] = sheet.ManaMax,
+                ["source"] = sheetSource,
+            };
+            if (sheet.Swing?.Sheet is { } swing)
+            {
+                about["weapon"] = swing.Weapon.Name;
+                about["attack_skill"] = swing.Attack;
+                about["stamina"] = sheet.StaminaMax;
+            }
+
             var body = new JsonObject
             {
-                ["sheet"] = new JsonObject
-                {
-                    ["character"] = sheet.Name,
-                    ["level"] = sheet.Level,
-                    ["war_magic"] = sheet.WarMagic,
-                    ["life_magic"] = sheet.LifeMagic,
-                    ["health"] = sheet.HealthMax,
-                    ["mana"] = sheet.ManaMax,
-                    ["source"] = sheetSource,
-                },
+                ["sheet"] = about,
                 ["kinds"] = new JsonArray([.. pack.Select(m => (JsonNode)KindRow(m))]),
                 ["fight"] = new JsonObject
                 {
                     ["against"] = string.Join(", ", pack.Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.Count} {m.Kind.Identity.Name}"))),
                     ["verdict"] = fight.Verdict.ToString(),
-                    ["reason"] = fight.Reason,
+                    ["reason"] = fight.ReasonFor(sheet),
                     ["seconds"] = Round(fight.Seconds),
                     ["health_lost"] = Round(fight.HealthLost),
                     ["death_chance_no_heal"] = Round(fight.DeathTail, 5),
@@ -161,11 +169,48 @@ public sealed partial class McpTools
                 ["todos"] = new JsonArray([.. sheet.Todos.Concat(pack.Select(m => m.Incoming.Todo).OfType<string>()).Concat(pack.Select(m => m.Rating.Unrated).OfType<string>()).Distinct().Select(t => (JsonNode)t)]),
                 ["check"] = "the simulate tool runs the fight simulator on the same question; where the two disagree, say both numbers",
             };
+            if (sheet.Swing is not null)
+            {
+                var his = body["fight"]!.AsObject();
+                his.Remove("mana_for_kills");
+                his.Remove("mana_left");
+                his["stamina_left"] = Round(fight.StaminaLeft);
+                his["source"] = "GroupRating.Of from full health and stamina, no retreat line, at the spot ranking's bar (docs/rating.md, \"A swing\")";
+            }
+
             return new ToolAnswer(CleanTree(body));
         }
     }
 
     private static JsonObject KindRow(GroupMember m)
+    {
+        var row = BoltRow(m);
+        if (m.Rating is { Rated: true, Best: { StaminaPerKill: > 0 } best })
+        {
+            row.Remove("her_bolt");
+            row["his_swing"] = new JsonObject
+            {
+                ["weapon"] = best.Bolt.Name,
+                ["land_chance"] = Round(best.LandChance, 4),
+                ["mean_hit"] = Round(best.MeanHit),
+                ["strikes_to_kill"] = Round(best.CastsToKill, 2),
+                ["seconds_per_kill"] = Round(best.SecondsPerKill, 2),
+                ["stamina_per_kill"] = Round(best.StaminaPerKill),
+                ["xp_per_kill"] = Round(best.XpPerKill, 0),
+                ["xp_per_second_of_killing"] = Round(best.XpPerSecond),
+                ["source"] = "GroupMember.Of: the swing his fight would send at it, to the end of the last swing and its power bar (docs/rating.md, \"A swing\")",
+            };
+            var own = row["its_own_magic"]!.AsObject();
+            own.Remove("magic_defence_add");
+            own["melee_defence_add"] = Round(m.Magic.MeleeDefenceAdd);
+            own["armour_add"] = Round(m.Magic.ArmourAdd);
+            own["source"] = "TargetMagic.Of: its heals, protections, armour, Melee Defense and Regeneration spells on itself";
+        }
+
+        return row;
+    }
+
+    private static JsonObject BoltRow(GroupMember m)
     {
         var best = m.Rating.Best;
         return new JsonObject
@@ -221,7 +266,7 @@ public sealed partial class McpTools
             : Bestiary.All.Where(k => string.Equals(k.Identity.Name, name, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Wcid).FirstOrDefault();
 
     // Her sheet for a rate call: the game's last write of her live sheet, or the saved sheet.json the call names.
-    private (HerSheet? Sheet, string Source, string? Refusal) Sheet(JsonObject args, DatSet dats)
+    private (HerSheet? Sheet, string Source, string? Refusal) Sheet(JsonObject args, HerTables tables)
     {
         if (Arg(args, "sheet_file") is { } file)
         {
@@ -233,7 +278,7 @@ public sealed partial class McpTools
             try
             {
                 var json = File.ReadAllText(file);
-                return (HerSheetFile.FromJson(json, HerTables.FromDats(dats, string.Empty)), "the saved sheet.json the call named (HerSheetFile.FromJson)", null);
+                return (HerSheetFile.FromJson(json, tables), "the saved sheet.json the call named (HerSheetFile.FromJson)", null);
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException)
             {
@@ -250,7 +295,7 @@ public sealed partial class McpTools
         try
         {
             var age = _clock.GetUtcNow() - File.GetLastWriteTimeUtc(live);
-            return (HerSheetJson.Read(File.ReadAllText(live)), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
+            return (HerSheetJson.Read(File.ReadAllText(live), tables), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException)
         {

@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Net.Session;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
@@ -75,6 +76,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private readonly List<string> _lines = [];
 
     private Phase _phase;
+    private IGameSessionView? _session;
     private double _clock;
     private double _phaseStart;
     private LoginScenario? _login;
@@ -89,6 +91,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private ActionHandle? _pending;
     private IStationRun? _run;
     private double _runStart;
+    private double _turnWaited; // TurnWaited when the station began
     private StationWhere _recoverTarget;
     private int _recoverNext;
     private bool _recoverBySuicide;
@@ -171,7 +174,8 @@ public sealed class JourneyScenario : IScenario, IDisposable
     /// <param name="windowFrames">The host's window frame times (<see cref="JourneyWindowSamplers"/>), or null for none (the station lines print <c>n/a</c>).</param>
     /// <param name="dungeon">The dungeon ground of the journey's den stations (<c>--fight-ground</c>: <see cref="FightOptions.GroundProfile"/>), or null for the option's default ground.</param>
     /// <param name="questStore">M6 5 Q2: the host's store over <see cref="QuestTimers.FileName"/>, or null for none (the stations then log <c>TODO(m6-quest-timers-no-store)</c> once). Read once here; a file that cannot be read or parsed stops the run by name (<see cref="InvalidDataException"/>) and is never overwritten.</param>
-    public static JourneyContext NewContext(JourneyPlan plan, ILogSink log, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsKeeper? keeper = null, DatSet? dats = null, IJourneyRunnerHost? runners = null, IJourneyObserver? observer = null, JourneyPlace? place = null, IJourneyWindowFrames? windowFrames = null, HuntingGround? dungeon = null, IAutopilotCheckpointStore? questStore = null)
+    /// <param name="policy">Who plays: the routes hold the places its role's quests bring (<see cref="TravelRoutes.For"/>). Null: the travel file's alone.</param>
+    public static JourneyContext NewContext(JourneyPlan plan, ILogSink log, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsKeeper? keeper = null, DatSet? dats = null, IJourneyRunnerHost? runners = null, IJourneyObserver? observer = null, JourneyPlace? place = null, IJourneyWindowFrames? windowFrames = null, HuntingGround? dungeon = null, IAutopilotCheckpointStore? questStore = null, CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
@@ -203,6 +207,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
             Facts = facts,
             WindowFrames = windowFrames,
             Dungeon = dungeon,
+            Role = policy?.Role,
             Quests = quests,
             QuestStore = questStore,
         };
@@ -242,6 +247,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     public ScenarioStatus Step(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
+        _session = session;
         _clock = session.Clock.Now;
         _level = session.State.Self.Qualities.Level; // the climber line's level= (M6 0 a3b): the character's own property, read every frame
         switch (_phase)
@@ -667,9 +673,13 @@ public sealed class JourneyScenario : IScenario, IDisposable
         Enter("station:" + _spec!.Name, Phase.Station);
         _run = _station!.Start(_context);
         _runStart = _clock;
+        _turnWaited = TurnWaited;
         _context.Observer.StationStarting(_spec.Name, now);
         return ScenarioStatus.Running;
     }
+
+    /// <summary>The seconds the journey's visits waited for the buff bot's turn (<see cref="BuffBotTurn.WaitedSeconds"/>): the wait has its own bound, so no other limit counts it.</summary>
+    public double TurnWaited => _context.Facts.BuffBotTurn?.WaitedSeconds ?? 0;
 
     private ScenarioStatus StationStep(IGameSessionView session, double now)
     {
@@ -678,7 +688,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
         var seconds = _clock - _runStart;
         if (status == ScenarioStatus.Running)
         {
-            var limit = _factory.StationLimitSeconds(_spec!);
+            var limit = _factory.StationLimitSeconds(_spec!) + TurnWaited - _turnWaited;
             return seconds > limit ? EndRun(session, now, ok: false, why: string.Create(CultureInfo.InvariantCulture, $"timeout:{run.Stage} (over {limit:0} s)")) : ScenarioStatus.Running;
         }
 
@@ -1042,6 +1052,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     {
         (_run as IDisposable)?.Dispose();
         _run = null;
+        Skirmish.Drop(_session);
     }
 
     private static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);

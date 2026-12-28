@@ -31,8 +31,8 @@ public sealed class QuestCatalogSqlTests
     /// <summary>M6 8 B2a: the three low-level fetches, checked by <see cref="Every_value_of_the_fetch_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
     private static readonly string[] FetchKeys = ["worcer-heirlooms", "nen-ai-pet-drudge", "four-stones-of-jojii", "lubziklan-stolen-goods"];
 
-    /// <summary>M6 8 B2b: the wand's chain, the stone, Burun and the two offline fetches, checked by <see cref="Every_value_of_the_chain_and_offline_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
-    private static readonly string[] ChainKeys = ["atlan-wand", "minor-smoldering-stone", "burun-history", "repaired-shadow-stone", "shield-of-yanshi", "minor-shivering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 villa: the three other minor stones
+    /// <summary>M6 8 B2b: the wand's chain and the sword's, the stone, Burun and the two offline fetches, checked by <see cref="Every_value_of_the_chain_and_offline_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
+    private static readonly string[] ChainKeys = ["atlan-wand", "atlan-sword", "minor-smoldering-stone", "burun-history", "repaired-shadow-stone", "shield-of-yanshi", "minor-shivering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 villa: the three other minor stones
 
     /// <summary>The Lady Aerfalle quest, checked by <see cref="LadyAerfalleQuestSqlTests"/>.</summary>
     private static readonly string[] LadyKeys = ["lady-aerfalle-easy"];
@@ -192,7 +192,7 @@ public sealed class QuestCatalogSqlTests
         const long BurunAwardSet = 49535;
         var emoteIds = new HashSet<long>();
         uint[] sellers = [2498, 23082, 199];
-        long[] recipes = [789, 790, 791, 792, 6027, 6068];
+        long[] recipes = [789, 790, 791, 792, 6027, 6068, 806, 6066];
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
@@ -292,7 +292,7 @@ public sealed class QuestCatalogSqlTests
                         var r = rows[id];
                         Assert.Contains($"recipe row {id}", s.Source, StringComparison.Ordinal);
                         Assert.Equal(((long)s.Expect.Item!.Wcid!.Value, s.Expect.Reply), (r.L("success_W_C_I_D"), r.S("success_Message")));
-                        Assert.Equal(id == 6068 ? 0L : 1L, r.L("success_Destroy_Source_Chance"));
+                        Assert.Equal(id is 6068 or 6066 ? 0L : 1L, r.L("success_Destroy_Source_Chance")); // the stone stays
                         if (s.FailReply is { } failLine)
                         {
                             Assert.Equal(failLine, r.S("fail_Message"));
@@ -538,6 +538,60 @@ public sealed class QuestCatalogSqlTests
             .ToList();
         Assert.Equal((Master, "AcademyTokenGiven", EmoteAwardXp, 1000L), Assert.Single(awards, a => a.Wcid == Master));
         Assert.Equal((Sentry, "finalize_give", EmoteAwardNoShareXp, 5000L), Assert.Single(awards, a => a.Wcid == Sentry));
+    }
+
+    /// <summary>The award every build of Dora leaves the Academy with (<see cref="Lifestone.Client.Session.Scenarios.DoraBuild.AcademyExitAward"/>): the one experience Jonathan gives, whole at any level.</summary>
+    [RequiresPinnedWorldSqlFact]
+    public void The_academys_exit_gives_the_award_a_build_counts_on()
+    {
+        const uint Jonathan = 29324;
+        var emoteIds = new HashSet<long>();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_emote"] = r => (uint)r.L("object_Id") is Jonathan && emoteIds.Add(r.L("id")),
+            ["weenie_properties_emote_action"] = r => emoteIds.Contains(r.L("emote_Id")),
+        });
+        var award = Assert.Single(tables["weenie_properties_emote_action"].View(), a => a.L("type") is EmoteAwardXp or EmoteAwardNoShareXp or EmoteAwardLevelProportionalXp);
+        Assert.Equal((EmoteAwardNoShareXp, Lifestone.Client.Session.Scenarios.DoraBuild.AcademyExitAward), (award.L("type"), award.L("amount_64")));
+    }
+
+    /// <summary>
+    /// The wield rule of each quest file is the whole rule of the item it makes, a base skill, a level or both: ACE asks up to four, each a requirement, a skill and a difficulty (PropertyInt 158 to 160 and 270 to 278,
+    /// <c>PropertyInt.cs</c> @95ef426d), where the requirement 2 is a base skill and 7 a level (<c>WieldRequirement.cs</c>). Any other kind has no word in a file. The item 30262, which asks a level alone, holds the reading of one.
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void Every_wield_rule_of_a_quest_file_is_the_whole_rule_of_the_item_it_makes()
+    {
+        const long RawSkill = 2, Level = 7;
+        long[] rules = [WieldRequirements, 270, 273, 276];
+        var written = QuestCatalog.All.Where(q => q.Ladder?.Wield is not null).Select(q => q.Ladder!.Wield!).Append(new QuestWield(30262, 0, 0) { Level = 40 }).ToList();
+        var items = written.Select(w => w.Wcid).ToHashSet();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_int"] = r => items.Contains((uint)r.L("object_Id")) && rules.Any(rule => r.L("type") - rule is >= 0 and < 3),
+        });
+        var ints = tables["weenie_properties_int"].View().ToDictionary(r => ((uint)r.L("object_Id"), r.L("type")), r => r.L("value"));
+        QuestWield RuleOf(uint wcid)
+        {
+            var read = new QuestWield(wcid, 0, 0);
+            foreach (var rule in rules.Where(rule => ints.GetValueOrDefault((wcid, rule)) != 0))
+            {
+                var difficulty = ints[(wcid, rule + 2)];
+                read = ints[(wcid, rule)] switch
+                {
+                    RawSkill when read.Skill == 0 => read with { Skill = (uint)ints[(wcid, rule + 1)], Base = (uint)difficulty },
+                    Level when read.Level is null => read with { Level = (int)difficulty },
+                    var other => throw new InvalidOperationException($"{wcid} asks the wield requirement {other} ({rule}), which a quest file cannot say"),
+                };
+            }
+
+            return read;
+        }
+
+        Assert.True(written.Count > 1);
+        Assert.All(written, wield => Assert.Equal(RuleOf(wield.Wcid), wield));
     }
 
     /// <summary>

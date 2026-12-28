@@ -40,4 +40,20 @@ public sealed class MageLootDefenceSkillTests
         var appraisal = SelfEquipTests.Appraised(0x8C0E0021, new Dictionary<uint, int> { [SelfEquipJudge.ItemSkillLevelLimitInt] = 260, [SelfEquipJudge.AppraisalItemSkillInt] = limitSkill }, null, 2574);
         Assert.Equal(need, KeepAsideRule.DefenceSkillNeeded(appraisal));
     }
+
+    /// <summary>A defence the role trains at its creation is no reason to leave a piece: the swordsman's Melee Defense. The other two stay one for him, and all three for a mage.</summary>
+    [Theory]
+    [InlineData(6, null, "Melee Defense 180", null, "Melee Defense 180 (its magic)")]
+    [InlineData(7, "Missile Defense 180", "Missile Defense 180", "Missile Defense 180 (its magic)", "Missile Defense 180 (its magic)")]
+    [InlineData(15, "Magic Defense 180", "Magic Defense 180", "Magic Defense 180 (its magic)", "Magic Defense 180 (its magic)")]
+    public void Only_a_defence_the_role_does_not_train_keeps_a_piece_out(int skill, string? hisWield, string herWield, string? hisMagic, string herMagic)
+    {
+        var (his, hers) = (CantripPlan.Of(CharacterRole.Fighter), CantripPlan.Of(CharacterRole.WarMage));
+        var wield = SelfEquipTests.Appraised(0x8C0E0022, new Dictionary<uint, int> { [158] = 2, [159] = skill, [160] = 180 }, null);
+        var magic = SelfEquipTests.Appraised(0x8C0E0023, new Dictionary<uint, int> { [SelfEquipJudge.ItemSkillLevelLimitInt] = 180, [SelfEquipJudge.AppraisalItemSkillInt] = skill }, null, 2574);
+
+        Assert.Equal(new List<string?> { hisWield, herWield, hisMagic, herMagic },
+            new List<string?> { KeepAsideRule.DefenceSkillNeeded(wield, his), KeepAsideRule.DefenceSkillNeeded(wield, hers), KeepAsideRule.DefenceSkillNeeded(magic, his), KeepAsideRule.DefenceSkillNeeded(magic, hers) });
+        Assert.Equal(herWield, KeepAsideRule.DefenceSkillNeeded(wield));
+    }
 }

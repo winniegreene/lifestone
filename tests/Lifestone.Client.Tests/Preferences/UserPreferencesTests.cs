@@ -192,6 +192,16 @@ public sealed class UserPreferencesTests
         Assert.Equal(50f, model.CameraAdjustmentSpeed);
     }
 
+    [Theory]
+    [InlineData("godot|--path|game|--resolution|1920x1080|--|--connect", true)]
+    [InlineData("godot|--path|game|--fullscreen", true)]
+    [InlineData("godot|--path|game|--windowed|--", true)]
+    [InlineData("godot|-m", true)]
+    [InlineData("godot|--path|game|--|--resolution|800x600", false)] // the game's own arguments
+    [InlineData("godot|--path|game|--position|0,0", false)]
+    public void The_window_is_asked_for_by_the_engine_s_arguments_only(string processArgs, bool asked) =>
+        Assert.Equal(asked, DisplayModes.AskedFor(processArgs.Split('|')));
+
     [Fact]
     public void The_display_list_is_the_adapter_s_modes_as_device_initializedisplaypreferences_filters_and_sorts_them()
     {

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Lifestone.Client.Options;
+using Lifestone.Client.Play;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
@@ -74,16 +75,50 @@ public sealed partial class ClimberIdentityTests
         Assert.True(mary.CheatFree);
     }
 
-    [Theory]
-    [InlineData(TestAccounts.Test, "Winnie")]
-    [InlineData(TestAccounts.Qwinnie, "Qwinnie")]
-    [InlineData(TestAccounts.BuffBot, "Winnie")] // no climber's journey is on the account: the ladder's, as before
-    [InlineData(null, "Winnie")]
-    public void The_climber_a_creation_run_makes_is_the_one_whose_journey_is_on_its_account(string? account, string expected)
+    [Fact]
+    public void Hazzards_journey_is_the_climbers_on_his_own_account_and_his_file_and_start_are_a_fighters()
     {
-        var climber = JourneyPlans.ClimberOn(account).Character;
-        Assert.Equal(expected, climber);
-        Assert.Equal(expected, new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), CreationPlan, new RecordingLogSink(), climber, Policies.Climber()).Climber);
+        var plan = JourneyPlans.ClimberFor("hazzard");
+        Assert.Same(JourneyPlans.Swordsman, plan);
+        Assert.Same(plan, JourneyPlans.ForName("Hazzard"));
+        Assert.Equal(("hazzard", "Hazzard", "hazzard", true), (plan.Name, plan.Character, plan.Account, plan.CheatFree));
+        Assert.Equal(JourneyPlans.Climber.Stations, plan.Stations);
+        Assert.Equal((AutopilotPlaysAs.Fighter, true), (plan.PlaysAs, plan.KeepsLiving));
+        Assert.All([JourneyPlans.Climber, JourneyPlans.ModelClimber, JourneyPlans.TestClimber], p => Assert.Equal((AutopilotPlaysAs.Climber, false), (p.PlaysAs, p.KeepsLiving)));
+        Assert.All(JourneyPlans.All.Concat(JourneyPlans.Hero).Concat(JourneyPlans.Tools), p => Assert.Equal((AutopilotPlaysAs.Other, false), (p.PlaysAs, p.KeepsLiving)));
+    }
+
+    [Fact]
+    public void An_account_or_a_name_the_table_does_not_know_has_no_climber_to_make_or_delete()
+    {
+        Assert.Equal(["Winnie", "Qwinnie", "Hazzard"], JourneyPlans.Climbers.Select(p => p.Character));
+        foreach (var plan in JourneyPlans.Climbers)
+        {
+            Assert.Same(plan, JourneyPlans.ClimberAt(plan.Account));
+            Assert.Same(plan, JourneyPlans.ClimberByName(plan.Character.ToUpperInvariant()));
+            Assert.Equal(plan.Account, TestAccounts.AccountOf(plan.Character));
+            Assert.True(AutomatedAccountRule.TryLoginCheck(plan.Account, LoginCheckKind.ClimberStart, out _));
+            Assert.Empty(PlayOptions.Parse(["--login-check=climber-start", "--account=" + plan.Account]).Errors);
+        }
+
+        Assert.Same(JourneyPlans.Climber, JourneyPlans.ClimberAt(null)); // none named is the test account
+        foreach (var account in TestAccounts.Keys.Except(JourneyPlans.Climbers.Select(p => p.Account)).Concat(["play", "TEST", "Hazzard"]))
+        {
+            Assert.Null(JourneyPlans.ClimberAt(account));
+            Assert.False(AutomatedAccountRule.TryLoginCheck(account, LoginCheckKind.ClimberStart, out var refusal), account);
+            Assert.Contains(JourneyPlans.ClimberAccounts, refusal, StringComparison.Ordinal);
+            Assert.Contains(PlayOptions.Parse(["--login-check=climber-start", "--account=" + account]).Errors, e => e.Contains(JourneyPlans.ClimberAccounts, StringComparison.Ordinal));
+        }
+
+        Assert.All([null, "", "Dora", "Mary Jane", "BSD Mage"], name => Assert.Null(JourneyPlans.ClimberByName(name)));
+    }
+
+    [Fact]
+    public void Only_the_playing_path_falls_back_to_the_ladders_climber()
+    {
+        // ClimberFor answers Winnie, or her plan under another name, for what it does not know: right for a run that plays, and a deletion of the wrong character for one that makes or deletes.
+        var calls = RepositorySource().Where(x => x.Line.Contains("JourneyPlans.ClimberFor(", StringComparison.Ordinal)).Select(x => x.File).Distinct();
+        Assert.Equal(["AutopilotHostLogic.cs"], calls);
     }
 
     [Fact]
@@ -127,16 +162,17 @@ public sealed partial class ClimberIdentityTests
     [GeneratedRegex(@"(Equals\([^;]*\bClimberName\b|[=!]=\s*[\w.]*\bClimberName\b|\bClimberName\b\s*[=!]=|\bis\s+(not\s+)?[\w.]*\bClimberName\b|\bClimberName\.(Equals|StartsWith|Contains)\b|Contains\([\w.]*\bClimberName\b)")]
     private static partial Regex NameComparison();
 
+    /// <summary>Every line of the client's source that is no doc comment, with its file's name.</summary>
+    private static IEnumerable<(string File, string Line)> RepositorySource() =>
+        Directory.EnumerateFiles(RepositoryFiles.PathOf("src"), "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(p => File.ReadLines(p).Select(l => (File: Path.GetFileName(p), Line: l)))
+            .Where(x => !x.Line.TrimStart().StartsWith("///", StringComparison.Ordinal));
+
     [Fact]
     public void No_gate_compares_a_name_to_the_climber_but_the_one_predicate()
     {
-        var root = RepositoryFiles.PathOf("src");
-        var found = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .SelectMany(p => File.ReadLines(p).Select(l => (p, l)))
-            .Where(x => NameComparison().IsMatch(x.l) && !x.l.TrimStart().StartsWith("///", StringComparison.Ordinal))
-            .Select(x => $"{Path.GetFileName(x.p)}: {x.l.Trim()}")
-            .ToList();
+        var found = RepositorySource().Where(x => NameComparison().IsMatch(x.Line)).Select(x => $"{x.File}: {x.Line.Trim()}").ToList();
         Assert.True(found.Count == 0, "read the character's policy (GameState.Policy), never its name:\n" + string.Join("\n", found));
     }
 

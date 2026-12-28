@@ -191,7 +191,6 @@ Generated from master 7c02b3973: 1445 TODO names in 4213 tags under src/, tests/
 | `m6-wall-stay-no-leg` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs:117` | m6-plan-history.md (named) |
 | `m6-wall-stay-no-position` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs:104` | m6-plan-history.md (named) |
 | `m6-wall-stay-no-spot` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.WallStay.cs:110` | m6-plan-history.md (named) |
-| `m6-wield-skill` | 3 | `src/Lifestone.Client/Session/Mage/WieldSpend.cs:59` | unplaced |
 | `nav-creature-radius-host` | 2 | `src/Lifestone.Client/Session/Scenarios/GameFightWalk.cs:42` | unplaced |
 | `outfit-field-no-journey` | 1 | `src/Lifestone.Client/Session/Scenarios/FightScenario.OutfitField.cs:26` | unplaced |
 | `pilot-fight-walks` | 2 | `src/Lifestone.Client/Session/Scenarios/FightWalk.cs:1006` | unplaced |

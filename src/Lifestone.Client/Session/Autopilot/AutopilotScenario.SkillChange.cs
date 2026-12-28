@@ -9,13 +9,14 @@ public sealed partial class AutopilotScenario
 {
     // Only an explicit level window can authorize an automatic visit to the temple.
     // Leave the command quest intact for manual orders, including catch-up runs.
-    internal static TrophyQuestInput ScheduleAlchemy(TrophyQuestInput input, OwnerFigures figures, PlayerQualities q)
+    // The errand is the one whose roll is the skill's only use: the Atlan weapon's.
+    internal static TrophyQuestInput ScheduleAlchemy(TrophyQuestInput input, OwnerFigures figures, PlayerQualities q, string? errand = FinishRule.WandKey)
     {
         if (figures.ForgetAlchemy is not { } window || !window.Holds(input.Level) || !q.IsKnown
             || !q.TryGetSkill(MageTemplate.Alchemy, out var alchemy) || alchemy.AdvancementClass != SkillRules.TrainedClass
             || (q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= SkillRules.TrainedClass)
             || input.Timers.Get(AutopilotSettingsFile.AlchemyDowngrade) is { Completions: > 0 }
-            || input.Timers.Get(FinishRule.WandKey) is not { Completions: > 0 })
+            || errand is null || input.Timers.Get(errand) is not { Completions: > 0 })
         {
             return input;
         }
@@ -31,7 +32,7 @@ public sealed partial class AutopilotScenario
     private IReadOnlyList<CreditLine> ClimberCreditOrder(MageTemplate.ClimberCreationPlan creation, IGameSessionView session)
     {
         var state = session.State;
-        return ScheduledCredits(SkillCreditPlan.OrderOf(creation, JobNeedsSkill), state.OwnerFigures, state.Self.Qualities.Level, session.SkillTable);
+        return ScheduledCredits(SkillCreditPlan.OrderOf(creation, JobNeedsSkill, state.Policy.Role, skill => !PassesOverGem(session, skill)), state.OwnerFigures, state.Self.Qualities.Level, session.SkillTable);
     }
 
     internal static IReadOnlyList<CreditLine> ScheduledCredits(IReadOnlyList<CreditLine> order, OwnerFigures figures, int level, SkillTableData? skills)

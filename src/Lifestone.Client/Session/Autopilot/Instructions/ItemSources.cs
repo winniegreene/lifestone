@@ -142,7 +142,7 @@ public static class ItemSources
         }
 
         var routes = snapshot.Routes;
-        foreach (var quest in QuestCatalog.All)
+        foreach (var quest in QuestCatalog.AllCited)
         {
             QuestStep? lastGo = null;
             foreach (var step in quest.Steps)

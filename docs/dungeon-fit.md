@@ -231,7 +231,10 @@ lines; docs/session-log.md section 217 has the measure).
 - **A walk** takes 2.22 s before it starts (`WalkPauseSeconds`: 692 s over 312 walks, the runner's `run_s` less the span
   from `run started` to `run ended`). She then moves at 6.53 m/s, 60% of her 10.84 m/s run (`WalkSpeedShare`: 8,808 m
   in 1,350 s; her Run 313 to 336 by the log's `her Run N: rate` lines).
-- **`TODO(dungeon-fit-pace-derived)`:** these are one run's seconds, used for every dungeon and character. They are
+- **One who swings has his own pace** (`SpotHer.LivePace`, `SpotPace.MeasuredSwinging`): 2.85 s where he stands, 0.65 s
+  before a walk and three quarters of his run, measured in three runs of the swordsman, 18,888 s of fight windows and
+  1,714 kills. He walks to no creature that comes to him ([rating.md](rating.md), "On a ground").
+- **`TODO(dungeon-fit-pace-derived)`:** these are the seconds of a run or three, used for every dungeon. They are
   not worked out from what a creature drops, her loot rule, ACE's pick-up motions and the runner's steering. The spots
   verb prints the TODO each run, and `--pace=STAND,PAUSE,SHARE` gives other figures (`--pace=0,0,1`: none).
 - **The simulator and the live fight disagree on the kill itself.** When this was measured the simulator's kill was
@@ -257,7 +260,8 @@ beside the best spots:
 - **The stops** are each room's place with the most slots in line, among the places that score. Each is safe by the
   spot's own rules: her walk to it, the pack where she stands, and every shot in line.
 - **The round** starts at the best spot. It goes on to the nearest stop that adds a slot, by the map's walk over the
-  ways she can take. A slot in line from two stops counts at the first.
+  ways she can take. A slot in line from two stops counts at the first. One who swings has it tried from each of his
+  24 best spots and the best round kept (`SpotHer.TourStarts`; [rating.md](rating.md), "On a ground").
 - **Its walking** is its metres at her run's share over a routed walk, and the pause before each leg ("Between kills").
   Her run speed is the client's own for her Run skill (`MotionInterpreter.RunAnimSpeed` times her run rate; the kills
   file's `run_skill`).
@@ -307,7 +311,8 @@ How the figures are applied:
 - A skill she has not trained is trained in memory, and the printed line says so.
 - Nothing is saved: the shard is never written.
 
-`-Bars`, `-Wield`, `-With` and `-Quests` are the simulator's `--bars`, `--wield`, `--with` and `--quests`.
+`-Bars`, `-Wield`, `-Wear`, `-Enchant`, `-With` and `-Quests` are the simulator's `--bars`, `--wield`, `--wear`,
+`--enchant`, `--with` and `--quests`.
 
 ## A build at any level (`-Build`)
 
@@ -332,6 +337,9 @@ pwsh -File tools\fight-sim.ps1 grow --her Qwinnie --build cache\dungeon-fit\buil
   credits (PlayerFactory.ValidateAttributeCredits; 330 for her heritage, from the CharGen dat).
 - `-Her` is the base: it gives her heritage, the skills she chose at creation, her spell book, what she wears and
   wields. The run's folder is named after the build file.
+- `"plays_as": "fighter"` makes the build a swordsman, by the word of the settings file. Without it, or with `climber`,
+  it is a war mage. The base must have the skills specialised that the kind's creation specialises, or the build is
+  refused.
 
 **Growing it** (`BuildGrowth`, in the client beside the spending rules). It makes the same projection the ladder
 already makes of the climber (`SpellPlan`'s planned War Magic), for any starting attributes:
@@ -339,7 +347,10 @@ already makes of the climber (`SpellPlan`'s planned War Magic), for any starting
 - the skill credits are what the creation left plus each level's, spent on the climber's order (`SkillCreditPlan`),
   each skill trained once the credits cover it;
 - the spend is the climber's planner (`MageSpendingPlanner.Compute`) with her shares, the ladder's caps, the Strength
-  floor, the health floor bought on her way to the level from the build's own Endurance, and the buff pushes.
+  floor, the health floor bought on her way to the level from the build's own Endurance, and the buff pushes;
+- the credit order, the shares and the buffs are those of the build's kind. A swordsman's build also counts the ranks his
+  creation gives for nothing and the every-attribute and every-skill floors ([hazzard.md](hazzard.md)); a mage's does not
+  (`TODO(dungeon-fit-build-floors)`).
 
 The simulator then sets each attribute's starting value, ranks and experience, each vital's and skill's, her level and
 her experience, through ACE's own fields. ACE works out every figure from them.
@@ -374,6 +385,9 @@ Every rank is within 3 of hers.
   - `TODO(dungeon-fit-build-components)`: the cycle casts a level only when her pack holds its components, and her
     pack is a moment of a run too. The build counts every level's components as held.
 - `base`: her buffs as saved, the buff bot's included.
+- `bot`: the round the build's kind asks the buff bot for (`CharacterRole.BuffBotRound`), every line at its own level VII,
+  then each line of its own cycle whose level is above the round's or that the round does not hold. A kind that buys its
+  own buffs' ranks buys none for a line the bot covers.
 - Her book on 2026-11-22 holds level VII of 26 of the 31 lines, and her own build at 73 casts all 31: 26 at VII and 5
   at VI (`fight-sim grow --her Qwinnie --build qwinnie.json --build-level 73`). Her own passes in sprint 16 cast level
   VII of 23 lines (the run's level-up log, "You cast ... on yourself").

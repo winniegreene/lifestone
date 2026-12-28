@@ -450,24 +450,11 @@ internal sealed class ThrowawayScreens(RetailUiLayer ui, IGameSessionView sessio
 
     private CharacterManagementScreen? Screen => Current as CharacterManagementScreen;
 
-    private CharacterSlot? SlotNamed(string name)
-    {
-        foreach (var slot in session.State.Characters.Entries)
-        {
-            if (string.Equals(slot.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return slot;
-            }
-        }
-
-        return null;
-    }
-
     private IEnumerable<object?> SelectSteps(ScreenFrameOp op, string name)
     {
         yield return Wait(() => Screen is { List: not null }, "the character list");
-        var row = Screen!.List!.Items.FirstOrDefault(i => i is UiTextElement text && string.Equals(text.Text, name, StringComparison.OrdinalIgnoreCase));
-        if (row is null || SlotNamed(name) is not { } slot)
+        var row = Screen!.List!.Items.FirstOrDefault(i => i is UiTextElement text && string.Equals(text.Text, name, StringComparison.OrdinalIgnoreCase)); // the rows pending deletion are last, so of two with the name this is the living one
+        if (row is null || session.State.Characters.Named(name) is not { } slot)
         {
             op.Abort($"the character list has no row for '{name}'");
             yield break;

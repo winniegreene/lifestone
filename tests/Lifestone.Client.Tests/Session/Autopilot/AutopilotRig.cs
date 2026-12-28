@@ -33,12 +33,12 @@ internal static class AutopilotRig
     public const uint StandingCreature = 0x80000BD1;
 
     /// <summary>A target creature of <paramref name="ground"/> (a Tusker Guard by name) standing <paramref name="metres"/> from her. It never hits unless the test says so (<see cref="CreatureHits"/>).</summary>
-    public static void CreatureStands(ApWorld w, HuntingGround ground, float metres = 6)
+    public static void CreatureStands(ApWorld w, HuntingGround ground, float metres = 6, uint flags = 0)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;
         var basis = ReducerHarness.Create(StandingCreature, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + metres, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
-        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = ground.TargetWcids()[0] } }, isUpdate: false);
+        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, ObjectDescriptionFlags = basis.Weenie.ObjectDescriptionFlags | flags, WeenieClassId = ground.TargetWcids()[0] } }, isUpdate: false);
     }
 
     /// <summary>The standing creature leaves the world.</summary>
@@ -383,6 +383,9 @@ internal static class AutopilotRig
         /// <summary>M6 6 MB: the character's quest timers every context made shares (as the host's file-backed ones do across a hand-back), or null: each context keeps its own in memory.</summary>
         public QuestTimers? Quests { get; set; }
 
+        /// <summary>The role whose quests' places the context's routes hold (set before <see cref="Autopilot"/>), or null for the travel file's alone.</summary>
+        public CharacterRole? Role { get; set; }
+
         /// <summary>A journey context of this world (<see cref="LogisticsStationTests.Trip.Context"/>, with <see cref="Quests"/> when set), primed.</summary>
         public JourneyContext Context()
         {
@@ -396,6 +399,11 @@ internal static class AutopilotRig
             {
                 var spells = Spells ?? c.Spells;
                 c = new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = spells, Dungeon = c.Dungeon, Quests = c.Quests, Keeper = KeeperMaker?.Invoke(c) };
+            }
+
+            if (Role is { } role)
+            {
+                c = new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = c.Spells, Dungeon = c.Dungeon, Quests = c.Quests, Keeper = c.Keeper, Role = role };
             }
 
             Prime?.Invoke(c);

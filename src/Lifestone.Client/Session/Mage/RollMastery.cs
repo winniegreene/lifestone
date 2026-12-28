@@ -63,4 +63,14 @@ public static class RollMastery
     /// </summary>
     public static int Gain(Spellbook book, PlayerQualities q, uint skill) =>
         Known(book, skill) is [var best, ..] ? Math.Max(0, best.Value - Standing(q, skill)) : 0;
+
+    /// <summary>The Mastery Self spells of <paramref name="skill"/> cast at a roll, the strongest first: those the character's book holds, and none for a role that casts nothing in the field.</summary>
+    public static IReadOnlyList<RollMasteryRow> AtRoll(GameState state, uint skill)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.CastsInTheField ? Known(state.Self.Spellbook, skill) : [];
+    }
+
+    /// <summary><see cref="Gain"/> of the spells <see cref="AtRoll"/> gives.</summary>
+    public static int GainAtRoll(GameState state, uint skill) => AtRoll(state, skill).Count > 0 ? Gain(state.Self.Spellbook, state.Self.Qualities, skill) : 0;
 }

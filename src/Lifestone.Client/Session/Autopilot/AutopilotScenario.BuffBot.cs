@@ -37,6 +37,25 @@ public sealed partial class AutopilotScenario
     private double _botTripLeast;
     private double _botTripReadAt = double.NegativeInfinity;
 
+    private double _botTurnWaitedAt = double.NegativeInfinity;
+
+    /// <summary>A visit that waits its turn at the bot (<see cref="BuffBotTurn"/>), from whichever state it was made, is not stuck: the wait has its own bound. The story tells each wait once.</summary>
+    private void BotTurnWatch()
+    {
+        if (_context.Facts.BuffBotTurn is not { } turn || turn.WaitedAt <= _botTurnWaitedAt)
+        {
+            return;
+        }
+
+        if (turn.WaitedAt - _botTurnWaitedAt > BuffBotTurn.SayEverySeconds) // its last frame was another wait's
+        {
+            _story.Add(_clock, AutopilotPlain.KojiTurnWaits);
+        }
+
+        _botTurnWaitedAt = turn.WaitedAt;
+        _watchdogs.Progress(_clock);
+    }
+
     /// <summary>The seconds between two reads of the bot's lines in a fight.</summary>
     public const double BotTripReadSeconds = 15;
 
@@ -99,15 +118,19 @@ public sealed partial class AutopilotScenario
     /// True when the bot's trip goes now: in a lull, as every trip; or, with no lull and a line under <see cref="BuffBotRule.TripUrgentUnderSeconds"/>, by the urgent recall (<see cref="TripUrgent"/>: Lifestone Recall with the
     /// hostiles on her, when it is payable; the trip then runs from home, forced, and its stop at the bot renews the hour). The wait and the urgent leaving are each logged by name.
     /// </summary>
-    private bool BuffBotTripGoes(IGameSessionView session)
-    {
-        if (!TripWaitsForLull("the buff bot's trip", buffBot: true))
-        {
-            return true;
-        }
+    private bool BuffBotTripGoes(IGameSessionView session) =>
+        BotTripMayGo(out var urgent)
+            && (!urgent || TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {BotTripLeastNow:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)")));
 
-        return BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds
-            && TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {BotTripLeastNow:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)"));
+    /// <summary>
+    /// The one place a fight asks whether it is left for the bot's round, the ground's (<see cref="BuffBotTripGoes"/>) and an errand's hunt (<see cref="SubFightRoundDue"/>): in a lull; or with none, once a line is under
+    /// <see cref="BuffBotRule.TripUrgentUnderSeconds"/>.
+    /// </summary>
+    private bool BotTripMayGo(out bool urgent)
+    {
+        var waits = TripWaitsForLull("the buff bot's trip", buffBot: true);
+        urgent = waits && BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds;
+        return !waits || urgent;
     }
 
     /// <summary>The trigger the bot's hour last held, so the hold is logged once a trigger (M6 audit, <see cref="BotHourHolds"/>).</summary>
@@ -240,7 +263,7 @@ public sealed partial class AutopilotScenario
         cover.Set(on, why, BotProfile);
         _log.Info(LogCategory, on
             ? $"bot cover: on: {why}: she buys, keeps and reads no Self scroll of the {BotProfile.Lines.Count} lines of '{BotProfile.Key}', and the experience push counts them in the bootstrap's place"
-            : $"bot cover: off: {why}: her own scrolls are bought and her own whole pass is planned");
+            : $"bot cover: off: {why}: {session.State.Policy.NoOwnBuffs ?? "her own scrolls are bought and her own whole pass is planned"}");
     }
 
     private bool _selfBuffs;
@@ -266,7 +289,7 @@ public sealed partial class AutopilotScenario
         _selfBuffReadAt = _clock + BotTripReadSeconds;
         // Loyalty helps the allegiance. It is not a hunting spell she must replace to become self-sufficient.
         var verdict = _context.Spells is { Count: > 0 } spells
-            ? SelfBuffRule.Read(new SelfBuffInput(_options.BuffBotProfile, session.State, spells, BuffProfiles.Climber, LadderLoader.WarMage.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
+            ? SelfBuffRule.Read(new SelfBuffInput(_options.BuffBotProfile, session.State, spells, session.State.Policy.Role.Buffs, _options.RoleLadder.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
             : new SelfBuffVerdict([], "the run has no spell table");
         if (verdict.Doubt is { } doubt)
         {
@@ -474,15 +497,16 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    /// <summary>The stop ended: check after, by name, then her own pass either way.</summary>
+    /// <summary>The stop ended: check after, by name, then her own pass either way (none for a role that has none, which the lines then say).</summary>
     private ScenarioStatus BuffBotEnded(bool ok, string? why, string fields)
     {
+        var noPass = _session?.State.Policy.NoOwnBuffs;
         if (ok)
         {
             RecordBotAttempt(_session, landed: true, retrying: false);
             _botStopTry = 0;
-            _log.Info(LogCategory, $"buff bot: check after: every line landed ({fields}): her own pass for what the bot does not cover");
-            return BeginRun(AutopilotState.Buff, BuffSpec, "home: after the buff bot, her own pass for what it does not cover");
+            _log.Info(LogCategory, $"buff bot: check after: every line landed ({fields}): {noPass ?? "her own pass for what the bot does not cover"}");
+            return BeginRun(AutopilotState.Buff, BuffSpec, "home: after the buff bot" + WithOwnPass(", her own pass for what it does not cover"));
         }
 
         var retry = BuffBotRule.RetryStop(why, ++_botStopTry, TriesBeforeMovingOn);
@@ -498,14 +522,14 @@ public sealed partial class AutopilotScenario
         _botFailedThisVisit = true;
         if (BuffBotRule.FailureToken(why) == "absent")
         {
-            _log.Info(LogCategory, "buff bot: absent after the station search. Using her own spells and checking reachable grounds now.");
+            _log.Info(LogCategory, $"buff bot: absent after the station search. {(noPass is null ? "Using her own spells and checking" : "Checking")} reachable grounds now.");
         }
-        _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, her own whole pass runs now and its end reads the bot's lines she knows, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
-        if (_session is { } session)
+        _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, {noPass ?? "her own whole pass runs now and its end reads the bot's lines she knows"}, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
+        if (noPass is null && _session is { } session)
         {
             _log.Info(LogCategory, "buff bot: her own pass after the failed stop: check before: " + ReadBotLines(session, BotProfile).Words() + " (m6-bot-fail-own-pass)");
         }
 
-        return BotFallbackPass(1, "home: the buff bot's stop failed: her own pass");
+        return BotFallbackPass(noPass is null ? 1 : 0, "home: the buff bot's stop failed" + WithOwnPass(": her own pass"));
     }
 }

@@ -107,6 +107,18 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
         Assert.Same(ten.Quest, AutopilotQuestRule.First([sixteen with { From = null, Refusal = "x" }, ten])!.Quest);
     }
 
+    /// <summary>A character that goes home by command makes the trips a recall makes, and its lines name the command and never a spell in the book.</summary>
+    [Theory]
+    [InlineData(true, "Lifestone Recall is in the book, so the way home from ", "she goes home by /lifestone, so the way home from ")]
+    [InlineData(false, "below Lifestone Recall the way home from ", "with /lifestone refused the way home from ")]
+    public void The_way_home_is_named_by_its_kind(bool open, string hers, string his)
+    {
+        var spell = Assert.Single(AutopilotQuestRule.Calls(Input(level: 16, recall: open)));
+        var command = Assert.Single(AutopilotQuestRule.Calls(Input(level: 16, recall: open) with { HomeByCommand = true }));
+        Assert.StartsWith(hers, spell.Why, StringComparison.Ordinal);
+        Assert.Equal((spell.From, spell.Refusal, his + spell.Why[hers.Length..]), (command.From, command.Refusal, command.Why));
+    }
+
     [Fact]
     public void The_refusals_are_named_with_their_inputs()
     {

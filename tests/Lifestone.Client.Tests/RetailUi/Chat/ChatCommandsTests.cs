@@ -1,6 +1,8 @@
 using System.Reflection;
 using Lifestone.Client.RetailUi.Chat;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Tests.Session.Autopilot;
 
 namespace Lifestone.Client.Tests.RetailUi.Chat;
 
@@ -511,6 +513,49 @@ public sealed class ChatCommandsTests
         public string Auto() => "auto";
 
         public string Run(AutopilotTask task) => "refused: nothing was started";
+    }
+
+    private sealed class Answering(string auto) : IAutopilotChatControls
+    {
+        public string Stop() => "She stops where she stands.";
+
+        public string Auto() => auto;
+
+        public string Run(AutopilotTask task) => $"It checks her state first, then does her {task.Name}.";
+
+        public IReadOnlyList<string>? Command(string name, string line) => name is "status" or "trip" ? ["Hunting in Holtburg.", $"Her {name} is on its way to her."] : null;
+    }
+
+    /// <summary>Whatever the autopilot answers to a typed line says "he" of a man: a refused start, the stop, a task, and an order's own lines. A woman, and a character the server has not described yet, read it as it is written.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    [InlineData(AutopilotVoice.Man)]
+    public void The_autopilots_answers_go_by_the_gender_the_server_sent(int? gender)
+    {
+        var refusal = AutopilotHostLogic.PolicyRefusal(new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = "Hazzard", CharacterPolicy = Policies.Of("plays_as = climber") })!;
+        Assert.EndsWith("which has it and the rest of her values)", refusal, StringComparison.Ordinal);
+        var state = new GameState();
+        if (gender is { } sent)
+        {
+            state.Self.Qualities.Ints[PlayerQualities.GenderProperty] = sent;
+        }
+
+        var (commands, recorder) = Make();
+        commands.State = () => state;
+        commands.Autopilot = new Answering("The autopilot did not start: " + refusal);
+        string Said(string line) => string.Join(" / ", commands.Run(line).Lines.Select(l => l.Text));
+
+        var (she, her) = gender == AutopilotVoice.Man ? ("He", "his") : ("She", "her");
+        Assert.EndsWith($"which has it and the rest of {her} values)", Said("/auto"), StringComparison.Ordinal);
+        Assert.Equal($"{she} stops where {she.ToLowerInvariant()} stands.", Said("/stop"));
+        Assert.Equal($"It checks {her} state first, then does {her} errand.", Said("/auto errand"));
+        foreach (var order in new[] { "status", "trip" })
+        {
+            Assert.Equal($"Hunting in Holtburg. / {(her == "his" ? "His" : "Her")} {order} is on its way to {(her == "his" ? "him" : "her")}.", Said("/" + order));
+        }
+
+        Assert.Empty(recorder.Calls);
     }
 
     [Theory]

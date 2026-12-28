@@ -34,6 +34,9 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
     /// <summary>A running jump up a wall or across a shaft from a room's floor (docs/dungeon-maps.md, "Jumps up and across").</summary>
     public const string RunningJumpKind = "running-jump";
 
+    /// <summary>A running jump from sill to sill (docs/dungeon-maps.md, "From sill to sill"): its jump key goes down late (<see cref="PilotLeg.LateCharge"/>).</summary>
+    public const string SillJumpKind = "sill-jump";
+
     /// <summary>A standing long jump up or across from a room's floor (docs/dungeon-maps.md, "Jumps up and across").</summary>
     public const string StandingJumpKind = "standing-jump";
 
@@ -41,7 +44,7 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
     public static bool IsLeg(MapWay way)
     {
         ArgumentNullException.ThrowIfNull(way);
-        return way.Kind is "jump" or "plate-jump" or "drop" or "step" or "leap" or RunningJumpKind or StandingJumpKind;
+        return way.Kind is "jump" or "plate-jump" or "drop" or "step" or "leap" or RunningJumpKind or StandingJumpKind or SillJumpKind;
     }
 
     /// <summary>The leg <paramref name="way"/> asks of her body, or null for a way that is a walk.</summary>
@@ -62,6 +65,7 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
             "step" => new PilotLeg(PilotLegKind.Step, "step " + name, way.From, start, way.To, way.Push) { Facing = facing },
             "leap" => new PilotLeg(PilotLegKind.Drop, "leap " + name, way.From, start, way.To, way.Push) { Level = true, Facing = facing },
             RunningJumpKind => new PilotLeg(PilotLegKind.RunningJump, "running-jump " + name, way.From, start, way.To, way.Ledge ?? way.Push) { Brink = way.Climb.Count > 1 ? way.Climb[0] : null, Heading = AimOf(way, start), Facing = facing, Then = HopOff(way, name) },
+            SillJumpKind => new PilotLeg(PilotLegKind.RunningJump, "sill-jump " + name, way.From, start, way.To, way.Push) { Brink = way.Climb[0], Heading = AimOf(way, start), Facing = facing, LateCharge = true },
             StandingJumpKind => new PilotLeg(PilotLegKind.StandingJump, "standing-jump " + name, way.From, start, way.To, way.Ledge ?? way.Push) { Heading = AimOf(way, start), Facing = facing, Then = HopOff(way, name) },
             _ => null,
         };

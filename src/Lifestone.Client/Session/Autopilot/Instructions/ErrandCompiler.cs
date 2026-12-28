@@ -146,8 +146,17 @@ public static class ErrandCompiler
                 {
                     w.WriteStartObject("wield");
                     w.WriteNumber("wcid", wield.Wcid);
-                    w.WriteNumber("skill", wield.Skill);
-                    w.WriteNumber("base", wield.Base);
+                    if (wield.Skill > 0)
+                    {
+                        w.WriteNumber("skill", wield.Skill);
+                        w.WriteNumber("base", wield.Base);
+                    }
+
+                    if (wield.Level is { } asked)
+                    {
+                        w.WriteNumber("level", asked);
+                    }
+
                     w.WriteEndObject();
                 }
 
@@ -173,6 +182,29 @@ public static class ErrandCompiler
                 w.WriteEndObject();
             }
 
+            if (quest.For is { } whom)
+            {
+                w.WriteStartObject("for");
+                if (whom.Attack is { } attack)
+                {
+                    w.WriteString("attack", QuestOffer.WordOf(attack));
+                }
+
+                if (whom.Skills.Count > 0)
+                {
+                    w.WriteStartArray("skills");
+                    foreach (var skill in whom.Skills)
+                    {
+                        w.WriteStringValue(RetailUi.Panels.GameExaminePanel.SkillName((int)skill));
+                    }
+
+                    w.WriteEndArray();
+                }
+
+                w.WriteString("source", whom.Source);
+                w.WriteEndObject();
+            }
+
             if (quest.TimedPart is { } part)
             {
                 w.WriteStartObject("timed_part");
@@ -191,6 +223,23 @@ public static class ErrandCompiler
                 w.WriteNumber("under", supply.Under);
                 w.WriteString("source", supply.Source);
                 w.WriteEndObject();
+            }
+
+            if (quest.LockedDoors.Count > 0)
+            {
+                w.WriteStartArray("locked_doors");
+                foreach (var door in quest.LockedDoors)
+                {
+                    LockedDoor(w, door);
+                }
+
+                w.WriteEndArray();
+            }
+
+            if (quest.Travel is { } travel)
+            {
+                w.WritePropertyName("travel");
+                w.WriteRawValue(travel);
             }
 
             w.WriteEndObject();
@@ -327,6 +376,34 @@ public static class ErrandCompiler
         }
     }
 
+    /// <summary>A locked door as a row of its own: the loader keeps no row's source, so the row says only whose it is.</summary>
+    private static void LockedDoor(Utf8JsonWriter w, Movement.Wayfinding.LockedDoor door)
+    {
+        var (at, turn) = (door.At.Origin, door.At.Orientation);
+        w.WriteStartObject();
+        Thing(w, "door", new QuestThing(door.Wcid, door.Name));
+        Thing(w, "key", door.Key is { } key ? new QuestThing(key.Wcid, key.Name) : null);
+        w.WriteString("source", "the quest's file");
+        w.WriteStartArray("at");
+        w.WriteStartObject();
+        w.WriteString("guid", string.Create(CultureInfo.InvariantCulture, $"0x{door.Guid:X8}"));
+        w.WriteString("cell", string.Create(CultureInfo.InvariantCulture, $"0x{door.At.CellId:X8}"));
+        w.WriteStartArray("point");
+        foreach (var value in (ReadOnlySpan<float>)[at.X, at.Y, at.Z])
+        {
+            w.WriteNumberValue(value);
+        }
+
+        w.WriteEndArray();
+        w.WriteStartArray("facing");
+        w.WriteNumberValue(turn.W);
+        w.WriteNumberValue(turn.Z);
+        w.WriteEndArray();
+        w.WriteEndObject();
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
     private static void Step(Utf8JsonWriter w, QuestStep step)
     {
         w.WriteStartObject();
@@ -371,6 +448,11 @@ public static class ErrandCompiler
 
         Optional(w, "hunt_depth", step.HuntDepth);
         Optional(w, "spell", step.Spell);
+        if (step.Home)
+        {
+            w.WriteBoolean("home", true);
+        }
+
         if (step.Answer is { } answer)
         {
             w.WriteString("answer", answer ? "yes" : "no");
@@ -446,6 +528,9 @@ public static class ErrandCompiler
         {
             w.WriteNumber("burden", burden);
         }
+
+        Optional(w, "respawn_seconds", step.RespawnSeconds);
+        Optional(w, "round_seconds", step.RoundSeconds);
 
         if (step.Traps is { } traps)
         {

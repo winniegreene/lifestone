@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Rating;
@@ -16,13 +17,28 @@ public static class HerSheetLive
 
     public const string CasterUnreadTodo = "TODO(m6-bolt-element-caster-unread): the caster in her hands is not appraised yet; it counts as a plain one she has not mastered";
 
-    /// <summary>Her sheet now, its fallback bolt seconds read from the session's cast cycle meter (<see cref="HerTables.WithBoltCycle"/>). <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>).</summary>
-    public static HerSheet FromState(GameState state, HerTables tables, double now)
+    /// <summary>Her sheet now, its fallback bolt seconds read from the session's cast cycle meter (<see cref="HerTables.WithBoltCycle"/>). <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>); <paramref name="standing"/> the registry it is read by, or null for the live one.</summary>
+    public static HerSheet FromState(GameState state, HerTables tables, double now, ImmutableArray<EnchantmentDesc>? standing = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(tables);
-        var q = state.Self.Qualities;
+        return OfFrame(state, tables, HerFrame.Live(state, now), standing);
+    }
+
+    /// <summary>His sheet now with <paramref name="weapon"/> in his hand in place of what it holds (<see cref="Fighter.WeaponWorth.InHands"/>). Null when he swings no weapon, or this one is not appraised.</summary>
+    internal static HerSheet? WithWeapon(GameState state, HerTables tables, double now, GearCandidate weapon)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(tables);
         var frame = HerFrame.Live(state, now);
+        return frame.Hands is { } hands && Fighter.WeaponWorth.For(state).InHands(weapon) is { } him
+            ? OfFrame(state, tables, frame.WithHands(hands with { Weapon = him.Held }, him.Worn), him.On)
+            : null;
+    }
+
+    private static HerSheet OfFrame(GameState state, HerTables tables, HerFrame frame, ImmutableArray<EnchantmentDesc>? standing)
+    {
+        var q = state.Self.Qualities;
         var meter = Casting.CastCycleMeter.For(state);
         var cycles = ImmutableDictionary.CreateBuilder<uint, double>();
         foreach (var id in state.Self.Spellbook.Spells.Keys)
@@ -33,12 +49,106 @@ public static class HerSheetLive
             }
         }
 
-        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments) with
+        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q, standing), standing ?? q.Enchantments, tables.Skills) with
         {
             LifeComponents = LevelFloor.HeldForAccount(state, DatReaderWriter.Enums.MagicSchool.LifeMagic, tables.Account),
             CastCycles = cycles.ToImmutable(),
         };
         return HerSheet.Build(read, tables.WithBoltCycle(state) with { FightCastChance = frame.KeepCastChance });
+    }
+
+    /// <summary>
+    /// What a hunt is not rated by: how long a line another cast has to last (<paramref name="Others"/>), the seconds within which his own mana has to renew one of his own (<paramref name="Own"/>), and the SpellTable for the mana a
+    /// cast takes. All 0 for a role that casts in the field: her pass renews what is hers and lays her own under what is not.
+    /// </summary>
+    internal readonly record struct LineMargins(double Others, double Own, Func<uint, SpellInfo?>? Spell);
+
+    /// <summary>
+    /// Marks the lines that end before the hunt a pick is for and that nothing renews, and counts them: another's, and his own. Under another's that is about to end his pass lays his own, and the server keeps both
+    /// (<c>EnchantmentManager.Add</c>, EnchantmentManager.cs:134-204 @95ef426d), so his own is what then counts. His own are renewed as they end, the first to end first, with the mana he has by then: what he has now and what comes back,
+    /// never more than his pool, less what those before it took. One the pool is short for is off until the mana is back, and takes the first of it (<c>BuffCycle.PassPays</c>). A line under a stronger one that outlasts it is gone and not missed.
+    /// Read each frame, so it allocates nothing.
+    /// </summary>
+    private static (int Others, int Own) Mark(GameState state, double now, in LineMargins margins, Span<bool> ends)
+    {
+        var (q, self) = (state.Self.Qualities, state.Self.Guid);
+        var active = q.ActiveEnchantments;
+        var (others, own) = (0, 0);
+        for (var i = 0; i < active.Length; i++)
+        {
+            ends[i] = active[i].Enchantment.Caster != self && active[i].RemainingSeconds(now) < margins.Others;
+            others += ends[i] ? 1 : 0;
+        }
+
+        if (margins is not { Own: > 0, Spell: { } spell } || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var most))
+        {
+            return (others, own);
+        }
+
+        var back = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana);
+        var (has, at, last) = ((double)mana, 0.0, -1);
+        while (NextToEnd(active, self, now, at, last) is var next and >= 0 && active[next].RemainingSeconds(now) is var left && left < margins.Own)
+        {
+            has = Math.Min(most, has + (back * (left - at)));
+            (at, last) = (left, next);
+            if (ends[next] = Outlasted(active, now, next))
+            {
+                continue;
+            }
+
+            has -= spell(active[next].SpellId)?.BaseMana ?? 0;
+            ends[next] = has < 0;
+            own += ends[next] ? 1 : 0;
+        }
+
+        return (others, own);
+    }
+
+    /// <summary>The line of his own that ends next after line <paramref name="last"/>, which ends in <paramref name="at"/> seconds; -1 for none.</summary>
+    private static int NextToEnd(ImmutableArray<ActiveEnchantment> active, uint self, double now, double at, int last)
+    {
+        var (next, soonest) = (-1, double.PositiveInfinity);
+        for (var i = 0; i < active.Length; i++)
+        {
+            var left = active[i].RemainingSeconds(now);
+            if (active[i].Enchantment.Caster == self && left > 0 && left < soonest && (left > at || (left == at && i > last)))
+            {
+                (next, soonest) = (i, left);
+            }
+        }
+
+        return next;
+    }
+
+    /// <summary>True when a stronger line of the same category stands over line <paramref name="i"/> until after its end.</summary>
+    private static bool Outlasted(ImmutableArray<ActiveEnchantment> active, double now, int i)
+    {
+        var (line, left) = (active[i].Enchantment, active[i].RemainingSeconds(now));
+        foreach (var other in active)
+        {
+            if (other.Enchantment.SpellCategory == line.SpellCategory && other.Enchantment.PowerLevel > line.PowerLevel && other.RemainingSeconds(now) >= left)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>How many lines a pick made now would not count (<see cref="Mark"/>): another's, and his own.</summary>
+    internal static (int Others, int Own) Ending(GameState state, double now, in LineMargins margins)
+    {
+        var count = state.Self.Qualities.ActiveEnchantments.Length;
+        return Mark(state, now, margins, count <= 256 ? stackalloc bool[count] : new bool[count]);
+    }
+
+    /// <summary>The registry less those lines.</summary>
+    internal static ImmutableArray<EnchantmentDesc> Lasting(GameState state, double now, in LineMargins margins)
+    {
+        var active = state.Self.Qualities.ActiveEnchantments;
+        var ends = new bool[active.Length];
+        Mark(state, now, margins, ends);
+        return [.. active.Where((_, i) => !ends[i]).Select(line => line.Enchantment)];
     }
 
     /// <summary>
@@ -49,8 +159,9 @@ public static class HerSheetLive
     /// <param name="worn">The pieces whose armour is read.</param>
     /// <param name="skills">Her skills, attributes and vitals.</param>
     /// <param name="enchantments">The registry on her: her resistances, body armour, defences, Run, regeneration, experience bonus and upkeep.</param>
+    /// <param name="table">The SkillTable, for one who swings.</param>
     /// <param name="herLines">True for an outfit: each piece's armour carries the Impenetrability and bane the ledger holds on it, and a piece of armour it holds none for carries her lines' (<see cref="LinedLayers"/>).</param>
-    internal static HerRead ReadOf(HerFrame frame, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, bool herLines = false)
+    internal static HerRead ReadOf(HerFrame frame, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, Lifestone.Data.CharacterCreation.SkillTableData? table, bool herLines = false)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(worn);
@@ -74,6 +185,7 @@ public static class HerSheetLive
         }
 
         var body = FightLines.BodyArmour(enchantments);
+        var swing = frame.Hands?.With(q, enchantments, worn, frame.Lines, table, todos);
         return new HerRead(frame.Name, q.Level)
         {
             WarMagic = Skill(skills, MageTemplate.WarMagic),
@@ -82,7 +194,7 @@ public static class HerSheetLive
             ManaConversion = Skill(skills, MageTemplate.ManaConversion),
             ManaConversionMod = manaMod,
             Defence = DefenceRead.Over(q, enchantments),
-            MeleeDefenceMod = defenceMod,
+            MeleeDefenceMod = frame.Hands?.Weapon.Weapon?.DefenceFactor(enchantments) ?? defenceMod,
             MeleeDefenceImbues = worn.Count(p => p.MeleeImbued),
             HealthMax = Max(skills, MageTemplate.MaxHealth),
             StaminaMax = Max(skills, MageTemplate.MaxStamina),
@@ -93,7 +205,7 @@ public static class HerSheetLive
             RegenStamina = regenStamina,
             RegenMana = regenMana,
             RunSkill = SkillRules.TryCurrentOver(q, MageTemplate.Run, CreaturePace.RunFormula, SkillRules.TrainedClass, enchantments, out var run) ? run : null,
-            Knows = frame.Knows,
+            Knows = swing is null ? frame.Knows : static _ => false,
             Caster = caster,
             CasterMastered = mastered,
             Armour = [.. Levels(frame, worn, body, enchanted: true, todos, herLines).Select(ArmorReport.FactorOf)],
@@ -108,6 +220,7 @@ public static class HerSheetLive
             RegistryResistance = registry.MoveToImmutable(),
             XpModifier = XpModifierOver(q, enchantments),
             Upkept = [.. UpkeptSpell.Of(enchantments, frame.Guid)],
+            Swing = swing,
             Todos = todos.ToImmutable(),
         };
     }

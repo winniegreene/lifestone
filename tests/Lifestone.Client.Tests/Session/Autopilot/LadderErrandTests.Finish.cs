@@ -326,6 +326,29 @@ public sealed partial class LadderErrandTests
         Assert.Empty(Quests(w));
     }
 
+    /// <summary>A wield rule can ask a level alone: the errand waits for it, and starts once she has it.</summary>
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(1, true)]
+    public void An_errand_whose_item_asks_a_level_waits_for_the_level(int asked, bool starts)
+    {
+        var quest = Errand(from: 10, before: 30, key: FinishRule.WandKey);
+        quest = quest with { Ladder = quest.Ladder! with { Wield = new QuestWield(46128, 0, 0) { Level = asked } } };
+        var timers = new QuestTimers("Winnie");
+        var started = 0;
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec =>
+        {
+            started++;
+            return Completes(spec, quest, timers);
+        }, timers, options: new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, Level = 17, Finish = FinishGoals.Wand, Villa = false });
+        autopilot.TrophyQuests = [quest];
+        const string Waits = "autopilot quest: key=" + FinishRule.WandKey + ": the errand waits for its wield rule (m6-wand-waits-wield): level ";
+        w.Run(autopilot, a => a.StopName is not null || started > 0 || w.Lines.Any(l => l.StartsWith(Waits, StringComparison.Ordinal)), 40000);
+
+        Assert.Equal(starts, started > 0);
+        Assert.Equal(!starts, w.Lines.Any(l => l.StartsWith(Waits, StringComparison.Ordinal) && l.Contains(" is under the 100 the item it makes (46128) asks to be wielded", StringComparison.Ordinal)));
+    }
+
     /// <summary>The errand with a wield rule: the made wand 46128 asks base War Magic <paramref name="baseSkill"/> (the Atlan wand's file asks 290).</summary>
     internal static Quest WithWield(Quest quest, uint baseSkill) => quest with { Ladder = quest.Ladder! with { Wield = new QuestWield(46128, Lifestone.Client.Session.Mage.MageTemplate.WarMagic, baseSkill) } };
 

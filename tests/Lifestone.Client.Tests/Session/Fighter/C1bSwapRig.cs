@@ -81,6 +81,9 @@ internal sealed class C1bSwapRig
 
     public bool RefuseCaster { get; set; }
 
+    /// <summary>How many of the next takes into the pack find the player busy (<c>HandleActionPutItemInContainer_Verify</c>, <c>Player_Inventory.cs</c> 804-814 @95ef426d); a wield asks for no such thing.</summary>
+    public int BusyAnswers { get; set; }
+
     public WorldActionRig R { get; }
 
     public ScriptedCaster Caster { get; }
@@ -145,6 +148,12 @@ internal sealed class C1bSwapRig
                     Ops.Add("wield:" + wield.Name);
                     _items[send.Guid] = (wield.Name, mask);
                     R.Server((p, s) => AceM3Writers.WieldObject(p, s, send.Guid, unchecked((int)mask)));
+                    break;
+                case FakeSendKind.PutItemInContainer when BusyAnswers > 0 && _items.TryGetValue(send.Guid, out var busy):
+                    BusyAnswers--;
+                    Ops.Add("busy:" + busy.Name);
+                    R.Server((p, s) => AceWireWriters.WeenieError(p, s, WeenieErrorText.YoureTooBusy));
+                    R.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, send.Guid, 0));
                     break;
                 case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var put):
                     Ops.Add("unwield:" + put.Name);

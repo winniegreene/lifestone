@@ -29,7 +29,7 @@ public sealed partial class QuestRun
         foreach (var part in Credited(Flag, finished)) Remember(Progress(part));
 
         var skills = new SilveranSkills(S);
-        var next = Next(level, timers, skills, S.Clock.Time.GetUtcNow());
+        var next = WhisperingBlade.Next(level, timers, skills, S.Clock.Time.GetUtcNow());
         Log($"whispering-blade: level={level} next={next?.ToString() ?? "caught-up"}");
         if (next is { } stage)
         {

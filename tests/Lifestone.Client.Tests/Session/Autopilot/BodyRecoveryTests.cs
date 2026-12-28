@@ -51,6 +51,7 @@ public sealed class BodyRecoveryTests
             AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, "trip-over-90s"),
             AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, "open-refused"),
             AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, "gate-shut"),
+            AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, "round-short"),
             AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, "no-runner"),
             AutopilotPlain.BodyWhy(BodyTryEnd.Aborted, null, diedOnTheWay: true),
         };

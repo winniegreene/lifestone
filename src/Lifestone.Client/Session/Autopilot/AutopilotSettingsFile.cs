@@ -42,8 +42,11 @@ public enum AutopilotPlaysAs
     /// <summary>Any other character: BSD Mage, a fighter, a test character. The default of a file with no such line.</summary>
     Other,
 
-    /// <summary>She is built and played by the war mage's ladder (the level up job's character).</summary>
+    /// <summary>A war mage, built and played by the war mage's ladder (the level up job's character).</summary>
     Climber,
+
+    /// <summary>A swordsman with a shield, built and played by the fighter's ladder (the level up job's character too).</summary>
+    Fighter,
 }
 
 /// <summary>What she does when a supply runs low (<c>restock</c>).</summary>
@@ -190,6 +193,57 @@ public sealed class AutopilotSettings
 
     /// <summary>The <c>buff_bot</c> setting: whether she stops at the buff bot at home; on is <c>--autopilot-buff-bot</c>'s default.</summary>
     public bool BuffBot { get; set; } = true;
+
+    /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
+    public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
+
+    /// <summary>The default of <see cref="CheaperSwingPercent"/>: <see cref="Fighter.SwingChoice.Margin"/> as a percent.</summary>
+    public const int DefaultCheaperSwingPercent = (int)(((Fighter.SwingChoice.Margin - 1) * 100) + 0.5);
+
+    /// <summary>The <c>cheaper_swing_percent</c> setting: a character that swings takes a swing of less stamina while the best one does less than this many percent more a second.</summary>
+    public int CheaperSwingPercent { get; set; } = DefaultCheaperSwingPercent;
+
+    /// <summary>The default of <see cref="SwingSearchMetres"/>: the melee hunt's own (<see cref="Scenarios.HuntScenario.MeleeRange"/>).</summary>
+    public const int DefaultSwingSearchMetres = (int)Scenarios.HuntScenario.MeleeRange;
+
+    /// <summary>The <c>swing_search_metres</c> setting: how far off a creature may stand for a character that swings to walk to it.</summary>
+    public int SwingSearchMetres { get; set; } = DefaultSwingSearchMetres;
+
+    /// <summary>The <c>pull_rest_stamina_percent</c> setting; null (<c>own</c>, the default) is the role's (<see cref="Mage.CharacterRole.PullRest"/>).</summary>
+    public int? PullRestStaminaPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_health_percent</c> setting; null as above.</summary>
+    public int? PullRestHealthPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_until_percent</c> setting; null as above.</summary>
+    public int? PullRestUntilPercent { get; set; }
+
+    /// <summary>The <c>healing_kits_to_carry</c> setting; null (<c>own</c>, the default) is as many as he uses (<see cref="Mage.RemedyLines"/>), 0 none.</summary>
+    public int? HealingKitsToCarry { get; set; }
+
+    /// <summary>The <c>stamina_drinks_to_carry</c> setting; as above.</summary>
+    public int? StaminaDrinksToCarry { get; set; }
+
+    /// <summary>The <c>health_drinks_to_carry</c> setting; as above.</summary>
+    public int? HealthDrinksToCarry { get; set; }
+
+    /// <summary>The <c>own_buffs</c> setting: whether the character casts buffs of its own.</summary>
+    public bool OwnBuffs { get; set; } = true;
+
+    /// <summary>The <c>fight_group_rule</c> setting: whether a role that swings asks the group rule before it goes to a creature.</summary>
+    public bool FightGroupRule { get; set; } = true;
+
+    /// <summary>The <c>fight_rated_pulls</c> setting: whether a role that swings is rated by, and held to, the pulls it survives.</summary>
+    public bool FightRatedPulls { get; set; } = true;
+
+    /// <summary>The <c>stamina_from_health</c> setting: whether a role that casts nothing in the field turns health into stamina between its fights.</summary>
+    public bool StaminaFromHealth { get; set; } = true;
+
+    /// <summary>The <c>found_weapons</c> setting: whether a role that swings takes a better weapon off a corpse for its hands.</summary>
+    public bool FoundWeapons { get; set; } = true;
+
+    /// <summary>The <c>rolls_to_worth</c> setting: whether a role that weighs a roll raises its skill to the roll's worth.</summary>
+    public bool RollsToWorth { get; set; } = true;
 
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
@@ -375,6 +429,12 @@ public sealed class AutopilotSettings
     /// <summary>The <c>villa_stone_hours</c> setting: the hours she lets pass after a cave's stone before she fetches that cave's next one. A cave's own pick-up timer is the floor, so 1 is as it was.</summary>
     public int VillaStoneHours { get; set; } = DefaultVillaStoneHours;
 
+    /// <summary>
+    /// The <c>villa_house</c> setting: the one villa the purchase wants, by its house id; null (<c>any</c>, the default) takes the first free one of <see cref="Housing.VillaFacts.Block1401"/>'s order. A swordsman's file with no
+    /// good line has his one villa, not null (<see cref="AutopilotSettingsFile.FirstSwordsman"/>).
+    /// </summary>
+    public uint? VillaHouse { get; set; }
+
     /// <summary>The <c>gear_keep</c> setting, <c>--gear-keep</c>'s value at the start; on is the option's default.</summary>
     public Quartermaster.GearJudgeMode GearKeep { get; set; } = Quartermaster.GearJudgeMode.On;
 
@@ -556,6 +616,15 @@ public sealed class AutopilotSettings
     /// Each place keeps its own count (in a row, in all, or within a window) and its own end; only the figure is this one.
     /// </summary>
     public int TriesBeforeMovingOn { get; set; } = DefaultTriesBeforeMovingOn;
+
+    /// <summary>The default of <see cref="SpecializeTrips"/>: Lifestone's own figure.</summary>
+    public const int DefaultSpecializeTrips = 2;
+
+    /// <summary>
+    /// The <c>specialize_trips</c> setting: how many trips to a skill's warden (<see cref="SpecializeSkills"/>) may fail in a run before the credit plan goes on without that skill specialized; 0 to <see cref="MaxTriesBeforeMovingOn"/>,
+    /// where 0 makes none.
+    /// </summary>
+    public int SpecializeTrips { get; set; } = DefaultSpecializeTrips;
 
     /// <summary>The <c>[QuestCash]</c> lines: a quest's key and what its hold waits for in coin. A quest with no line has no cash hold.</summary>
     public Dictionary<string, QuestCashWant> QuestCash { get; } = new(StringComparer.Ordinal);
@@ -990,10 +1059,13 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
-    /// <summary>The first file from the war mage's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults()"/>, with her loot floors: <see cref="FirstLootLines"/>.</summary>
-    public static AutopilotSettings First()
+    /// <summary>The first file the game writes for a character with none, which plays as <c>other</c>: <see cref="First(Mage.CharacterRole)"/> of the role that word reads as.</summary>
+    public static AutopilotSettings First() => First(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
+
+    /// <summary>The first file from the role's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults(Mage.CharacterRole)"/>, with the loot floors of <see cref="FirstLootLines"/>.</summary>
+    public static AutopilotSettings First(Mage.CharacterRole role)
     {
-        var settings = First(LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults());
+        var settings = First(LadderLoader.For(role), GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults(role));
         foreach (var (ground, line) in FirstLootLines)
         {
             settings.LootLines[ground] = Mage.LootFloorLine.Parse(line)!;
@@ -1007,7 +1079,14 @@ public static partial class AutopilotSettingsFile
     /// (<see cref="PickedByHerself"/>: a ladder errand or a trophy turn-in, all of which the default runs when their own rules allow); <c>command</c> for a kill task, which has never run unprompted, and for an on-demand quest
     /// (a skill downgrade, a stone, the full Academy route), which only an order runs.
     /// </summary>
-    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage);
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
+
+    /// <summary><see cref="QuestDefaults()"/> for a role: the quests it is given (<see cref="QuestCatalog.For"/>), less the quest rungs of its own ladder.</summary>
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return QuestDefaults(QuestCatalog.For(role), LadderLoader.For(role));
+    }
 
     /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>. The dailies (<see cref="DailyQuests"/>) and the villa's four stone fetches are among them: each has its own word, and <c>daily_quests</c> stays the master switch of the dailies.</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(IEnumerable<Quest> quests, Ladder ladder)
@@ -1018,8 +1097,11 @@ public static partial class AutopilotSettingsFile
         return [.. quests.Where(q => !rungs.Contains(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
     }
 
-    /// <summary>The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are.</summary>
-    public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// The keys a file may hold: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are. Asked before a file has said its role, so it holds
+    /// every role's quests, and every role's ladder has the same quest rungs.
+    /// </summary>
+    public static IReadOnlySet<string> QuestKeys() => QuestDefaults(QuestCatalog.All, LadderLoader.For(Mage.CharacterRole.Of(AutopilotPlaysAs.Other))).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// True for a quest a rule of hers may pick by default: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
@@ -1131,7 +1213,7 @@ public static partial class AutopilotSettingsFile
     public const long SprintSmallestCoinPile = Mage.MageLootThresholds.NoCoin;
 
     /// <summary>
-    /// The <c>[Loot]</c> lines of a first file, Qwinnie's, Winnie's and Dora's alike: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
+    /// The <c>[Loot]</c> lines of every first file, all from a war mage's runs: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
     /// hour, and, for the three grounds of her last levels, in four hours once she buffs herself (docs/loot-table.md, "Her loot floors"). A ground with no rate of its own takes a measured one: the Cavern the Cave's, the Habitat
     /// the Abode's, the Quarters and Temple Fort Tethana the Barracks', the Holding and the Black Spawn Den the Armory's. Too few corpses were measured on the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, so
     /// their lines are their old ground figures, converted as <see cref="LootComment"/> says. The Crater Caves line uses a full recorded mote hunt (docs/loot-table.md).
@@ -1183,11 +1265,43 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
+    /// <summary>
+    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on, his word for the buff bot and his rest lines written out.
+    /// Off: the bot's bank, the villa, a scroll for every spell and the early end of the bot's visits.
+    /// </summary>
+    public static AutopilotSettings FirstSwordsman()
+    {
+        var role = Mage.CharacterRole.Fighter;
+        var settings = First(role);
+        settings.PlaysAs = AutopilotPlaysAs.Fighter;
+        SwordsmanValues(settings);
+        settings.BuffBotWord = role.BuffBotRound;
+        (settings.PullRestStaminaPercent, settings.PullRestHealthPercent, settings.PullRestUntilPercent) = (role.PullRest?.StaminaPercent, role.PullRest?.HealthPercent, role.PullRest?.UntilPercent);
+        return settings;
+    }
+
+    /// <summary>
+    /// The swordsman's values where they are not the settings' own defaults: in his first file, and for a line his file leaves out or that is refused (<see cref="Parse"/>), so that he neither banks with the buff bot nor buys another
+    /// villa than his.
+    /// </summary>
+    private static void SwordsmanValues(AutopilotSettings settings)
+    {
+        settings.BanksWithBuffBot = false;
+        settings.Loot = true;
+        settings.EverySpell = false;
+        settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
+        settings.VillaHouse = Housing.VillaFacts.House1422.HouseId;
+        settings.OutfitArmour = Quartermaster.GearJudgeMode.On; // his hour is often bound by the creatures that come back, and every set earns the same then
+    }
+
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
     public static string FirstClimberText() => Write(null, FirstClimber());
 
     /// <summary>The text of <see cref="FirstTestClimber"/> over <see cref="Template"/>.</summary>
     public static string FirstTestClimberText() => Write(null, FirstTestClimber());
+
+    /// <summary>The text of <see cref="FirstSwordsman"/> over <see cref="Template"/>.</summary>
+    public static string FirstSwordsmanText() => Write(null, FirstSwordsman());
 
     /// <summary>The ground Qwinnie's file holds: <c>command</c>, so only an order sends her there.</summary>
     public const string SprintHeldGround = "tusker-holding";
@@ -1578,7 +1692,7 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// Reads <paramref name="text"/> (null or empty: every default). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
+    /// Reads <paramref name="text"/> (null or empty: every default; a swordsman's file: <see cref="SwordsmanValues"/> over them). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
     /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
     /// not hold is.
     /// </summary>
@@ -1594,6 +1708,11 @@ public static partial class AutopilotSettingsFile
         if (lines.Any(l => l.Header == SalvageSection))
         {
             settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
+        }
+
+        if (lines.Any(l => l is { Good: true, Section: "Settings", Key: PlaysAsKey } && l.Canonical == Word(AutopilotPlaysAs.Fighter)))
+        {
+            SwordsmanValues(settings);
         }
 
         foreach (var line in lines.Where(l => l.Good))
@@ -1670,7 +1789,9 @@ public static partial class AutopilotSettingsFile
         // re-proved. Preserve the same inactive lines that Parse left out of play.
         var lines = Scan(text ?? Template, text is null ? null : knownGrounds, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
-        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults);
+        var bare = Parse($"[Settings]\n{PlaysAsKey} = {Word(settings.PlaysAs)}\n").Settings; // what a file of this role reads for a key it has no line for
+        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
+            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || r.Value.Text(settings) != r.Value.Text(bare) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)
@@ -1843,11 +1964,11 @@ public static partial class AutopilotSettingsFile
 
     private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
 
-    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one.
-    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys)
+    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one. optional: the rows of OptionalRows to write.
+    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys, IEnumerable<SettingRow> optional)
     {
         var wanted = new Dictionary<(string, string), string>();
-        foreach (var row in SettingRows)
+        foreach (var row in SettingRows.Concat(optional))
         {
             wanted[("Settings", row.Key)] = row.Value.Text(settings);
         }
@@ -1900,7 +2021,7 @@ public static partial class AutopilotSettingsFile
 
     private static void Check(AutopilotSettings settings)
     {
-        foreach (var row in SettingRows.Concat(DisplayRows))
+        foreach (var row in RowByKey.Values)
         {
             var text = row.Value.Text(settings);
             if (row.Value.Read(row.Key, text).Canonical != text)

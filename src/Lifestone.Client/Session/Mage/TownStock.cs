@@ -257,7 +257,8 @@ public static partial class TownStock
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
         var scarabs = ScarabStock.Of(state, spells);
-        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs, scarabs), cap, scarabs, detour);
+        var castable = state.Policy.Role.CastsInTheField ? scarabs : null; // the lines of a role that casts its own buffs alone are those it burns (SupplyLines)
+        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs, castable), cap, scarabs, detour);
     }
 
     /// <summary>The token of a scarab line not bought while she cannot cast a spell that burns it.</summary>

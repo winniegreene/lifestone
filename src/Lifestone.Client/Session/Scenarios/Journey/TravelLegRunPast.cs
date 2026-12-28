@@ -67,14 +67,10 @@ internal abstract partial class TravelLeg
         _runRetreating = retreating;
         var goal = new CellFrame(cell, new AcFrame(at, Quaternion.Identity)).ToGlobal();
         _runGoal = new Vector2((float)goal.X, (float)goal.Y);
-        _runGoalCell = cell;
+        _runGoalAt = new CellPosition(cell, at);
     }
 
-    private uint _runGoalCell;
-
-    /// <summary>The land's route metres left from her to the walk's goal (<see cref="Vitals.WalkStops.RouteLeft"/>); null when no route is known.</summary>
-    private double? RouteLeftNow() =>
-        WhereSheStands().At is { } at && HerPlanar() is { } her && _runGoal is { } goal ? Vitals.WalkStops.RouteLeft(Movement.Wayfinding.LandGraph.Routes, at.CellId, her, _runGoalCell, goal) : null;
+    private CellPosition _runGoalAt;
 
     /// <summary>
     /// The run past's frame on a walk (see the class): null while she runs on; the stop's reason when an attacker must be fought, or when a safety line sets the retreat due (<see cref="_retreatWhy"/>). The attackers to fight are

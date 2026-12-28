@@ -359,6 +359,19 @@ public sealed class GroundFailureTests(ITestOutputHelper output)
         Assert.Contains("the rating's verdict for it was her own switch by the rating: buff_cycle=3 from=tusker-quarters from_xp_h=1200000 to=" + Ground + " to_xp_h=1900000 gain=+58% survives=yes (death bar 0.01, rated strict)", miss, StringComparison.Ordinal);
     }
 
+    /// <summary>A ground the rating did not send her to but kept her on: the miss names what its last pick said of it.</summary>
+    [Fact]
+    public void A_ground_the_last_pick_kept_her_on_logs_the_miss_with_that_picks_numbers()
+    {
+        var options = Options(null);
+        var row = new RatedGround(Ground, "Temple", 1_050_858, 40, true, false, "best spot held");
+        options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Ground, [row], settingOff: true, toldToSwitch: false) with { Cycle = 2 });
+        var (w, _, _) = Drive(GroundFailure.FightRetreat, options);
+
+        var miss = Assert.Single(w.Lines, l => l.StartsWith($"ladder: calibration miss: ground={Ground} level=", StringComparison.Ordinal));
+        Assert.Contains("the rating's last pick weighed it: buff_cycle=2 xp_h=1050858 survives=yes: best spot held", miss, StringComparison.Ordinal);
+    }
+
     /// <summary>A walk that gave up wrote its give-up first: the failure that ends the station finds it standing, keeps its kind and reason, and the miss is logged once.</summary>
     [Fact]
     public void A_ground_the_walk_gave_up_keeps_its_first_kind_when_the_trip_out_then_retreats()

@@ -42,6 +42,13 @@ public static class HerSheetJson
         return JsonSerializer.Deserialize<HerSheet>(json, Options) ?? throw new InvalidDataException("the sheet file holds no sheet");
     }
 
+    /// <summary>The same on the dats of <paramref name="tables"/>: what a swing does is worked out from them, and a file holds none of it.</summary>
+    public static HerSheet Read(string json, HerTables tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        return Read(json).Over(tables);
+    }
+
     /// <summary>Keeps the properties a value is stored in: one with no setter is worked out from the others.</summary>
     private static void StoredOnly(JsonTypeInfo info)
     {

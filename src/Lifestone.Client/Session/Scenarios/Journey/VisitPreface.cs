@@ -111,7 +111,7 @@ internal sealed class VisitPreface(IGameSessionView session, JourneyContext cont
         // M5 7 F3 (D87): the soak mage at level 80 spends by the dance shares and leaves out the skill it never trained. M6 1 b (m6-climber-strength): Strength first until the capacity carries the measured burden (read after
         // the resupply) under the ground's burden_trip_percent (at most 100%); a no-op for a mage whose Strength already carries it (BSD Mage at level 80 runs near 68%).
         // M6 item 14: the ladder's character wears the chest's armour set, so her Strength floor counts the Strength that stands beside her ranks (StandingStrength: the worn pieces' own line, the bot's while its stop applies); any other mage as before.
-        var climber = session.State.Policy.WarLadder;
+        var climber = session.State.Policy.PlaysLadder;
         Func<bool>? standingBot = climber ? context.Facts.BuffBotOn ?? (static () => false) : null;
         // M6 14 (m6-caster-spend): the trip's spend buys a held caster's points first as the level-up spend does, so the trip does not spend the pool the points wait for on the shares
         // M6 14 (m6-lore-spend): and her Arcane Lore toward a held piece's ItemDifficulty, read the same way (the station's equip pass has just judged the packs)

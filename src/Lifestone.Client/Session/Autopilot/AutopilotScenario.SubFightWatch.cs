@@ -52,6 +52,9 @@ public sealed partial class AutopilotScenario
     private string? _subQuestOwed; // the quest a leave kept callable, to be called again before she next leaves home
     private bool _subQuestOwedLadder;
 
+    /// <summary>The quest a leave of its fight kept callable and nothing has begun again yet, or null.</summary>
+    internal string? SubQuestOwed => _subQuestOwed;
+
     /// <summary>M6 16 E3.1: the station fights the survival layer stood down over this run (each said once).</summary>
     public int SubFightsKept { get; private set; }
 
@@ -121,12 +124,25 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// The counters over the station's fight, on the ground fight's cadence (<see cref="CounterCheckSeconds"/>). A stock line under its trip or stop line, a load over the burden line or a pack short of room, with no
     /// hold of the trigger's (<see cref="TripHeldBy"/>, the lull among them; a stop line is never held), leaves the fight by the name <c>supplies</c>. She goes home, the trip runs there first, and the quest is called
-    /// again after it from what she holds. The sale's schedule, the scrolls, the foci and the hour are the rung's ground's reasons and are not asked here. Live, 2026-11-22: a mote hunt ran 2 h 29 min with no trip,
-    /// her Prismatic Tapers fell to 2 (her log, 20:53 UTC), her buffs lapsed unrecast and the hunt ended in a retreat.
+    /// again after it from what she holds. The sale's schedule, the scrolls, the foci and the hour are the rung's ground's reasons and are not asked here; the buff bot's round is, for a role that casts nothing in the field
+    /// (<see cref="SubFightRoundDue"/>).
     /// </summary>
     private ScenarioStatus? SubFightTripDue(IGameSessionView session)
     {
-        if (!_questTripActive || _clock - _subCountersAt < CounterCheckSeconds)
+        if (!_questTripActive)
+        {
+            return null;
+        }
+
+        if (SubFightRoundDue(session))
+        {
+            BuffBotTripAsked();
+            _botTrip = false; // no fight of the ground ends for it: the leave takes him home, and the forced trip there renews the round
+            CallTrip(session, "buff-bot", "the buff bot's lines are about to lapse in the field");
+            return SubFightLeaveForTrip(session, "the buff bot's round is due", string.Create(CultureInfo.InvariantCulture, $"the least of its lines has {BotTripLeastNow:0} s left"), forced: true);
+        }
+
+        if (_clock - _subCountersAt < CounterCheckSeconds)
         {
             return null;
         }
@@ -146,9 +162,22 @@ public sealed partial class AutopilotScenario
         }
 
         CallTrip(session, verdict);
-        _log.Info(LogCategory, $"autopilot quest: key={_questKey}: the counters say a trip is due in its fight: {verdict.Reason}: the fight is left by name; the trip runs from home first, then the quest again from what she holds");
-        var left = SubFightLeave(session, SuppliesLeave, supplies: verdict.Reason);
-        (_tripPending, _tripForced, _tripCutWork) = (true, false, false); // the trip its counters call, made at home before the quest is called again
+        return SubFightLeaveForTrip(session, "the counters say a trip is due", verdict.Reason, forced: false);
+    }
+
+    /// <summary>
+    /// True when a quest's fight is left for the bot's round, asked as the ground's fight asks it (<see cref="BuffBotTripWanted"/>): in a lull, or with none once the round is as good as over. Only a role that casts nothing in the
+    /// field leaves for it: the others renew their lines between the kills (<see cref="KeepsItsLines"/>).
+    /// </summary>
+    private bool SubFightRoundDue(IGameSessionView session) =>
+        !session.State.Policy.Role.CastsInTheField && BuffBotTripWanted(session) && !_tripLoop.Holding(TripLoopKills()) && BotTripMayGo(out _);
+
+    /// <summary>The fight is left for the trip just called: it is made at home before the quest is called again.</summary>
+    private ScenarioStatus SubFightLeaveForTrip(IGameSessionView session, string due, string why, bool forced)
+    {
+        _log.Info(LogCategory, $"autopilot quest: key={_questKey}: {due} in its fight: {why}: the fight is left by name; the trip runs from home first, then the quest again from what she holds");
+        var left = SubFightLeave(session, SuppliesLeave, supplies: why);
+        (_tripPending, _tripForced, _tripCutWork) = (true, forced, false);
         return left;
     }
 
@@ -252,7 +281,7 @@ public sealed partial class AutopilotScenario
         _subFloorAt = _clock;
         var ground = fight.Ground;
         var floor = DerivedLineNow(session, ground) is { } line ? Math.Min(line, JourneyPlans.FightHealthPercent) : HealthFloorFor(ground, _options); // HealthFloorNow's sum, on the fight's own ground
-        if (floor <= 0 || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0 || health * 100.0 / max >= floor)
+        if (floor <= 0 || !Vitals.OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0 || health == 0 || health * 100.0 / max >= floor)
         {
             _subFloorSaid = false;
             return null;

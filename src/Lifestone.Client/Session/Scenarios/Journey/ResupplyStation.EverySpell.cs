@@ -182,7 +182,7 @@ public sealed partial class ResupplyRun
         }
 
         long leather = 0;
-        if (LeatherTrip && LeatherSet.Default is { } set)
+        if (LeatherTrip && LeatherSet.For(S.State.Policy.Role) is { } set)
         {
             var (worn, held) = LeatherHeld();
             if (LeatherSwap.Applies(set, worn))
@@ -193,7 +193,7 @@ public sealed partial class ResupplyRun
 
         var planned = listed + town + saving + leather;
         var why = string.Create(c, $"this trip's list {listed} ({buys.Count} line(s): the spell plan's scrolls and the focus), the plan's town learns {town}, the scrolls it saves for {saving}, the leather set's missing pieces {leather}");
-        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), Math.Max(0, S.State.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(S.State, [], BuffBotWire.FeeWcid)), potions: S.State.OwnerFigures.Potions); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
+        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), Math.Max(0, S.State.OwnerFigures.Scarabs.TownStopUnder - GearInventory.CountOf(S.State, [], BuffBotWire.FeeWcid)), potions: S.State.OwnerFigures.Potions, state: S.State); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
     }
 
     /// <summary>
@@ -204,7 +204,7 @@ public sealed partial class ResupplyRun
     internal string? EverySpellKeepReason(WorldObject item) =>
         !EverySpellOn ? null : EverySpellKeep.Reason(S.State, Memory, item, () =>
         {
-            if (_planNeeds.Count == 0 && ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, Context.Dungeon.Key, S.State) is { } rung)
+            if (_planNeeds.Count == 0 && ScrivenerLearnPlan.RungOf(LadderLoader.For(S.State.Policy.Role), Context.Dungeon.Key, S.State) is { } rung)
             {
                 _planNeeds = [.. PlanNeeds(Context.Dungeon, rung)]; // the sale runs before the plan: the plan's lines are read once here, so a plan line is the plan's here too
             }

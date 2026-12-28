@@ -1,12 +1,15 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Dat;
 using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -18,7 +21,10 @@ public sealed class UnbeatableWalls
 {
     private readonly JourneyFacts _facts;
     private readonly Dictionary<(uint Wcid, int Level), string?> _kinds = []; // each weenie class read alone on her at her level: why she cannot beat it, or null when she can
+    private readonly Dictionary<(IReadOnlyList<(uint Wcid, int Count)> Pack, int Level, uint Weapon), string?> _packs = []; // each pack read together on her, by the list itself and the weapon she would hold
     private readonly Dictionary<uint, (string Name, uint Wcid)> _walled = [];
+    private readonly HashSet<(uint Wcid, int Level)> _told = [];
+    private (HandsSeen Hands, ImmutableArray<EnchantmentDesc> Buffs) _seen;
     private readonly Func<WorldObject, CreatureRead> _read;
     private IGameSessionView? _session;
     private DatSet? _dats;
@@ -74,25 +80,14 @@ public sealed class UnbeatableWalls
             return default; // one that never wakes on a passer-by, or one awake on her already: the fight's, not the plan's
         }
 
-        var key = (wcid, s.State.Self.Qualities.Level);
-        if (!_kinds.TryGetValue(key, out var why))
+        if (!Verdict(s, wcid, out var why) || why is null)
         {
-            if (UnbeatableAlone(s, o) is not { } read)
-            {
-                return default; // not read (the rating's tables not made yet): asked again at the next plan
-            }
-
-            why = read.Why;
-            _kinds[key] = why;
-            if (why is not null)
-            {
-                _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {key.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
-            }
+            return default; // one not read yet is asked again at the next plan
         }
 
-        if (why is null)
+        if (_told.Add((wcid, s.State.Self.Qualities.Level)))
         {
-            return default;
+            _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {s.State.Self.Qualities.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
         }
 
         _walled[o.Guid] = (o.Name ?? "creature", wcid);
@@ -100,37 +95,139 @@ public sealed class UnbeatableWalls
     }
 
     /// <summary>
-    /// Why she cannot beat one of <paramref name="o"/>'s class alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
-    /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet.
+    /// Why she cannot beat one of class <paramref name="wcid"/> alone, by the walls' own measure and with no creature in sight. Null when she can, and while the class is not read.
     /// </summary>
-    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, WorldObject o)
+    public string? WhyNotAlone(IGameSessionView session, uint wcid)
     {
-        var wcid = o.Weenie.WeenieClassId;
-        var death = _facts.WallDeath is { } given ? given(s, wcid) : RatedAlone(s, wcid);
-        if (death is not { } d)
+        ArgumentNullException.ThrowIfNull(session);
+        return Verdict(session, wcid, out var why) ? why : null;
+    }
+
+    /// <summary>As <see cref="WhyNotAlone(IGameSessionView, uint)"/>, with <paramref name="weapon"/> in his hand in place of what it holds.</summary>
+    internal string? WhyNotAlone(IGameSessionView session, uint wcid, Mage.GearCandidate weapon)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!Readable(session.State))
         {
             return null;
         }
 
-        return (d > GroundPickRule.DeathBar ? string.Create(CultureInfo.InvariantCulture, $"alone on her from the pull lines her death chance with her heals is {d:0.####}, over the bar of {GroundPickRule.DeathBar:0.##}") : null, true);
+        var key = (wcid, session.State.Self.Qualities.Level, weapon.Guid);
+        if (!_withWeapon.TryGetValue(key, out var why))
+        {
+            if (UnbeatableAlone(session, wcid, weapon) is not { } read)
+            {
+                return null;
+            }
+
+            _withWeapon[key] = why = read.Why;
+        }
+
+        return why;
     }
 
-    /// <summary>The healed death chance of one of class <paramref name="wcid"/> alone on her live sheet, from the session's rating tables; null while they are not made, or for a class the bestiary does not rate.</summary>
-    private static double? RatedAlone(IGameSessionView s, uint wcid)
+    private readonly Dictionary<(uint Wcid, int Level, uint Weapon), string?> _withWeapon = [];
+
+    /// <summary>
+    /// Why she cannot beat <paramref name="pack"/> when all of it is on her together, by the walls' own measure. Null when she can, and while it is not read. The verdict is kept by the list itself, so a caller hands in the same one.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="pack">The creatures, by class.</param>
+    /// <param name="weapon">What is in his hand then, or null for what it holds.</param>
+    public string? WhyNotTogether(IGameSessionView session, IReadOnlyList<(uint Wcid, int Count)> pack, Mage.GearCandidate? weapon = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(pack);
+        var readable = Readable(session.State);
+        var key = (pack, session.State.Self.Qualities.Level, weapon?.Guid ?? 0);
+        if (_packs.TryGetValue(key, out var why) || !readable || (_facts.PackDeath is { } given ? given(session, pack, weapon) : Rated(session, pack, weapon)) is not { } death)
+        {
+            return why;
+        }
+
+        return _packs[key] = OverBar(death, "together");
+    }
+
+    /// <summary>Reads class <paramref name="wcid"/> once a level: <paramref name="why"/> is why she cannot beat one alone, or null. False while it is not read: the rating's tables are not made yet, or his hands are not seen.</summary>
+    private bool Verdict(IGameSessionView s, uint wcid, out string? why)
+    {
+        var readable = Readable(s.State);
+        var key = (wcid, s.State.Self.Qualities.Level);
+        if (_kinds.TryGetValue(key, out why))
+        {
+            return true;
+        }
+
+        if (!readable || UnbeatableAlone(s, wcid) is not { } read)
+        {
+            return false;
+        }
+
+        why = read.Why;
+        _kinds[key] = why;
+        return true;
+    }
+
+    /// <summary>
+    /// True when a class may be read now. One who swings is another fighter with each round of buffs and each weapon, so a change of either drops every verdict. While his hands hold no weapon the server has shown there is nothing to
+    /// read him by, and the verdicts he has stand.
+    /// </summary>
+    private bool Readable(GameState state)
+    {
+        var hands = SwingSheetLive.SeenOf(state);
+        if (hands.Waits is not null)
+        {
+            return false;
+        }
+
+        if (hands.Swings && _seen != (hands, state.Self.Qualities.Enchantments))
+        {
+            _seen = (hands, state.Self.Qualities.Enchantments);
+            _kinds.Clear();
+            _withWeapon.Clear();
+            _packs.Clear();
+            _walled.Clear(); // each is read again at the next plan
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Why she cannot beat one of class <paramref name="wcid"/> alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
+    /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet.
+    /// </summary>
+    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, uint wcid, Mage.GearCandidate? weapon = null)
+    {
+        var death = _facts.WallDeath is { } given ? given(s, wcid) : Rated(s, [(wcid, 1)], weapon);
+        return death is { } d ? (OverBar(d, "alone"), true) : null;
+    }
+
+    private static string? OverBar(double death, string how) => death > GroundPickRule.DeathBar
+        ? string.Create(CultureInfo.InvariantCulture, $"{how} on her from the pull lines her death chance with her heals is {death:0.####}, over the bar of {GroundPickRule.DeathBar:0.##}")
+        : null;
+
+    /// <summary>The healed death chance of <paramref name="pack"/> on her live sheet, from the session's rating tables, or null while they are not made. One ACE does not let her attack, or one with no numbers, counts for nothing.</summary>
+    private static double? Rated(IGameSessionView s, IReadOnlyList<(uint Wcid, int Count)> pack, Mage.GearCandidate? weapon)
     {
         if (OutfitScoreDesk.For(s.State).Rating?.Tables is not { } tables)
         {
             return null;
         }
 
-        if (Bestiary.Find(wcid) is not { } kind || kind.Defence.Attackable == false)
+        var kinds = pack.Select(p => (Kind: Bestiary.Find(p.Wcid), p.Count)).Where(p => p.Kind is { } kind && kind.Defence.Attackable != false).ToArray();
+        if (kinds.Length == 0)
         {
-            return 0; // one ACE does not let her attack, or one with no numbers: never a wall
+            return 0;
         }
 
-        var sheet = HerSheetLive.FromState(s.State, tables.Tables, s.Clock.Now);
-        Span<GroupMember> pack = [GroupMember.Of(sheet, kind, tables.Times, tables.Paces)];
-        return RatedSpotHer.Unbeatable(sheet, pack, tables.Times, tables.Paces).DeathTailHealed;
+        var sheet = weapon is null ? HerSheetLive.FromState(s.State, tables.Tables, s.Clock.Now) : HerSheetLive.WithWeapon(s.State, tables.Tables, s.Clock.Now, weapon);
+        if (sheet is null)
+        {
+            return null;
+        }
+
+        GroupMember[] members = [.. kinds.Select(p => GroupMember.Of(sheet, p.Kind!, tables.Times, tables.Paces, p.Count))];
+        return RatedSpotHer.Unbeatable(sheet, members, tables.Times, tables.Paces).DeathTailHealed;
     }
 
     /// <summary>

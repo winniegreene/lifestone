@@ -115,6 +115,11 @@ public sealed class ThinkingThread : IDisposable
     }
 
     /// <summary>
+    /// Takes back a holding job queued in this frame (the game thread): its work never runs, and neither does its <c>afterOnMain</c>, whose part is then its asker's. False for a job handed over already.
+    /// </summary>
+    public bool Withdraw(ThinkingJob job) => _queued.Remove(job);
+
+    /// <summary>
     /// Hands a job that does not hold to the thread at once (any thread): it keeps nothing waiting, so it may only touch what no frame touches while it runs.
     /// </summary>
     /// <param name="name">The job's name, for the log.</param>

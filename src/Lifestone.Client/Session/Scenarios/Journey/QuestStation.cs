@@ -507,6 +507,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private string? _failName;
     private bool _doneReply;
     private bool _doneItem;
+    private bool _heldDone; // an errand that fetches what is missing began with its done item in the pack (Quest.FetchesWhatIsMissing)
     private bool _doneReward;
     private long _lastStepMark;
     private bool _lined;
@@ -665,8 +666,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
             foreach (var h in Guarded(SkillNeedReady())) { yield return h; } // the file's needs_skill, before any walk (QuestRun.Lock.cs)
             foreach (var h in Guarded(DowngradeReady())) { yield return h; } // a downgrade quest's checks, before any walk (QuestRun.Downgrade.cs)
+            foreach (var h in Guarded(SpecializeReady())) { yield return h; } // a specialize quest's (QuestRun.Specialize.cs)
 
-            for (var i = _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
+            for (var i = _heldDone ? _last + 1 : _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
             {
                 var step = _quest.Steps[i];
                 var word = QuestStepKinds.Word(step.Kind);
@@ -743,7 +745,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             if (Failure is null && (RangeIsWhole || _turnedInAtArm))
             {
                 Stage = "done-check";
-                foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                foreach (var h in Guarded(_quest.Downgrades is not null ? DowngradeDone() : _quest.Specializes is not null ? SpecializeDone() : DoneCheck())) { yield return h; }
                 if (QuestDone && Failure is null && _quest.Key == CrystallineCrag.Quest)
                 {
                     foreach (var h in Guarded(RedeemCrystallineShards())) { yield return h; }
@@ -772,6 +774,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
         finally
         {
+            if (_caveStated)
+            {
+                Fighter.WeaponWorth.For(S.State).Back(); // the sale after the run keeps what is best on his ground
+            }
+
             CurrentStep = null; // a run cut in a step (disposed) names no step after it
             Emit();
         }
@@ -804,6 +811,20 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         else if (_quest.Steps.Any(st => st.Kind is QuestStepKind.Combine or QuestStepKind.Apply))
         {
             Resume(); // M6 14 the Atlan wand: a crafted chain starts after what she holds of it
+        }
+        else if (_quest.FetchesWhatIsMissing)
+        {
+            _heldDone = _doneItem = _quest.Done.Item?.Wcid is { } sought && CountHeld(sought) > 0;
+            if (_heldDone)
+            {
+                Log($"quest: resume: {_quest.Done.Item!.Name} is held: nothing is fetched any more, the done check follows");
+                foreach (var h in HandsFor(_quest.Done.Item)) { yield return h; } // the stop may have come between the pick-up and the hands
+            }
+            else
+            {
+                var things = _quest.Steps.Where(s => s.Kind == QuestStepKind.PickUp).Select(s => s.Item!).ToLookup(t => CountHeld(t.Wcid!.Value) > 0);
+                Log($"quest: resume: held: {string.Join(", ", things[true].Select(t => t.Name).DefaultIfEmpty("nothing"))}; to fetch: {string.Join(", ", things[false].Select(t => t.Name).DefaultIfEmpty("nothing"))}");
+            }
         }
 
         if (!_quest.Compiled && _quest.Key is not (MageMilestones.Bellas or MageMilestones.Oswald)
@@ -915,7 +936,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
         QuestStepKind.Give => GiveStep(step),
         QuestStepKind.Use when step.Opens is not null => LeverStep(step, mark),
-        QuestStepKind.Use when _quest.Downgrades?.Gem.Wcid == step.Target?.Wcid => GemUse(step, mark),
+        QuestStepKind.Use when _quest.SkillGem is { } change && change.Gem.Wcid == step.Target?.Wcid => GemUse(change, mark),
         QuestStepKind.Use => UseStep(step, mark),
         QuestStepKind.Unlock => UnlockStep(step),
         QuestStepKind.PickUp => PickUpStep(step),
@@ -1062,6 +1083,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             yield break;
         }
 
+        if (_quest.FetchedAlready(step, CountHeld) is { } thing)
+        {
+            Log($"go: {step.What}: {thing.Name} ({thing.Wcid}) is held already and the next step picks it up: no walk");
+            _read = "via=none held=yes";
+            yield break;
+        }
+
         if (step.Target?.Wcid is { } sought && NextPicksUp(step, sought) && CountHeld(sought) > 0)
         {
             if (HeldEnough(sought))
@@ -1075,6 +1103,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             // M6 sprint (m6-villa-held-stone, docs/session.md section 148): the file's own done item is what the run fetches; one held does not end it (runs 9 to 11: the stone fetch said held, then failed done:not-seen)
             Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({sought}) is held ({CountHeld(sought)}), and it is the quest's done item: the run fetches one more, so the walk is made (m6-villa-held-stone)"));
         }
+
+        RoundForTheWalk(step, place);
+        foreach (var h in HandsForCave(step)) { yield return h; }
 
         LastPlace = place;
         var via = new List<string>();
@@ -1140,7 +1171,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             }
         }
 
-        if (target is { } t)
+        if (target is { } t && !(Next(step) is { RespawnSeconds: not null, Target.Wcid: { } taken } && taken == t)) // the pick-up reads whether its creature stands, lies dead or is gone
         {
             foreach (var h in Until(() => NearestOfWcid(t) != 0, NpcSeconds)) { yield return h; }
 
@@ -1168,9 +1199,37 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         return new TravelPerson(step.Target.Name, wcid, () => WorldObjectNear(wcid, cell, point, SearchMetres), UseRange);
     }
 
+    /// <summary>
+    /// The walk to a stone in a cave is made with the weapon and the shield his hands choose for the creatures there, taken before he sets out: one that nothing in his hand hurts is a wall to the walk's plan. They count until the run
+    /// ends, so no fight on the way puts the other weapon back. Nothing for any other walk, and nothing for a role that casts.
+    /// </summary>
+    private IEnumerable<ActionHandle?> HandsForCave(QuestStep step)
+    {
+        if (S.State.Policy.Role.Attack != RoleAttack.Swing || Housing.WritFacts.Caves.FirstOrDefault(c => c.StoneWcid == step.Target?.Wcid) is not { Guards.Count: > 0 } cave)
+        {
+            yield break;
+        }
+
+        Fighter.WeaponWorth.For(S.State).OnCreatures(cave.Guards, S.Dats, S.SkillTable);
+        _caveStated = true;
+        if (RoleHands.BetterInPack(S.State) is not { } better)
+        {
+            yield break;
+        }
+
+        foreach (var h in DefendIfAttacked()) { yield return h; }
+
+        var exchange = new WeaponExchange(Log, text => Warn(Stage, text));
+        _ = exchange.Begin(S.State, better, "hands", $"for the creatures of the cave of the {cave.StoneName}", Autopilot.AutopilotPlain.WeaponForGround(better.Name, $"the cave of the {cave.StoneName}"));
+        while (exchange.Step(S, S.Clock.Now)) { yield return null; } // bounds itself (HandsRun.MaxSeconds)
+    }
+
+    private bool _caveStated; // the hands are judged on a cave's creatures until the run ends
+
     /// <summary>M6 14: the step after <paramref name="step"/> is a pick-up of <paramref name="wcid"/>.</summary>
-    private bool NextPicksUp(QuestStep step, uint wcid) =>
-        step.Index + 1 < _quest.Steps.Count && _quest.Steps[step.Index + 1] is { Kind: QuestStepKind.PickUp, Item.Wcid: { } item } && item == wcid;
+    private bool NextPicksUp(QuestStep step, uint wcid) => Next(step) is { Kind: QuestStepKind.PickUp, Item.Wcid: { } item } && item == wcid;
+
+    private QuestStep? Next(QuestStep step) => step.Index + 1 < _quest.Steps.Count ? _quest.Steps[step.Index + 1] : null;
 
     /// <summary>M6 8 B2c: a go step's authored way as the frames the walk follows (the points of the file, in their cells), or null.</summary>
     private IReadOnlyList<CellFrame>? WayOf(QuestStep step) => step.Way?.Select(p => new CellFrame(Cell(p.Cell), new AcFrame(p.Point!.Value, Quaternion.Identity))).ToList();
@@ -1393,6 +1452,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             foreach (var h in PickUpFloor(step)) { yield return h; }
         }
+        else if (step.RespawnSeconds is { } respawn)
+        {
+            foreach (var h in PickUpFromCreature(step, respawn)) { yield return h; }
+        }
         else if (step.Target.Wcid is { } holder && NearestOfWcid(holder) is var guid && guid != 0 && IsCreature(guid))
         {
             foreach (var h in KillAndLoot(step)) { yield return h; }
@@ -1401,6 +1464,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             foreach (var h in PickUpFromContainer(step)) { yield return h; }
         }
+
+        foreach (var h in HandsFor(step.Item!)) { yield return h; }
 
         var item = step.Item!.Wcid!.Value;
         _read = string.Create(CultureInfo.InvariantCulture, $"held={CountHeld(item)} worn={Yes(WornWcid(item))}");
@@ -1538,15 +1603,17 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         if (QuestReads.Replied(S.State.Chat, mark, FightScenario.QuestSolvedTooText))
         {
-            Stop("pick-up:too-recent", $"the server refused {step.Item!.Name} on its pick-up quest's timer (min_Delta 72000 s in the world's quest row){Said(mark)}");
+            Stop("pick-up:too-recent", $"the server refused {step.Item!.Name} on its pick-up quest's timer (min_Delta of the item's quest row){Said(mark)}");
         }
     }
+
+    private bool _waitsForSkill; // the wear step left the made thing in the pack
 
     /// <summary>
     /// A wear, check, act, check (<see cref="QuestStepLeg.Wear"/>). An order's compiled step (<see cref="Quest.Compiled"/>) wears the copy named at the take (<see cref="QuestStep.ItemGuid"/>; one no longer held stops
     /// <c>wear:not-held</c>), or with no pin the first held unworn copy of its weenie (none held stops <c>wear:not-held</c>: the take left it to this step, for an earlier item of the order was to bring it). It reads the one guard
     /// before anything is sent (<see cref="GuardOrderWear"/>) and names every piece it took off (<see cref="CompiledWearGuard.TookOff"/>). A file quest's wear is unchanged: the first held copy, its take-offs unguarded (the file's
-    /// pieces are the quest's own).
+    /// pieces are the quest's own). What the quest makes for a hand that has not the skill yet stays in the pack, and the step is done (<see cref="RoleHands.ShortOf"/>).
     /// </summary>
     private IEnumerable<ActionHandle?> WearStep(QuestStep step)
     {
@@ -1560,6 +1627,16 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (_quest.Compiled && copyGuid == 0 && !WornWcid(item) && InPack(item).Count == 0)
         {
             Stop("wear:not-held", $"no copy of {step.Item} is held at the step (the order's take left it to this step: an earlier item of the order was to bring one)");
+        }
+
+        if (_quest.Ladder?.Wield is { } asks && asks.Wcid == item && !WornWcid(item) && RoleHands.ShortOf(S.State, asks) is { } held)
+        {
+            // the made thing waits for the skill, so the quest is done: his hands take it later, and no sale has a quest's done item (ResupplyRun.QuestItemWcids)
+            var skill = MageTemplate.SkillName(asks.Skill);
+            Say(Autopilot.AutopilotPlain.KeepsUntilSkill(step.Item.Name, skill, (int)asks.Base, held));
+            Log(string.Create(CultureInfo.InvariantCulture, $"wear: {step.Item} waits in the pack: base {skill} {held} is under the {asks.Base} it asks to be wielded"));
+            (_waitsForSkill, _read) = (true, string.Create(CultureInfo.InvariantCulture, $"worn=waits base={held}/{asks.Base}"));
+            yield break;
         }
 
         var guard = _quest.Compiled ? GuardOrderWear(step, copyGuid) : null;
@@ -1785,7 +1862,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         var spell = step.Spell!.Value;
         var place = step.Place!;
-        if (!S.State.Self.Spellbook.Knows(spell))
+        if (!step.GoesByCommand(S.State.Policy.Role) && !S.State.Self.Spellbook.Knows(spell))
         {
             Stop("recall:not-known", $"the spellbook lacks the spell {spell} ({step.What})");
         }
@@ -1861,10 +1938,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         foreach (var h in ToGround(ground, "kill", beforeFight: true)) { yield return h; }
 
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-kill-{step.Index}", ground.Key, null, QuestStation.UntilChat(step.Expect.Reply ?? QuestReads.TaskComplete));
-        foreach (var h in Fight(spec, ground)) { yield return h; }
+        List<QuestKillCounter> Counters() => [.. QuestReads.KillCounters(S.State.Chat, mark).Where(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal)))];
+        foreach (var h in Fight(spec, ground, () => Counters().Any(c => c.Complete))) { yield return h; }
 
         var lost = S.State.Chat.Total - mark > S.State.Chat.Count;
-        var counters = QuestReads.KillCounters(S.State.Chat, mark).Where(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))).ToList();
+        var counters = Counters();
         var last = counters.Count == 0 ? null : counters[^1];
         var server = last ?? QuestReads.KillCounters(S.State.Chat, 0).LastOrDefault(c => step.CountedNames.Any(n => c.Plural.StartsWith(n, StringComparison.Ordinal))); // the server's own count: a round begun before this step keeps its kills
         var killed = server is { } read ? read.Killed.ToString(CultureInfo.InvariantCulture) : "?";
@@ -1922,12 +2000,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
         Require(Verify(unusable is null, $"hunt-until: {step.Ground} may not be hunted by this run: {unusable}"), "hunt-until:ground-unknown");
         var ground = known!;
-        Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {QuestStation.HuntGrind(step, count - held)}");
+        Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {(S.State.Policy.Role.Attack == RoleAttack.Swing ? Fighter.SwingHunt.Line(S, ground, step, count - held) : QuestStation.HuntGrind(step, count - held))}");
+        var unhurt = Fighter.SwingHunt.Unhurt(S, step);
+        Require(Verify(unhurt is null, $"hunt-until: no weapon he holds hurts the {unhurt} that carries it"), "hunt-until:no-weapon-hurts");
         foreach (var h in ToGround(ground, "hunt-until", beforeFight: true)) { yield return h; }
 
         var carriers = step.Carriers?.Select(c => new WantCarrier(c.Wcid, item, c.Shade, step.Item.Name)).ToList(); // M6 14 want loot: their corpses are walked to whatever the distance
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-hunt-{step.Index}", ground.Key, [item], QuestStation.UntilItem(item, count), carriers, chain);
-        foreach (var h in Fight(spec, ground)) { yield return h; }
+        foreach (var h in Fight(spec, ground, () => Held() >= count)) { yield return h; }
 
         var after = Held();
         if (chain.Count > 1)
@@ -2200,8 +2280,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
     }
 
-    /// <summary>The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>, M6 14 errand lapse).</summary>
-    private IEnumerable<ActionHandle?> Fight(StationSpec spec, HuntingGround ground)
+    /// <summary>
+    /// The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>). A fight that was
+    /// paused (<see cref="PauseFight"/>) goes on after the station it was paused for, unless <paramref name="complete"/> says the step has what it fights for.
+    /// </summary>
+    private IEnumerable<ActionHandle?> Fight(StationSpec spec, HuntingGround ground, Func<bool> complete)
     {
         if (_subRun is null)
         {
@@ -2209,19 +2292,36 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         Log($"fight: {spec.Name} kind={spec.Kind} {string.Join(" ", spec.Arguments.Select(a => a.Key + "=" + a.Value))}");
-        var run = _subRun!(spec, Context.WithDungeon(ground));
-        _subFightRun = run;
-        CutBetweenKills = false;
-        try
+        IStationRun run;
+        StationSpec? between;
+        do
         {
-            foreach (var h in SubRunOf(run)) { yield return h; }
+            run = _subRun!(spec, Context.WithDungeon(ground));
+            (_subFightRun, _pause) = (run, null);
+            CutBetweenKills = false;
+            try
+            {
+                foreach (var h in SubRunOf(run)) { yield return h; }
 
-            CutBetweenKills = SubFight?.StopReason == FightStopReason.HuntCut;
+                var ended = SubFight?.StopReason;
+                CutBetweenKills = ended == FightStopReason.HuntCut;
+                between = run.Ok && _pause is { } pause && pause.Reason == ended ? pause.Between : null;
+            }
+            finally
+            {
+                _subFightRun = null;
+            }
+
+            if (between is not null)
+            {
+                Log($"fight: {spec.Name} stands still for the {between.Name} station: {run.VerdictFields()}");
+                var pass = _subRun(between, Context.WithDungeon(ground));
+                foreach (var h in SubRunOf(pass)) { yield return h; }
+
+                Log($"fight: the {between.Name} station ended ok={Yes(pass.Ok)}: {pass.VerdictFields()}{(complete() ? "; the step has what it fights for" : "; the fight goes on")}");
+            }
         }
-        finally
-        {
-            _subFightRun = null;
-        }
+        while (between is not null && !complete());
 
         var fields = run.VerdictFields();
         UntilMet = (" " + fields + " ").Contains(" " + QuestStation.UntilMetField + " ", StringComparison.Ordinal);
@@ -2231,9 +2331,17 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     }
 
     private IStationRun? _subFightRun;
+    private (FightStopReason Reason, StationSpec Between)? _pause;
 
     /// <inheritdoc />
-    /// <remarks>M6 14 errand lapse: the hunt-until's and the kill's fight while it runs (the factory's den fight wraps a <see cref="FightScenario"/>).</remarks>
+    public void PauseFight(FightStopReason reason, StationSpec between)
+    {
+        _pause = (reason, between);
+        SubFight?.RequestStop(reason);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The hunt-until's and the kill's fight while it runs (the factory's den fight wraps a <see cref="FightScenario"/>).</remarks>
     public IStoppableFight? SubFight => _subFightRun is { } run ? (run as IStationInner)?.Scenario as IStoppableFight ?? run as IStoppableFight : null;
 
     /// <summary>True when the last sub-run fight's verdict said <c>until=met</c>.</summary>
@@ -2247,6 +2355,18 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     /// <summary>M6 7 K: the last sub-run fight's failure when it ended with no war spell it could cast (<see cref="FightScenario.NoCastableFailure"/>), else null: the step ends by that name.</summary>
     private string? NoCastable { get; set; }
+
+    /// <inheritdoc />
+    /// <remarks>A fight under way ends with its quest for a role that swings: the server swings on until it is asked to stop (<see cref="Skirmish.Drop"/>).</remarks>
+    protected override void Dispose(bool disposing)
+    {
+        if (_subFightRun is IDisposable fight && S.State.Policy.Role.Attack == Mage.RoleAttack.Swing)
+        {
+            fight.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 
     /// <summary>Steps a sub-run until it ends (its own check, act, check lines), then disposes it.</summary>
     private IEnumerable<ActionHandle?> SubRunOf(IStationRun run)
@@ -2420,7 +2540,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private IEnumerable<ActionHandle?> KeepsUntilLore()
     {
-        if (_quest.Done.Item is not { Wcid: { } wcid } item || WornWcid(wcid) || InPack(wcid).FirstOrDefault() is not (var guid and not 0))
+        if (_waitsForSkill || _quest.Done.Item is not { Wcid: { } wcid } item || WornWcid(wcid) || InPack(wcid).FirstOrDefault() is not (var guid and not 0))
         {
             yield break;
         }
@@ -2521,14 +2641,17 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private static string Word(string text) => text.Replace(' ', '_');
 }
 
-/// <summary>A recall step's leg (M6 item 5): the magic mode, the cast (<see cref="TravelLeg.Cast"/>: the travel cast rules, fizzles retried), the arrival in the landblock (<see cref="TravelLeg.ArriveIn"/>), peace.</summary>
+/// <summary>
+/// A recall step's leg (M6 item 5): the magic mode, the cast (<see cref="TravelLeg.Cast"/>: the travel cast rules, fizzles retried), the arrival in the landblock (<see cref="TravelLeg.ArriveIn"/>), peace. The way home of a role that
+/// takes /lifestone needs no magic mode.
+/// </summary>
 internal sealed class QuestRecallLeg(JourneyContext context, uint spell, uint landblock, string what) : TravelLeg("quest-recall", context)
 {
     /// <inheritdoc />
     protected override IEnumerable<ActionHandle?> Body()
     {
         Stage = "recall";
-        foreach (var h in MagicNow())
+        foreach (var h in RecallStance(spell))
         {
             yield return h;
         }
@@ -2539,7 +2662,7 @@ internal sealed class QuestRecallLeg(JourneyContext context, uint spell, uint la
             yield return h;
         }
 
-        Log($"recall: cast {spell} for {what}: {Describe(cast.Handle!)}");
+        Log($"recall: {(ByCommand(spell) ? "/lifestone" : "cast " + spell.ToString(CultureInfo.InvariantCulture))} for {what}: {Describe(cast.Handle!)}");
         foreach (var h in ArriveIn(landblock, cast.TravelMark, "recall " + spell.ToString(CultureInfo.InvariantCulture)))
         {
             yield return h;

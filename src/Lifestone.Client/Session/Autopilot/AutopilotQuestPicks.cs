@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -12,8 +13,10 @@ public sealed class AutopilotQuestPicks
     private readonly AutopilotGroundRules? _rules;
     private readonly int _level;
     private readonly Func<string, int>? _completions;
+    private readonly CharacterRole? _role;
 
-    private AutopilotQuestPicks(LadderQuestSelection? selection, AutopilotGroundRules? rules, int level, Func<string, int>? completions) => (_selection, _rules, _level, _completions) = (selection, rules, level, completions);
+    private AutopilotQuestPicks(LadderQuestSelection? selection, AutopilotGroundRules? rules, int level, Func<string, int>? completions, CharacterRole? role = null) =>
+        (_selection, _rules, _level, _completions, _role) = (selection, rules, level, completions, role);
 
     /// <summary>The picks of the settings file at <paramref name="level"/>.</summary>
     /// <param name="rules">The file's rules in force.</param>
@@ -23,12 +26,13 @@ public sealed class AutopilotQuestPicks
 
     /// <summary>The picks of a quest selection.</summary>
     /// <param name="selection">The selection.</param>
-    public static AutopilotQuestPicks OfSelection(LadderQuestSelection selection) => new(selection ?? throw new ArgumentNullException(nameof(selection)), null, 0, null);
+    /// <param name="role">Who the character is: a quest that fetches for nothing it runs is started only when the selection names it (<see cref="QuestCatalog.NoUseFor"/>). Null: not asked.</param>
+    public static AutopilotQuestPicks OfSelection(LadderQuestSelection selection, CharacterRole? role = null) => new(selection ?? throw new ArgumentNullException(nameof(selection)), null, 0, null, role);
 
     /// <summary>True when the file decides.</summary>
     public bool ByFile => _rules is not null;
 
-    /// <summary>True when every quest is allowed, so nothing need be filtered: the selection's default only (the file is read per quest).</summary>
+    /// <summary>True when the selection leaves out no trophy, so none need be filtered: its default only (the file is read per quest).</summary>
     public bool IsOn => _selection is { IsOn: true };
 
     /// <summary>The selection's words, or the file's name.</summary>
@@ -81,8 +85,12 @@ public sealed class AutopilotQuestPicks
             return rules.QuestRefusal(key, QuestTaker.Self, _level, _completions?.Invoke(key) ?? 0);
         }
 
-        return _selection!.Allows(key) ? null
-            : _selection.IsOff ? $"{AutopilotOptions.LadderQuestsOption}=off (the sprint: no quest errand from home, no trophy want)"
-            : $"{AutopilotOptions.LadderQuestsOption}={_selection.Text} does not name it (the selection runs only its own quests)";
+        if (!_selection!.Allows(key))
+        {
+            return _selection.IsOff ? $"{AutopilotOptions.LadderQuestsOption}=off (the sprint: no quest errand from home, no trophy want)"
+                : $"{AutopilotOptions.LadderQuestsOption}={_selection.Text} does not name it (the selection runs only its own quests)";
+        }
+
+        return _role is null || _selection.Names(key) ? null : QuestCatalog.NoUseFor(key, _role);
     }
 }

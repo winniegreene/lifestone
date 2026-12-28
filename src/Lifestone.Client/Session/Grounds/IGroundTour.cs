@@ -63,6 +63,16 @@ public interface IGroundTour
     }
 
     /// <summary>
+    /// The fight, of one who stands beside a creature to fight it, passes over what is far round on foot and leaves it to the tour. A tour that walks toward seen creatures offers those though their cells were looked at, and waits for
+    /// no slot that is far round. The default does nothing.
+    /// </summary>
+    /// <param name="creatures">The creatures left to the tour; the fight keeps the set as it is now.</param>
+    /// <param name="farRound">Whether the way on foot between two cells is far round (<see cref="GroundTour.FarRound"/>).</param>
+    void LeaveFar(IReadOnlySet<uint> creatures, Func<uint, uint, bool> farRound)
+    {
+    }
+
+    /// <summary>
     /// F5: what the player sees, every frame of the fight: the cell the player stands in and the session's object table. A tour with a schedule takes the slots in view with no creature of their own as seen empty
     /// (<see cref="RespawnSchedule.Look"/>) and walks toward the living targets the table holds. The default does nothing.
     /// </summary>

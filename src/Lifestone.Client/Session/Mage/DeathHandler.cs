@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -517,6 +518,7 @@ public sealed partial class DeathHandler : IDisposable
         _recall = null;
         _looter?.Abandon(why);
         _shop = null;
+        _hands = null;
         _pending = null;
         (_healCast, _tripHealing) = (null, false);
         if (_healOpen)
@@ -577,6 +579,11 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private ScenarioStatus BeginRearm(IGameSessionView session, double now)
     {
+        if (session.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            return BeginHands(now);
+        }
+
         var wielded = CombatModeGuard.Read(session.State);
         if (wielded.Caster is not null || wielded.Unknown != 0)
         {
@@ -643,6 +650,11 @@ public sealed partial class DeathHandler : IDisposable
 
     private ScenarioStatus RearmStep(IGameSessionView session, double now)
     {
+        if (_hands is { } hands)
+        {
+            return HandsStep(session, now, hands);
+        }
+
         if (_shop is { } shop)
         {
             var status = shop.Step(session, now);
@@ -782,6 +794,17 @@ public sealed partial class DeathHandler : IDisposable
 
         if (_inner is null)
         {
+            if (session.State.Policy.NoOwnBuffs is { } noBuffs)
+            {
+                if (!relines)
+                {
+                    Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
+                    _log.Info(LogCategory, $"handler: {noBuffs}: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
+                }
+
+                return relines ? BeginFight(session, now) : Enter("heal", now);
+            }
+
             if (!_options.Rebuff || (relines && _rebuffAllUp && Rewielded == 0))
             {
                 if (!relines)
@@ -797,7 +820,9 @@ public sealed partial class DeathHandler : IDisposable
                 return relines ? BeginFight(session, now) : Enter("heal", now);
             }
 
-            _inner = _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
+            _inner = session.State.Policy.Role.Attack == RoleAttack.Swing
+                ? new OwnPassLeg(_spells, _buff with { GroundDamageTypes = ArmourBanes.FieldMask(_ground), GroundDefences = _ground.MeleeDefences() }, _log)
+                : _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
         }
 
         var inner = _inner;
@@ -887,6 +912,11 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private HealOutcome Heal(IGameSessionView session, double now, double goal, ref int casts, string what)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return PackHeal(session, now, goal, ref casts, what);
+        }
+
         if (_healCast is { } cast)
         {
             if (cast.Outcome is not { } done)
@@ -991,6 +1021,43 @@ public sealed partial class DeathHandler : IDisposable
         _healOpen = true;
         _healAttempt.Start(new CastRequest { Levels = [heal.Id], Rules = CastRules.Once, Purpose = "handler " + what, Source = ActionSource.Automation }, now);
         return HealOutcome.Running;
+    }
+
+    private FieldHeal? _fieldHeal;
+
+    // The same for a role that casts nothing in the field: the kits and the drinks its fights use, and with none held the regeneration under the same bound. Nothing is known here of what hits it.
+    private HealOutcome PackHeal(IGameSessionView session, double now, double goal, ref int uses, string what)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        var nothing = default(IncomingRead);
+        if (_fieldHeal.Pending && _fieldHeal.Step(session, now, in nothing, what))
+        {
+            return HealOutcome.Running;
+        }
+
+        if (_healWindDown)
+        {
+            return HealOutcome.GaveUp;
+        }
+
+        var health = Share(session, 1);
+        if (double.IsNaN(health) || health >= goal)
+        {
+            return HealOutcome.Healthy;
+        }
+
+        if (now - _stepStart > HealSeconds)
+        {
+            return HealOutcome.GaveUp;
+        }
+
+        if (_fieldHeal.Step(session, now, in nothing, what))
+        {
+            uses++;
+            return HealOutcome.Running;
+        }
+
+        return _healNoWait && !_fieldHeal.Asking ? HealOutcome.GaveUp : HealOutcome.Running;
     }
 
     /// <summary>
@@ -1467,7 +1534,7 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         var age = now - _facts.DiedAt;
-        var rotLevel = (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+        var rotLevel = RotLevel(session);
         var rot = DeathScenario.PlayerCorpseRotSeconds(rotLevel);
         if (double.IsNaN(age) || age >= rot)
         {
@@ -1558,6 +1625,28 @@ public sealed partial class DeathHandler : IDisposable
         return Enter("wear", now);
     }
 
+    /// <summary>The level at the death, which sets the corpse's rot time.</summary>
+    private int RotLevel(IGameSessionView session) =>
+        (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+
+    /// <summary>The ladder whose coin rule and gates the corpse's trip is judged by, or null for a character on none.</summary>
+    private Ladder? CorpseLadder(GameState state) => _options.CorpseLadder ?? (state.Policy.PlaysLadder ? LadderLoader.For(state.Policy.Role) : null);
+
+    /// <summary>
+    /// The session time by which the trip for this death's corpse has to begin (<see cref="VitaeBurn.FetchBy"/>), or null when it holds nothing a trip goes for: no item, and less coin than <see cref="LadderCorpseCoin.MinCoin"/>. Coin counts
+    /// because it drops from level 6 on, before any item does (Player_Death.cs GetNumCoinsDropped @95ef426d).
+    /// </summary>
+    public double? FetchBy(IGameSessionView session)
+    {
+        if (!_options.RecoverCorpse || _facts.CorpseGuid == 0 || double.IsNaN(_facts.DiedAt))
+        {
+            return null;
+        }
+
+        var coin = CorpseLadder(session.State)?.CorpseCoin is { OnCorpse: true } rule && CorpseCoinRule.CoinLost(ReadDrops(session).LostLine) >= rule.MinCoin;
+        return NoneOwed(session) && !coin ? null : VitaeBurn.FetchBy(_facts.DiedAt, RotLevel(session));
+    }
+
     /// <summary>M6 7 AY: nothing is owed and no coin is fetched: the drop rule's none-needed, unless the coin rule said fetch.</summary>
     private bool NoneOwed(IGameSessionView session) => DropCheck(session).NoneNeeded && !_coinFetch;
 
@@ -1574,7 +1663,7 @@ public sealed partial class DeathHandler : IDisposable
 
         _corpseRunAsked = true;
         var state = session.State;
-        var ladder = _options.CorpseLadder ?? (state.Policy.WarLadder ? LadderLoader.WarMage : null);
+        var ladder = CorpseLadder(state);
         if (ladder is null || !state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;
@@ -1603,7 +1692,7 @@ public sealed partial class DeathHandler : IDisposable
         // M6 7 BB: an item is owed; the walk is for what she needs, and only when the corpse's cell is safe (the coin gate's data) and the gate is open. M6 7 finish: the coin counts, when the server leaves it on the corpse
         var owed = ReadDrops(session);
         var lost = owed.LostLine;
-        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, QuestCatalog.All), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost));
+        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, CorpseCoinRule.QuestsWanted(state.Policy.Role, _options.Journey?.QuestTimersInUse)), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost), QuestWalkTo(session, at.CellId));
         var tripAnswer = CorpseCoinRule.DecideTrip(in trip);
         _log.Info(LogCategory, "handler: " + CorpseCoinRule.TripLine(in trip, tripAnswer));
 
@@ -1618,6 +1707,11 @@ public sealed partial class DeathHandler : IDisposable
             return null;
         }
 
+        if (tripAnswer.Reason == DeathLegVerdict.TripAbortRoundShort)
+        {
+            return NoCorpse(now, DeathCorpse.No, DeathLegVerdict.TripAbortRoundShort, string.Create(CultureInfo.InvariantCulture, $"the corpse lies in a quest's own place (cell 0x{at.CellId:X8}), whose walk asks for {trip.Quest?.RoundSeconds} s of the buff bot's round, and {trip.Quest?.RoundLeft:0} s stand: no trip there without it"));
+        }
+
         if (tripAnswer.Reason is "nothing-needed" or "cell-unsafe")
         {
             _log.Warn(LogCategory, "handler: TODO(corpse-item-value): the drop line names items but not their Value, and no quest item is named; only worn gear, the caster, a kit, a catalog quest's item and an unread diff count as needed");
@@ -1627,6 +1721,21 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         return NoCorpse(now, DeathCorpse.No, DeathLegVerdict.TripAbortGateShut, $"the corpse lies on {ground?.Key}, behind a shut gate ({gate.Reason}): a shut gate means no fetch");
+    }
+
+    /// <summary>
+    /// The quest's walk to the place of its own that holds <paramref name="cell"/> (<see cref="TravelRoutes.OfQuests"/>), by what stands of the buff bot's round now; null for a cell in no such place. The trip comes from outside, so it asks
+    /// for what the quest's longest walk through the same places asks.
+    /// </summary>
+    private CorpseQuestWalk? QuestWalkTo(IGameSessionView session, uint cell)
+    {
+        if (_travel is not JourneyTravel { Context: { } context } || !context.Routes.OfQuests.Contains((ushort)(cell >> 16)))
+        {
+            return null;
+        }
+
+        var asked = QuestRound.SecondsFor(QuestCatalog.For(session.State.Policy.Role), context.Routes, session.State.Self.Position?.CellId ?? 0, cell);
+        return new(asked, BuffBotRule.SecondsLeft(BuffBotWire.ForRecipient(context.Facts.BuffBotProfile, session.State.Self.Name), session.State.Self.Qualities, session.Clock.Now));
     }
 
     /// <summary>
@@ -1641,7 +1750,7 @@ public sealed partial class DeathHandler : IDisposable
         var facts = _options.Facts ?? _options.Journey?.Facts;
         var costWhy = string.Empty;
         _approachLine.Times = CreatureAttackTimes.For(_options.Journey?.Dats); // M6 14 attack timing: the camps' hits at their own timing from the dats
-        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.WarMage, _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
+        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.For(session.State.Policy.Role), _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
         if (verdict is { Cost: null, Abandoned: null } && costWhy.Length > 0)
         {
             _log.Info(LogCategory, $"handler: corpse approach: the crossing's cost is not judged: {costWhy}");
@@ -1735,7 +1844,8 @@ public sealed partial class DeathHandler : IDisposable
             }
         }
 
-        return new DeathDropInput(level, retained, lost, linesRead, before, missing, Rearm == DeathRearm.None);
+        var kept = Rearm == DeathRearm.None || (state.Policy.Role.Attack == RoleAttack.Swing && (Rearm == DeathRearm.Pack || missing > 0)); // a swordsman's weapon and shield are in the worn memory: a lost one is counted there
+        return new DeathDropInput(level, retained, lost, linesRead, before, missing, kept);
     }
 
     private ScenarioStatus NoCorpse(double now, string outcome, string abort, string why)
@@ -1976,7 +2086,7 @@ public sealed partial class DeathHandler : IDisposable
                 return ScenarioStatus.Running;
             }
 
-            if (_healOpen || _healCast is not null)
+            if (_healOpen || _healCast is not null || _fieldHeal is { Pending: true })
             {
                 _healWindDown = true;
                 var winding = Heal(session, now, TopUpPercent, ref _topupHeals, "top-up heal");
@@ -2002,9 +2112,15 @@ public sealed partial class DeathHandler : IDisposable
                     return ScenarioStatus.Running;
                 case HealOutcome.GaveUp:
                     _topupHealOver = true;
-                    _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: the health is {Share(session, 1):0}% after {_topupHeals} heal(s); the mana and the stamina are topped up and the trip goes"));
+                    _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: the health is {Share(session, 1):0}% after {_topupHeals} heal(s); {(session.State.Policy.Role.CastsInTheField ? "the mana and the stamina are topped up and the trip goes" : "the trip goes")}"));
                     break;
             }
+        }
+
+        if (session.State.Policy.Role is { CastsInTheField: false } role)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: done in {now - _stepStart:0.#} s: health {Share(session, 1):0}%, stamina {Share(session, MageTemplate.MaxStamina):0}%; {role.Title} needs no mana in the field; heals={_topupHeals}"));
+            return Enter("route", now);
         }
 
         var q = session.State.Self.Qualities;
@@ -2324,6 +2440,10 @@ public sealed partial class DeathHandler : IDisposable
 
         public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => inner.BeginLegTo(session, now, in goal, out description); // M5 7 P7b (D139 j)
 
+        public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description) => inner.BeginLegBeside(session, now, in goal, creature, out description);
+
+        public bool FarRound(uint from, uint to) => inner.FarRound(from, to);
+
         // M6 6 C1 (map-death section 6): the corpse trip's fight keeps the ground walk's whole seam, not only BeginLegTo: the approach trace, the defence spots and the avoided spot are the inner walk's (a default here would read "not traced" and "no spots").
         public bool AvoidSpot(in CellFrame at, double until, out string description) => inner.AvoidSpot(in at, until, out description);
 
@@ -2591,8 +2711,8 @@ public sealed partial class DeathHandler : IDisposable
         var wand = true;
         if (lines.Count == 0)
         {
-            // M6 0 F3: no kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and a caster wielded again.
-            wand = CombatModeGuard.Read(session.State).Caster is not null;
+            // No kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and the hands holding what the role fights with.
+            wand = RoleHands.Armed(session.State);
             foreach (var guid in _wornBefore!.Keys)
             {
                 if (_leftOnCorpse.Contains(guid))
@@ -2636,6 +2756,11 @@ public sealed partial class DeathHandler : IDisposable
         WornFields = string.Create(CultureInfo.InvariantCulture, $"gear={(wand ? "wielded" : "missing")} worn={worn}");
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: worn_restored={WornRestored} (the worn set, the free-coverage clothing, the cantrip pieces and the best caster held, M5 7 S2d)"));
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the items back: items_back={ItemsBack}, {Rewielded} wielded or worn again from the pack; {WornFields}"));
+        if (!wand && _restorer.HandsWhy is { } hands)
+        {
+            return RearmFailed("after the corpse trip " + hands);
+        }
+
         return Enter("relines", now);
     }
 

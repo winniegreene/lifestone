@@ -44,7 +44,7 @@ public sealed partial class PlayChecks
             log,
             options);
         var timers = new QuestTimers("check");
-        var source = new AutopilotJobSource(AutopilotJob.LevelUp, () => logic.Task, () => MenuCheckLevel, level => AutopilotJobSource.NextLevelXp(session.XpTable?.CharacterLevelXpList, level), QuestCatalog.All, () => timers, () => session.Clock.Time.GetUtcNow(), [], log);
+        var source = new AutopilotJobSource(AutopilotJob.LevelUp, () => logic.Task, () => MenuCheckLevel, level => AutopilotJobSource.NextLevelXp(session.XpTable?.CharacterLevelXpList, level), QuestCatalog.For(options.Role), () => timers, () => session.Clock.Time.GetUtcNow(), [], log);
         menu.Source = null;
         inspector.Jobs = null;
         panel.ToggleJobs = null;

@@ -36,6 +36,15 @@ public sealed partial class DatSpotWorld
     /// <summary>The highest a target's floor is tried above the take-off's, in metres: twice the reach body's full-bar jump height. Not retail: Lifestone's own bound.</summary>
     public static readonly float RiseMetres = 2f * (float)Lifestone.Data.Motion.MovementSystem.GetJumpHeight(0f, ReachBodyJumpSkill, 1f, 1f);
 
+    /// <summary>How far back from the take-off a sill jump's run-up starts (<see cref="SillJumps"/>), longest first: the reach body, at its Run, overruns the brink from farther back. Not retail: Lifestone's own.</summary>
+    public static readonly float[] SillRunUpMetres = [3f, 2f, 1.5f];
+
+    /// <summary>
+    /// Whether the search also jumps from sill to sill over a cell with no floor that holds something to stand on (<see cref="SillJump"/>): planks over a shaft, between doorways too thin for a run-up or a landing. A role whose walks
+    /// take it says so (<see cref="Mage.CharacterRole.JumpsSills"/>). The maps' files are built without it: such a way can join two of their dungeons.
+    /// </summary>
+    public bool SillJumps { get; init; }
+
     private readonly Dictionary<uint, IReadOnlyList<MapWay>> _jumps = [];
 
     /// <summary>The targets the jump search tried in the rooms read so far (a room's floor and a room across a gap it does not walk to).</summary>
@@ -297,6 +306,7 @@ public sealed partial class DatSpotWorld
     private MapWay? Jump(Block block, EnvCellData room, uint target, IReadOnlyList<Vector3> takeOffs, Vector3 aim, HashSet<uint> reached, float flight)
     {
         var graph = block.Graph;
+        var onTheGap = false;
         var points = takeOffs.Count > 0 ? takeOffs : NearestFloor(graph, room, aim) is { } edge ? [edge] : [];
         foreach (var point in points)
         {
@@ -320,6 +330,7 @@ public sealed partial class DatSpotWorld
                     continue;
                 }
 
+                onTheGap |= graph.Cells.GetStructure(graph.Cells.GetCell(proof.EndCell)!).Floors.Count == 0;
                 var end = proof.End;
                 Vector3? ledge = null;
                 if (graph.RoomFloorUnder(proof.EndCell, end + new Vector3(0f, 0f, 0.05f)) is not { } floor || end.Z - floor > CellRoutePlanner.StepUpMetres)
@@ -349,6 +360,47 @@ public sealed partial class DatSpotWorld
                 }
 
                 return way;
+            }
+        }
+
+        return SillJumps && onTheGap ? SillJump(block, room, target, takeOffs, aim, reached) : null;
+    }
+
+    /// <summary>
+    /// The running jump over a floorless cell from <paramref name="room"/>'s doorway to <paramref name="target"/>, when each may be a sill thinner than a run-up or a landing: the run-up starts <see cref="SillRunUpMetres"/> back from
+    /// the take-off, in the room or one it walks to, and the body must rest in the target or a room it walks to. The way joins those two rooms. The Carved Cave's planks over the shaft 0x018F0234, between the sills 0x018F022A and
+    /// 0x018F0238, are crossed so from 0x018F0227 into 0x018F0235.
+    /// </summary>
+    private MapWay? SillJump(Block block, EnvCellData room, uint target, IReadOnlyList<Vector3> takeOffs, Vector3 aim, HashSet<uint> reached)
+    {
+        var graph = block.Graph;
+        IEnumerable<uint> Beside(uint cell) => graph.Edges(cell).Select(e => e.ToCell).Where(to => graph.Cells.GetCell(to) is { } next && graph.Cells.GetStructure(next).Floors.Count > 0);
+        uint[] behind = [room.Id, .. Beside(room.Id)];
+        uint[] past = [target, .. Beside(target).Where(to => !reached.Contains(to))];
+        foreach (var takeOff in takeOffs)
+        {
+            var toward = new Vector2(aim.X - takeOff.X, aim.Y - takeOff.Y);
+            if (toward.LengthSquared() < 0.01f)
+            {
+                continue;
+            }
+
+            var back = new Vector3(Vector2.Normalize(toward), 0f);
+            foreach (var start in SillRunUpMetres.Select(m => takeOff - (back * m)))
+            {
+                foreach (var from in behind.Where(r => graph.RoomFloorUnder(r, start + new Vector3(0f, 0f, 0.05f)) is not null).Take(1))
+                {
+                    foreach (var to in past)
+                    {
+                        var leg = new PilotLeg(PilotLegKind.RunningJump, $"{MapWayLegs.SillJumpKind} 0x{from:X8} toward 0x{to:X8}", from, start, to, aim) { Brink = takeOff, LateCharge = true };
+                        var proof = Prove(block, leg);
+                        var way = new MapWay(MapWayLegs.SillJumpKind, from, to, start, proof.End, [takeOff, aim], Vector3.Distance(start, proof.End), null);
+                        if (proof.Walked && MapWayLegs.LegOf(way) is { } asWay && Robust(block, asWay, back))
+                        {
+                            return way;
+                        }
+                    }
+                }
             }
         }
 

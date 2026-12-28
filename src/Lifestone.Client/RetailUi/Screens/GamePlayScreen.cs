@@ -440,7 +440,7 @@ public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         Inspector = new AutomationInspector(manager, context.Session, Root); // a child of the shell's root, as the menu: as a root of its own the shell's root took the clicks over it
         // M6 6 MC: the automation menu beside it (L1: no key; the tools panel's button opens it, and the play host wires its source and delegates). Made on its first open, as a child of the shell's root like the tools panel
         // (M6 6 FXU: as a root of its own the shell's root took the clicks over its rows).
-        Menu = new AutomationMenu(manager, Root);
+        Menu = new AutomationMenu(manager, Root) { Gender = () => context.Session.State.Self.Qualities.Gender };
         // The autopilot HUD down the left of the screen (docs/session.md section 212): made on the first frame an autopilot is wired; the Apps key hides and shows it.
         AutopilotHud = new AutopilotHud(manager, new GamePlayScreenParts(() => Root, () => Indicators, () => MainChat));
         Hotkeys = new LifestoneHotkeys(manager.Services.Log) { OpenTools = ToolsUi.Toggle, OpenInspector = Inspector.Toggle, ToggleHud = AutopilotHud.Toggle };

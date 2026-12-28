@@ -1012,7 +1012,7 @@ public sealed class QuestSkirmishTests
         Assert.Single(rig.Lines($"fight-back: mana 15 is under Harm Other II's 20 with 'Drudge Sneaker' 0x{Sneaker:X8} attacking: no dance pays and no spare drink is held: left; the walk goes on"));
         Assert.DoesNotContain($"cast:{HarmOtherII}@{Sneaker:X8}", rig.Events);
         Assert.Empty(rig.Lines("why=no-mana"));
-        Assert.Single(rig.Lines($"walk fight-back 1: 'Drudge Sneaker' 0x{Sneaker:X8} still stands (the fight left it); the same walk to to Brighteyes goes on"));
+        Assert.Single(rig.Lines($"walk fight-back 1: 'Drudge Sneaker' 0x{Sneaker:X8} still stands (the fight left it): its body is off this walk's plans; the same walk to to Brighteyes goes on"));
         Assert.Contains(" fail=none", Assert.Single(rig.Lines("quest: key=test-go")), StringComparison.Ordinal);
     }
 

@@ -3,7 +3,10 @@ using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Rating;
 
-/// <summary>One war spell of hers (<see cref="BoltLine"/>) against one creature kind, with or without a vulnerability of its element on the target first.</summary>
+/// <summary>
+/// One war spell of hers (<see cref="BoltLine"/>) against one creature kind, with or without a vulnerability of its element on the target first. Of one who swings, a bolt is a strike of his swing (<see cref="SwingLine"/>): it lands
+/// when it is not evaded, it takes no mana, and the swing's own figures stand beside it.
+/// </summary>
 /// <param name="Bolt">The bolt.</param>
 /// <param name="Vulnerable">True when the line opens with a vulnerability of the bolt's element.</param>
 /// <param name="Resist">ACE's <c>resistanceMod</c> on the target: its own resistance times the stronger of the vulnerability and the caster's cleaving.</param>
@@ -27,6 +30,15 @@ public readonly record struct BoltRating(BoltLine Bolt, bool Vulnerable, double 
 
     /// <summary>The third cumulant of the kill's seconds, from the same waits.</summary>
     public double SecondsThird { get; init; }
+
+    /// <summary>The stamina a kill's swings take; 0 for a bolt.</summary>
+    public double StaminaPerKill { get; init; }
+
+    /// <summary>Of a swing's <see cref="SecondsPerKill"/>, those from the strike that kills to the end of that swing and its bar; 0 for a bolt.</summary>
+    public double AfterSeconds { get; init; }
+
+    /// <summary>The health a second his swings take without stamina; 0 for a bolt.</summary>
+    public double SpentPerSecond { get; init; }
 
     public bool Kills => double.IsFinite(SecondsPerKill) && SecondsPerKill > 0;
 
@@ -93,6 +105,11 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
             return new KindRating(kind.Wcid, 0, default, 0, HealthTodo);
         }
 
+        if (her.Swing is { } his)
+        {
+            return Swung(her, his, kind, health, into, in magic, fight);
+        }
+
         if (numbers.MagicDefence is not { } defence)
         {
             return new KindRating(kind.Wcid, health, default, 0, DefenceTodo);
@@ -140,6 +157,20 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
         return new KindRating(kind.Wcid, health, best, count, count == 0 ? NoBoltTodo : null);
     }
 
+    /// <summary>His swing at the kind: one line, the swing his fight sends (<see cref="SwingBook"/>).</summary>
+    private static KindRating Swung(HerSheet her, SheetSwing his, CreatureCapabilities kind, int health, Span<BoltRating> into, in TargetMagic magic, FightExposure? fight)
+    {
+        if (his.Book?.On(kind) is not { Unrated: null } line)
+        {
+            return new KindRating(kind.Wcid, health, default, 0, his.Book?.On(kind).Unrated ?? SheetSwing.NoSwingTodo);
+        }
+
+        var swung = line.Rating(in magic, fight) with { XpPerKill = (kind.Reward.Xp ?? 0) * her.XpModifier };
+        var count = 0;
+        Write(in swung, into, ref count);
+        return new KindRating(kind.Wcid, health, swung, count, null);
+    }
+
     /// <summary>Keeps the line that kills in fewer seconds, the less mana on a tie; a line that kills over one that does not.</summary>
     private static void Better(in BoltRating line, ref BoltRating best)
     {
@@ -178,6 +209,12 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
         }
 
         var warded = Kill(her, kind, health, magicDefence, in bolt, vulnerability, magic.HealPerSecond, magic.RegenFactor, magic.Protection(bolt.Element), magic.MagicDefenceAdd);
+        return Mixed(in plain, in warded, standing);
+    }
+
+    /// <summary>The kill whose target has its own enchantments on it for the share <paramref name="standing"/> of it: the numbers of the two kills, without and with them, at those shares.</summary>
+    internal static BoltRating Mixed(in BoltRating plain, in BoltRating warded, double standing)
+    {
         var s = Math.Min(1.0, standing);
         static double Mix(double a, double b, double share) => share >= 1 ? b : ((1 - share) * a) + (share * b);
         var apart = double.IsFinite(warded.SecondsPerKill) && double.IsFinite(plain.SecondsPerKill) ? warded.SecondsPerKill - plain.SecondsPerKill : 0;
@@ -192,7 +229,24 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
             ManaPerKill = Mix(plain.ManaPerKill, warded.ManaPerKill, s),
             SecondsVariance = Mix(plain.SecondsVariance, warded.SecondsVariance, s) + (s * (1 - s) * apart * apart),
             SecondsThird = Mix(plain.SecondsThird, warded.SecondsThird, s),
+            StaminaPerKill = Mix(plain.StaminaPerKill, warded.StaminaPerKill, s),
+            AfterSeconds = Mix(plain.AfterSeconds, warded.AfterSeconds, s),
+            SpentPerSecond = plain.SpentPerSecond > 0 ? 1 / Mix(1 / plain.SpentPerSecond, 1 / warded.SpentPerSecond, s) : 0,
         };
+    }
+
+    /// <summary>
+    /// The variance and the third cumulant of the seconds until so many hits have landed: each hit waits a geometric number of casts for one that lands (mean 1 / q, variance (1 - q) / q^2, third cumulant (1 - q)(2 - q) / q^3), summed
+    /// over a random number of hits.
+    /// </summary>
+    /// <param name="hits">The mean number of hits.</param>
+    /// <param name="hitsVariance">Its variance.</param>
+    /// <param name="lands">The chance q that a cast lands.</param>
+    /// <param name="cycle">The seconds of a cast.</param>
+    internal static (double Variance, double Third) WaitsSpread(double hits, double hitsVariance, double lands, double cycle)
+    {
+        var (wait, waitThird) = ((1 - lands) / (lands * lands), (1 - lands) * (2 - lands) / (lands * lands * lands));
+        return (((hits * wait) + (hitsVariance / (lands * lands))) * cycle * cycle, ((hits * waitThird) + (3 * hitsVariance * wait / lands)) * cycle * cycle * cycle);
     }
 
     private static BoltRating Kill(HerSheet her, CreatureCapabilities kind, int health, int magicDefence, in BoltLine bolt, VulnerabilityLine? vulnerability, double healPerSecond, double regenFactor, double protection, double defenceAdd)
@@ -217,14 +271,7 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
         var casts = hits / lands;
         var (seconds, mana) = (casts * cycle, casts * bolt.Mana);
 
-        // her casts a kill: each of its hits waits a geometric number of casts for one that lands (mean 1 / q, variance (1 - q) / q^2, third cumulant (1 - q)(2 - q) / q^3), summed over a random number of hits
-        var (spread, third) = (0.0, 0.0);
-        if (double.IsFinite(casts) && lands > 0)
-        {
-            var (wait, waitThird) = ((1 - lands) / (lands * lands), (1 - lands) * (2 - lands) / (lands * lands * lands));
-            spread = ((hits * wait) + (hitsVariance / (lands * lands))) * cycle * cycle;
-            third = ((hits * waitThird) + (3 * hitsVariance * wait / lands)) * cycle * cycle * cycle;
-        }
+        var (spread, third) = double.IsFinite(casts) && lands > 0 ? WaitsSpread(hits, hitsVariance, lands, cycle) : (0.0, 0.0);
 
         if (vulnerability is { } v)
         {

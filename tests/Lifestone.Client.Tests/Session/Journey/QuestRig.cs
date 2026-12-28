@@ -126,6 +126,9 @@ internal sealed class QuestRig
     /// <summary>The SkillTable the rig's views answer with, or null: none, as before.</summary>
     public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable { get; set; }
 
+    /// <summary>The dats the rig's views answer with, or null: none, as before.</summary>
+    public Lifestone.Data.Dat.DatSet? Dats { get; set; }
+
     /// <summary>Her total experience property set to <paramref name="total"/> (Int64 1), with no reward line.</summary>
     public void SetExperience(long total)
     {
@@ -308,15 +311,21 @@ internal sealed class QuestRig
         var status = ScenarioStatus.Running;
         while (status == ScenarioStatus.Running && Now < end)
         {
-            R.Tick(dt);
-            Pump();
-            pump?.Invoke();
-            R.Tick();
-            status = run.Step(new View(R, this), Now);
+            status = Turn(run, dt, pump);
         }
 
         Assert.NotEqual(ScenarioStatus.Running, status);
         return (run, status);
+    }
+
+    /// <summary>One tick of the rig and one step of a run over it.</summary>
+    public ScenarioStatus Turn(IStationRun run, double dt = 0.25, Action? pump = null)
+    {
+        R.Tick(dt);
+        Pump();
+        pump?.Invoke();
+        R.Tick();
+        return run.Step(new View(R, this), Now);
     }
 
     /// <summary>A quest step (the loader's record, built by hand).</summary>
@@ -493,6 +502,8 @@ internal sealed class QuestRig
         public Lifestone.Data.CharacterCreation.XpTableData? XpTable => owner.XpTable;
 
         public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable => owner.SkillTable;
+
+        public Lifestone.Data.Dat.DatSet? Dats => owner.Dats;
     }
 
     /// <summary>The travel seam: each request moves the body to its point (an object goal: one metre beside the object) and arrives.</summary>

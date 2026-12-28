@@ -1,7 +1,12 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -50,6 +55,10 @@ public sealed class QuestFileException : Exception
 /// the placed object's landblock_instance guid, which ACE keeps as its world guid (<c>WorldObjectFactory.CreateNewWorldObjects</c>): the step acts on that object, never on the nearest of its class.
 /// Optional: the done's <c>reward_line</c> (true or false; true needs a fixed <c>experience</c>, <see cref="QuestDone.RewardLine"/>), a done reply's <see cref="QuestDone.Her"/>, and the quest's <c>route</c>, the route
 /// check's leg list, kept as data.
+/// Optional: the quest's <c>for</c> <c>{attack, skills, source}</c> (<see cref="QuestFor"/>: whom the quest is for; <c>attack</c>, <c>skills</c> or both), and the ladder's <c>wield</c> <c>{wcid, skill, base, level}</c>
+/// (<see cref="QuestWield"/>: <c>skill</c> with <c>base</c>, <c>level</c>, or all of them).
+/// An entry of <c>steps</c> may be <c>{steps_of, from_step, to_step}</c> in place of a step: the steps of another quest's file, both ends in, counted from 0 (<c>atlan-sword.json</c> shares the wand's walks and combines).
+/// Optional: a recall step's <c>home</c> (<c>true</c> alone, <see cref="QuestStep.Home"/>).
 /// </remarks>
 public static class QuestCatalog
 {
@@ -58,10 +67,76 @@ public static class QuestCatalog
 
     private static readonly Lazy<IReadOnlyList<Quest>> Loaded = new(LoadAll);
 
-    /// <summary>Every quest, in key order.</summary>
+    private static readonly ConditionalWeakTable<CharacterRole, Lazy<QuestList>> Lists = [];
+
+    /// <summary>
+    /// Every quest, in key order, whoever it is for. Read it for what the files know of things and places. What a character may run, be told or be shown is <see cref="For"/>.
+    /// </summary>
     public static IReadOnlyList<Quest> All => Loaded.Value;
 
-    /// <summary>The quest of <paramref name="key"/>.</summary>
+    private static readonly Lazy<IReadOnlyList<Quest>> InCitedOrder = new(() => [.. All.OrderBy(q => q.SharesSteps)]);
+
+    /// <summary><see cref="All"/> for a line that cites a quest file: a file that shares another's steps (<c>steps_of</c>) comes after the rest, so what two files share is cited where it is written.</summary>
+    public static IReadOnlyList<Quest> AllCited => InCitedOrder.Value;
+
+    /// <summary>The quests a character of <paramref name="role"/> is given (<see cref="QuestOffer"/>), in <see cref="All"/>'s order.</summary>
+    public static IReadOnlyList<Quest> For(CharacterRole role) => ListOf(role).Offered;
+
+    /// <summary>The quests a character of <paramref name="role"/> is not given, each with its reason (<see cref="QuestOffer.WhyNot"/>).</summary>
+    public static IReadOnlyList<(Quest Quest, string Why)> NotFor(CharacterRole role) => ListOf(role).LeftOut;
+
+    /// <summary>Why the quest <paramref name="key"/> is refused to a character of <paramref name="role"/> whoever asks for it, or null: it is one of the character's, or no quest has the key.</summary>
+    public static string? WhyNotFor(string key, CharacterRole role) =>
+        NotFor(role).FirstOrDefault(n => string.Equals(n.Quest.Key, key, StringComparison.Ordinal)) is { Why: { } why } ? $"{NotOfferedToken}: {key} is no quest for {role.Title}: {why}" : null;
+
+    /// <summary>The token that begins <see cref="WhyNotFor"/>.</summary>
+    public const string NotOfferedToken = "not-offered";
+
+    /// <summary>
+    /// Why a character of <paramref name="role"/> does not start its quest <paramref name="key"/> by itself, or null: the quest only fetches what others take (<see cref="QuestOffer.TakersOf"/>), and the character is given none of
+    /// those. An order and the villa still run it.
+    /// </summary>
+    public static string? NoUseFor(string key, CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return ListOf(role).NoUse.GetValueOrDefault(key);
+    }
+
+    /// <summary>The token that begins <see cref="NoUseFor"/>.</summary>
+    public const string NoUseToken = "no-use";
+
+
+    /// <summary>The locked doors the quests of <paramref name="role"/> name (<see cref="Quest.LockedDoors"/>), by the door's id.</summary>
+    public static IReadOnlyDictionary<uint, LockedDoor> LockedDoors(CharacterRole role) => ListOf(role).LockedDoors;
+
+    private static QuestList ListOf(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return Lists.GetValue(role, static r => new Lazy<QuestList>(() =>
+        {
+            var judged = All.Select(q => (Quest: q, Why: QuestOffer.WhyNot(q, r))).ToList();
+            var offered = judged.Where(j => j.Why is null).Select(j => j.Quest).ToList();
+            var leftOut = judged.Where(j => j.Why is not null).Select(j => (j.Quest, Why: j.Why!)).ToList();
+            var noUse = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var quest in offered)
+            {
+                var takers = QuestOffer.TakersOf(quest, All);
+                if (takers.Count > 0 && takers.All(t => leftOut.Exists(n => n.Quest.Key == t.Key)))
+                {
+                    noUse[quest.Key] = $"{NoUseToken}: {quest.Key} only fetches the {quest.Done.Item!.Name}, and {r.Title} is given no quest that takes it ({string.Join(", ", takers.Select(t => t.Key))})";
+                }
+            }
+
+            return new QuestList(offered, leftOut, noUse);
+        })).Value;
+    }
+
+    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut, IReadOnlyDictionary<string, string> NoUse)
+    {
+        public IReadOnlyDictionary<uint, LockedDoor> LockedDoors { get; } = Offered.SelectMany(q => q.LockedDoors).GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.First());
+    }
+
+    /// <summary>The quest of <paramref name="key"/>: one of <see cref="All"/>, or an errand of the credit plan's (<see cref="SpecializeSkills.Find"/>).</summary>
     /// <param name="key">The quest's key (its file name without <c>.json</c>).</param>
     /// <exception cref="KeyNotFoundException">No quest has the key.</exception>
     public static Quest Get(string key)
@@ -72,6 +147,11 @@ public static class QuestCatalog
             {
                 return q;
             }
+        }
+
+        if (SpecializeSkills.Find(key) is { } errand)
+        {
+            return errand;
         }
 
         throw new KeyNotFoundException($"no quest file '{key}' (known: {string.Join(", ", All.Select(q => q.Key))})");
@@ -94,7 +174,9 @@ public static class QuestCatalog
     /// <summary>Reads one quest file; throws <see cref="QuestFileException"/> on any error.</summary>
     /// <param name="file">The file name (the key plus <c>.json</c>), for the messages and the key check.</param>
     /// <param name="json">The file's text.</param>
-    internal static Quest Parse(string file, string json)
+    internal static Quest Parse(string file, string json) => Parse(file, json, shared: false);
+
+    private static Quest Parse(string file, string json, bool shared)
     {
         JsonDocument doc;
         try
@@ -108,7 +190,7 @@ public static class QuestCatalog
 
         using (doc)
         {
-            return new Reader(file).Quest(doc.RootElement);
+            return new Reader(file, shared).Quest(doc.RootElement);
         }
     }
 
@@ -224,7 +306,9 @@ public static class QuestCatalog
         public Section? OptionalObject(string name) => IsNull(name) ? null : Object(name);
     }
 
-    private sealed class Reader(string file)
+    /// <param name="file">The file's name, for the messages.</param>
+    /// <param name="shared">True while another file reads this one for its steps.</param>
+    private sealed class Reader(string file, bool shared)
     {
         public QuestFileException Fail(string path, string problem) => new(file, path, problem);
 
@@ -263,13 +347,7 @@ public static class QuestCatalog
                 throw Fail("$.steps", "is not a non-empty array");
             }
 
-            var steps = new List<QuestStep>();
-            var i = 0;
-            foreach (var s in stepsElement.EnumerateArray())
-            {
-                steps.Add(Step(new Section(this, s, $"$.steps[{i}]"), i, stepsElement.GetArrayLength()));
-                i++;
-            }
+            var steps = Steps(stepsElement, out var shares);
 
             var done = Done(q.Object("done"));
             var timer = TimerSeconds(q.Take("timer_seconds"));
@@ -278,7 +356,7 @@ public static class QuestCatalog
             var carry = Carry(q.TakeOptional("carry"));
             _ = q.TakeOptional("returns"); // M6 2 d: the pieces an NPC takes back, read as data by GearReturnTable (Mage/GearReturn.cs), not part of the quest's shape
             _ = q.TakeOptional("armour"); // M6 item 14: the chest's armour set worn in place of the robe, read as data by ArmourSet (Mage/ArmourSet.cs), not part of the quest's shape
-            _ = q.TakeOptional("armour_plate_off"); // M6 item 14: the plate set, off by the owner's order: kept as data (ArmourSet.OfKey), read by nothing as the armour form
+            _ = q.TakeOptional("armour_plate_off"); // the plate set, worn by a role that names this block (CharacterRole.ArmourBlock): read as data by ArmourSet
             _ = q.TakeOptional("leather"); // M6 item 14: the leather set bought in the giver's town and worn in the robe's place, read as data by LeatherSet (Mage/LeatherSet.cs)
             _ = q.TakeOptional("route"); // the route check's leg list, read by the world walk's spots --route (docs/dungeon-fit.md, "Routes"); QuestRouteFileTests holds it to the steps
             var level = Level(q.TakeOptional("level"));
@@ -286,16 +364,75 @@ public static class QuestCatalog
             var ladder = Ladder(q.TakeOptional("ladder"));
             var hunt = Hunt(q.TakeOptional("hunt"), steps.Count, ladder, experience);
             var needsSkill = NeedsSkill(q.TakeOptional("needs_skill"));
+            var whom = For(q.TakeOptional("for"));
             var timedPart = TimedPart(q.TakeOptional("timed_part"), steps.Count);
             var needsExit = NeedsExit(q.TakeOptional("needs_exit"));
             var supply = Supply(q.TakeOptional("supply"), steps);
+            var lockedDoors = LockedDoors(q.TakeOptional("locked_doors"));
+            var travel = q.TakeOptional("travel")?.GetRawText(); // places and portals only this quest needs, in the travel file's own format: read by TravelRoutes.For
             q.End();
             Require(!done.RewardLine || experience is { Kind: QuestExperienceKind.Fixed }, "$.done.reward_line", "is true with no fixed experience: the reward line is read against the file's fixed amount");
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom, SharesSteps = shares,
+                LockedDoors = lockedDoors, Travel = travel,
             };
+        }
+
+        /// <summary>The file's steps in order, each entry that stands for another file's steps (<c>steps_of</c>) read out into them.</summary>
+        private List<QuestStep> Steps(JsonElement array, out bool shares)
+        {
+            var entries = array.EnumerateArray().Select((e, i) => new Section(this, e, string.Create(CultureInfo.InvariantCulture, $"$.steps[{i}]"))).Select(s => (Section: s, Shared: SharedSteps(s))).ToList();
+            shares = entries.Exists(e => e.Shared is not null);
+            var total = entries.Sum(e => e.Shared?.Count ?? 1);
+            var steps = new List<QuestStep>(total);
+            foreach (var (section, shared) in entries)
+            {
+                if (shared is null)
+                {
+                    steps.Add(Step(section, steps.Count, total));
+                    continue;
+                }
+
+                steps.AddRange(shared.Select((step, i) => step with { Index = steps.Count + i }).ToList());
+            }
+
+            return steps;
+        }
+
+        /// <summary>The steps an entry shares with another quest's file, or null for an entry that is a step of its own. One link only: the other file writes its steps itself.</summary>
+        private List<QuestStep>? SharedSteps(Section s)
+        {
+            if (s.TakeOptional("steps_of") is not { } other)
+            {
+                return null;
+            }
+
+            var key = Text(other, s.Path + ".steps_of");
+            Require(!shared, s.Path + ".steps_of", $"is set in a file whose own steps another file shares: {file} writes them itself");
+            var text = ResourceText(key + ".json") ?? throw Fail(s.Path + ".steps_of", $"is '{key}', and no quest file has that key");
+            var theirs = Parse(key + ".json", text, shared: true).Steps;
+            var (from, to) = StepRange(s, theirs.Count);
+            s.End();
+            return [.. theirs.Skip(from).Take(to - from + 1)];
+        }
+
+        /// <summary>An entry's <c>from_step</c> and <c>to_step</c>, both of a file with <paramref name="count"/> steps, counted from 0, the last one in.</summary>
+        private (int From, int To) StepRange(Section s, int count)
+        {
+            var (fromElement, toElement) = (s.Take("from_step"), s.Take("to_step"));
+            if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 0 || from >= count)
+            {
+                throw Fail(s.Path + ".from_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {count - 1})"));
+            }
+
+            if (toElement.ValueKind != JsonValueKind.Number || !toElement.TryGetInt32(out var to) || to < from || to >= count)
+            {
+                throw Fail(s.Path + ".to_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index from {from} (the from_step) to {count - 1}"));
+            }
+
+            return (from, to);
         }
 
         private QuestStep Step(Section s, int index, int stepsTotal)
@@ -328,6 +465,7 @@ public static class QuestCatalog
             Unused(alternate, kind == QuestStepKind.Kill && ground is not null && ground != alternate, word, s.Path + ".alternate_ground", "alternate_ground", "kill with a different primary ground");
             var huntDepth = Count(s.TakeOptional("hunt_depth"), s.Path + ".hunt_depth");
             var spell = Spell(s.TakeOptional("spell"), s.Path + ".spell");
+            var home = s.TakeOptional("home") is { } homeElement ? homeElement.ValueKind == JsonValueKind.True ? true : throw Fail(s.Path + ".home", "is not true: a recall that goes elsewhere names no home") : (bool?)null;
             var answer = Answer(s.TakeOptional("answer"), s.Path + ".answer");
             var armedReply = s.TakeOptional("armed_reply") is { } armedElement ? Text(armedElement, s.Path + ".armed_reply") : null;
             var waitReply = s.TakeOptional("wait_reply") is { } waitElement ? Text(waitElement, s.Path + ".wait_reply") : null;
@@ -343,12 +481,15 @@ public static class QuestCatalog
             var chest = Chest(s.TakeOptional("chest"), s.Path + ".chest");
             var burden = s.TakeOptional("burden") is { } burdenElement ? (burdenElement.ValueKind == JsonValueKind.Number && burdenElement.TryGetInt32(out var b) && b >= 0 ? b : throw Fail(s.Path + ".burden", "is not a burden (a whole number, 0 or more)")) : (int?)null;
             var traps = Traps(s.TakeOptional("traps"), s.Path + ".traps");
+            var respawn = Count(s.TakeOptional("respawn_seconds"), s.Path + ".respawn_seconds");
+            var round = Count(s.TakeOptional("round_seconds"), s.Path + ".round_seconds");
             s.End();
 
             // Item 5 (Q1): the new fields only on the kinds that use them (the contract between the slices, cache/m6/5/notes.md).
             Unused(count, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil or QuestStepKind.Buy or QuestStepKind.Combine or QuestStepKind.Apply, word, s.Path + ".count", "count", "kill, hunt-until, buy, combine and apply");
             Unused(ground, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil, word, s.Path + ".ground", "ground", "kill and hunt-until");
             Unused(spell, kind is QuestStepKind.Recall, word, s.Path + ".spell", "spell", "recall");
+            Unused(home, kind is QuestStepKind.Recall, word, s.Path + ".home", "home", "recall");
             Unused(answer, kind is QuestStepKind.Confirm, word, s.Path + ".answer", "answer", "confirm");
             Unused(armedReply, kind is QuestStepKind.Talk, word, s.Path + ".armed_reply", "armed_reply", "talk");
             Unused(waitReply, kind is QuestStepKind.Talk, word, s.Path + ".wait_reply", "wait_reply", "talk");
@@ -365,6 +506,8 @@ public static class QuestCatalog
             Unused(chest, kind is QuestStepKind.Use && item is not null, word, s.Path + ".chest", "chest", "a use with a key");
             Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
             Unused(traps, kind is QuestStepKind.Go or QuestStepKind.Unlock, word, s.Path + ".traps", "traps", "go and unlock");
+            Unused(respawn, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".respawn_seconds", "respawn_seconds", "a pick-up from a creature");
+            Unused(round, kind is QuestStepKind.Go && place is not null, word, s.Path + ".round_seconds", "round_seconds", "a go to a place");
             Require(killRate is null || (carriers is not null && carriers.Exists(c => c.Wcid == killRate.Wcid)), s.Path + ".kill_rate.wcid", "names no carrier of the step: the rate is of a creature whose create list gives the item");
             Require((recipeSkill is null) == (recipeDifficulty is null), s.Path + ".skill", "and difficulty come together: a recipe with a roll names both (RecipeManager.HasDifficulty), one with none names neither");
 
@@ -416,6 +559,7 @@ public static class QuestCatalog
                     break;
                 case QuestStepKind.Recall:
                     Require(spell is not null, s.Path + ".spell", "is missing: a recall step needs the spell id");
+                    Require(home is null || spell == Fighter.RecallHome.LifestoneRecallSpell, s.Path + ".home", $"is true, and the spell is not Lifestone Recall ({Fighter.RecallHome.LifestoneRecallSpell}): no other goes to the lifestone");
                     Require(place is not null, s.Path + ".place", "is null: a recall step needs the arrival place");
                     Forbid(target, s.Path + ".target", "a recall step acts on no object");
                     Forbid(item, s.Path + ".item", "a recall step carries no item");
@@ -456,7 +600,7 @@ public static class QuestCatalog
             {
                 HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, RespawnSeconds = respawn, RoundSeconds = round, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Home = home == true, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }
@@ -568,15 +712,56 @@ public static class QuestCatalog
             var atLeast = Count(section.Take("at_least"), "$.needs_skill.at_least")!.Value;
             var source = section.Text("source");
             section.End();
+            return new QuestSkillNeed(SkillNamed(name, "$.needs_skill.skill"), name, (uint)atLeast, source);
+        }
+
+        private uint SkillNamed(string? name, string path)
+        {
             for (var id = 1; id < 55; id++)
             {
                 if (string.Equals(RetailUi.Panels.GameExaminePanel.SkillName(id), name, StringComparison.Ordinal))
                 {
-                    return new QuestSkillNeed((uint)id, name, (uint)atLeast, source);
+                    return (uint)id;
                 }
             }
 
-            throw Fail("$.needs_skill.skill", $"is '{name}', not a skill's name (as the character panel writes it: Lockpick, Alchemy, ...)");
+            throw Fail(path, $"is '{name}', not a skill's name (as the character panel writes it: Lockpick, Alchemy, ...)");
+        }
+
+        /// <summary>The quest's <c>for</c>: <c>{"attack", "skills", "source"}</c>, the attack by its word (<see cref="QuestOffer.AttackWords"/>) and a list of skills by their names, at least one of the two.</summary>
+        private QuestFor? For(JsonElement? e)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.for");
+            var attackElement = section.TakeOptional("attack");
+            var skillsElement = section.TakeOptional("skills");
+            var source = section.Text("source");
+            section.End();
+            Mage.RoleAttack? attack = null;
+            if (attackElement is { } word)
+            {
+                attack = word.ValueKind == JsonValueKind.String && QuestOffer.AttackOf(word.GetString()!) is { } named
+                    ? named
+                    : throw Fail("$.for.attack", $"is not one of {string.Join(", ", QuestOffer.AttackWords)}");
+            }
+
+            var skills = new List<uint>();
+            if (skillsElement is { } list)
+            {
+                Require(list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0, "$.for.skills", "is not a non-empty array");
+                foreach (var s in list.EnumerateArray())
+                {
+                    var path = $"$.for.skills[{skills.Count}]";
+                    skills.Add(SkillNamed(s.ValueKind == JsonValueKind.String ? s.GetString() : null, path));
+                }
+            }
+
+            Require(attack is not null || skills.Count > 0, "$.for", "names no attack and no skill");
+            return new QuestFor(attack, skills.AsReadOnly(), source);
         }
 
         /// <summary>The quest's <c>timed_part</c>: <c>{"from_step", "to_step", "seconds", "source"}</c>, two step indexes in order and the seconds above 0.</summary>
@@ -588,21 +773,10 @@ public static class QuestCatalog
             }
 
             var section = new Section(this, element, "$.timed_part");
-            var fromElement = section.Take("from_step");
-            var toElement = section.Take("to_step");
+            var (from, to) = StepRange(section, stepCount);
             var seconds = Seconds(section.Take("seconds"), "$.timed_part.seconds");
             var source = section.Text("source");
             section.End();
-            if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 0 || from >= stepCount)
-            {
-                throw Fail("$.timed_part.from_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {stepCount - 1})"));
-            }
-
-            if (toElement.ValueKind != JsonValueKind.Number || !toElement.TryGetInt32(out var to) || to < from || to >= stepCount)
-            {
-                throw Fail("$.timed_part.to_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index from {from} (the from_step) to {stepCount - 1}"));
-            }
-
             return new QuestTimedPart(from, to, seconds, source);
         }
 
@@ -867,7 +1041,7 @@ public static class QuestCatalog
             return new QuestLadder(from, before, onceElement.GetBoolean()) { Wield = Wield(wieldElement) };
         }
 
-        /// <summary>The ladder's <c>wield</c>: <c>{"wcid", "skill", "base"}</c>, each a whole number over 0, or null when absent or null.</summary>
+        /// <summary>The ladder's <c>wield</c>: <c>{"wcid", "skill", "base", "level"}</c>, each a whole number over 0; <c>skill</c> with <c>base</c>, <c>level</c>, or all three. Null when absent or null.</summary>
         private QuestWield? Wield(JsonElement? e)
         {
             if (e is not { } element || element.ValueKind == JsonValueKind.Null)
@@ -876,13 +1050,13 @@ public static class QuestCatalog
             }
 
             var section = new Section(this, element, "$.ladder.wield");
-            uint Positive(string name)
-            {
-                var value = section.Take(name);
-                return value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) && n > 0 ? n : throw Fail("$.ladder.wield." + name, "is not a whole number over 0");
-            }
-
-            var wield = new QuestWield(Positive("wcid"), Positive("skill"), Positive("base"));
+            uint Read(string name, JsonElement value) =>
+                value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) && n > 0 ? n : throw Fail("$.ladder.wield." + name, "is not a whole number over 0");
+            uint Positive(string name) => Read(name, section.Take(name));
+            var level = section.TakeOptional("level") is { } levelElement ? (int?)Read("level", levelElement) : null;
+            var wcid = Positive("wcid");
+            var skill = level is null ? section.Take("skill") : section.TakeOptional("skill");
+            var wield = new QuestWield(wcid, skill is { } s ? Read("skill", s) : 0, skill is null ? 0 : Positive("base")) { Level = level };
             section.End();
             return wield;
         }
@@ -1097,6 +1271,62 @@ public static class QuestCatalog
             p.End();
             return new QuestPlace(cell, point, name);
         }
+
+        /// <summary>The locked doors of the quest's dungeons (docs/session.md section 58): one row a lock, with the key that fits it or null, and where each door of it stands.</summary>
+        private IReadOnlyList<LockedDoor> LockedDoors(JsonElement? e)
+        {
+            if (e is not { } rows)
+            {
+                return [];
+            }
+
+            if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() == 0)
+            {
+                throw Fail("$.locked_doors", "is not a non-empty array");
+            }
+
+            var doors = new List<LockedDoor>();
+            var i = 0;
+            foreach (var element in rows.EnumerateArray())
+            {
+                var row = new Section(this, element, $"$.locked_doors[{i++}]");
+                var door = Thing(row, "door", nullable: false, todo: null)!;
+                var key = Thing(row, "key", nullable: true, todo: null);
+                _ = row.Text("source");
+                var at = row.Take("at");
+                if (at.ValueKind != JsonValueKind.Array || at.GetArrayLength() == 0)
+                {
+                    throw Fail($"{row.Path}.at", "is not a non-empty array");
+                }
+
+                var j = 0;
+                foreach (var stands in at.EnumerateArray())
+                {
+                    var one = new Section(this, stands, $"{row.Path}.at[{j++}]");
+                    var guid = HexId(one, "guid");
+                    var cell = HexId(one, "cell");
+                    var point = Numbers(one, "point", 3);
+                    var facing = Numbers(one, "facing", 2);
+                    one.End();
+                    Require(doors.All(d => d.Guid != guid), one.Path + ".guid", $"names the door 0x{guid:X8} twice");
+                    doors.Add(new LockedDoor(guid, door.Wcid!.Value, door.Name, new CellFrame(cell, new AcFrame(new Vector3(point[0], point[1], point[2]), new Quaternion(0f, 0f, facing[1], facing[0]))), key is null ? null : new DoorKey(key.Wcid!.Value, key.Name)));
+                }
+
+                row.End();
+            }
+
+            return doors.AsReadOnly();
+        }
+
+        private uint HexId(Section s, string name) =>
+            s.Text(name) is var text && text.Length == 10 && text.StartsWith("0x", StringComparison.Ordinal) && uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) && id != 0
+                ? id
+                : throw Fail($"{s.Path}.{name}", $"is '{text}', not an id (0xXXXXXXXX)");
+
+        private float[] Numbers(Section s, string name, int count) =>
+            s.Take(name) is { ValueKind: JsonValueKind.Array } e && e.GetArrayLength() == count && e.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number)
+                ? [.. e.EnumerateArray().Select(v => (float)v.GetDouble())]
+                : throw Fail($"{s.Path}.{name}", $"is not {count} numbers");
 
         private QuestExpect Expect(Section e, string? todo)
         {

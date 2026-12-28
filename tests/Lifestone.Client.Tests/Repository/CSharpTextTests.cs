@@ -34,6 +34,20 @@ public sealed class CSharpTextTests
         Assert.DoesNotContain("//", code, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("f(\"a \\\"b\\\" c\"); // \"d\"", "a \"b\" c")]
+    [InlineData("var v = @\"a\"\"b\";", "a\"b")]
+    [InlineData("var s = $\"her {(x ? \"wand\" : $\"{n} foci\")} and {{{y}}}\";", "wand|# foci|her # and {#}")]
+    [InlineData("var r = $$\"\"\"her {{n}} \"q\" {lit}\"\"\"; g(\"\");", "her # \"q\" {lit}")]
+    public void Every_literal_is_read_with_its_holes_filled(string source, string literals) =>
+        Assert.Equal(literals, string.Join('|', CSharpText.Literals(source, static _ => "#")));
+
+    [Theory]
+    [InlineData("f($\"{t:0.0} s ago, {(a ? b : 0)}\");", "<{t:0.0}> s ago, <{(a ? b : 0)}>")]
+    [InlineData("f($$\"\"\"{{n:N0}} of {m}\"\"\");", "<{{n:N0}}> of {m}")]
+    public void A_hole_is_filled_by_its_source(string source, string literal) =>
+        Assert.Equal(literal, Assert.Single(CSharpText.Literals(source, static hole => $"<{hole}>")));
+
     [Fact]
     public void An_unterminated_literal_stops_at_the_line_end()
     {

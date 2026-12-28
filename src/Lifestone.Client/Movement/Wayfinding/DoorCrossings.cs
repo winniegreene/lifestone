@@ -5,6 +5,8 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Models;
 using Lifestone.Data.World;
@@ -109,6 +111,16 @@ public interface INavDoorFeed
     void ReadLock(uint guid)
     {
     }
+
+    /// <summary>The key she carries that fits the lock of the door <paramref name="door"/>, or null: she carries none, or the feed knows of none (the default).</summary>
+    /// <param name="door">The door's id.</param>
+    uint? KeyTo(uint door) => null;
+
+    /// <summary>Uses the key <paramref name="key"/> on the door <paramref name="door"/>: it takes the lock off and leaves the door shut (ACE <c>UnlockerHelper.UseUnlocker</c>, Lock.cs @95ef426d).</summary>
+    /// <param name="door">The door's id.</param>
+    /// <param name="key">The key's id (<see cref="KeyTo"/>).</param>
+    /// <returns>The action's handle, or null for a feed that sends none.</returns>
+    ActionHandle? Unlock(uint door, uint key) => null;
 
     /// <summary>
     /// The levers that open the door <paramref name="door"/>, which the player cannot Use (<see cref="NavDoor.Unusable"/>); empty when the feed knows none or the lever rule is off (the default), and the
@@ -462,6 +474,30 @@ public static class DoorCrossings
         return checkHeight ? MathF.Abs(height - crossing.Sill.Z) <= reach : height >= crossing.Sill.Z - reach && height <= crossing.Sill.Z + (2f * reach);
     }
 
+    /// <summary>The room on the other side of a room doorway <see cref="Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/> matched (<see cref="DoorCrossing.CellId"/> is the one side), or null for a doorway to the outside.</summary>
+    /// <param name="rooms">The landblock's rooms.</param>
+    /// <param name="crossing">The door's doorway.</param>
+    public static uint? RoomBeyond(RoomGraph rooms, DoorCrossing crossing)
+    {
+        ArgumentNullException.ThrowIfNull(rooms);
+        ArgumentNullException.ThrowIfNull(crossing);
+        if (rooms.Cells.GetCell(crossing.CellId) is not { } cell)
+        {
+            return null;
+        }
+
+        foreach (var portal in cell.Portals)
+        {
+            if (!portal.LeadsOutside && rooms.Cells.GetCell(portal.OtherCellId) is not null && rooms.Planner.DoorwayOf(cell, portal) is { } doorway
+                && Vector3.Distance(new Vector3(doorway.Centre.X, doorway.Centre.Y, doorway.Sill), crossing.Sill) < 0.01f)
+            {
+                return portal.OtherCellId; // the sill Map matched: the same doorway it reads
+            }
+        }
+
+        return null;
+    }
+
     private static List<Candidate> CandidatesOf(RoomGraph rooms) => RoomCandidates.GetValue(rooms, Build);
 
     private static List<Candidate> Build(RoomGraph rooms)
@@ -560,6 +596,21 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
 
     /// <inheritdoc/>
     public void ReadLock(uint guid) => _ = session.Actions.Identify(guid, ActionSource.Automation);
+
+    /// <inheritdoc/>
+    /// <remarks>The doors her role's quests name with their keys (<see cref="QuestCatalog.LockedDoors"/>).</remarks>
+    public uint? KeyTo(uint door) => QuestCatalog.LockedDoors(session.State.Policy.Role).TryGetValue(door, out var row) && row.Key is { } key ? HeldKey(session.State, key.Wcid) : null;
+
+    /// <summary>An item of the weenie class <paramref name="wcid"/> in her packs, or null. A key's last use takes it away (ACE <c>Player.TryConsumeFromInventoryWithNetworking</c>), so one she holds has a use left.</summary>
+    internal static uint? HeldKey(GameState state, uint wcid)
+    {
+        var held = new List<uint>();
+        GearInventory.Collect(state, held);
+        return held.Where(g => state.Objects.TryGet(g, out var o) && o.Weenie.WeenieClassId == wcid).Select(g => (uint?)g).FirstOrDefault();
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle? Unlock(uint door, uint key) => session.Actions.UseWithTarget(key, door, ActionSource.Automation);
 
     /// <summary>Whether the session's walks work levers (<see cref="WalkAwareness.LeverDoors"/>, <c>--lever-doors</c>; on by default).</summary>
     private bool LeverRule => session.State.Objects.WalkAwareness.LeverDoors;

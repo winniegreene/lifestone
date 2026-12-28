@@ -76,13 +76,13 @@ function Get-DoraBindVerdict {
       After the build's log off: why her bind is not saved in the shard, or '' when it is. -Verdict is the build's verdict line (bound=, tied=, bound_at=<the landblock she bound in>); -Rows are the
       character's saved lifestone rows, each '<position type> <cell, hex>' (ace_shard.biota_properties_position). ACE's Sanctuary is position type 4 (a lifestone's use; where a death sends her) and
       its LinkedLifestone is 15 (Lifestone Tie; what Lifestone Recall reads): ACE.Entity/Enum/Properties/PositionType.cs, WorldObject_Magic.cs 972 and 1089. bound=yes needs row 4 in that landblock;
-      tied=yes needs row 15 there too; with -Hop the tie is needed, since the recall home is her one way back from inside a ground.
+      tied=yes needs row 15 there too; with -Hop the tie is needed, since the recall home is her one way back from inside a ground. tied=on-foot is a role that casts nothing in the field and goes home by /lifestone or on foot (DoraBuild.TiedOnFoot).
     #>
     param([string] $Verdict, [string[]] $Rows = @(), [switch] $Hop)
     $read = @{}
     foreach ($name in 'bound', 'tied', 'bound_at') { $read[$name] = if ($Verdict -match "(?:^|\s)$name=(\S+)") { $Matches[1] } else { '' } }
     if ($read.bound -ne 'yes') { return "bind: the build's verdict does not say bound=yes (bound='$($read.bound)')" }
-    if ($Hop -and $read.tied -ne 'yes') { return "bind: the build hopped her on tied='$($read.tied)': with no Lifestone Tie she has no recall home" }
+    if ($Hop -and $read.tied -notin 'yes', 'on-foot') { return "bind: the build hopped her on tied='$($read.tied)': with no Lifestone Tie she has no recall home" }
     $saved = @{}
     foreach ($row in $Rows) {
         $parts = @("$row".Trim() -split '\s+')
@@ -258,10 +258,63 @@ function Get-DoraPlayKeys {
     return $keys
 }
 
+function Get-DoraCopyPlayKeys {
+    <#
+      The play keys (Get-DoraPlayKeys) of a loaded character's settings file: the source's own words, from its settings file (-SourceFile, as Read-AutopilotSettingsFile read it, or $null), else the kind its character file names
+      (-PlaysAs, the file's source.playsAs), else her template's. cheat_free and banks_with_buff_bot are hers whatever the source's file says: the server mod's verbs that build her are refused to a cheat-free character
+      (ClimberRefusal in PlayerTools.cs), and a copy never banks with the buff bot. Returns @{ Keys; Lines }, a line a key with whose word it is.
+    #>
+    param([Parameter(Mandatory)] [string] $Template, $SourceFile = $null, [string] $PlaysAs = '', [string] $Source = 'the source')
+    $keys = Get-DoraPlayKeys -Template $Template
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in @($keys.Keys)) {
+        $hers = @{ cheat_free = 'the server mod builds no cheat-free character'; banks_with_buff_bot = 'a copy never banks with the buff bot' }[$key]
+        if ($hers) { $lines.Add("[Settings] $key = $($keys[$key]) (hers, not ${Source}'s: $hers)"); continue }
+        $own = if ($SourceFile -and $SourceFile.Found -and $SourceFile.Settings.ContainsKey($key)) { [string]$SourceFile.Settings[$key] } else { '' }
+        $whose = "as ${Source}'s settings file has it"
+        if ($key -eq 'plays_as' -and $own -in '', 'other') { $own = $PlaysAs; $whose = "as ${Source}'s character file has it" } # other: a character with no ladder, which the level up job does not play
+        if ($own -and $own -ne 'other') { $keys[$key] = $own; $lines.Add("[Settings] $key = $own ($whose)") }
+        else { $lines.Add("[Settings] $key = $($keys[$key]) (her template's: $Source names none)") }
+    }
+    return @{ Keys = $keys; Lines = @($lines) }
+}
+
+function Get-DoraSourceKind {
+    <#
+      The kind a character's own Autopilot-<name>.ini in -Folder names (plays_as), or '' when it has no file, no such line or the word other, which is no ladder's kind. A save writes it into the character file (source.playsAs),
+      so the file still says it where that settings file is not.
+    #>
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $Folder)
+    $word = [string](Read-AutopilotSettingsFile -Path (Join-Path $Folder "Autopilot-$Name.ini")).Settings['plays_as']
+    return $(if ($word -eq 'other') { '' } else { $word })
+}
+
+function New-DoraCopySettings {
+    <#
+      The settings file of a character file's character, for the load (tools\dora.ps1) and for a growth of the file (tools\character-file.ps1 grow): the source's own Autopilot-<name>.ini in -Folder, or her template with no
+      buff bot when it has none, through New-CharacterFileSettings (tools\lib\CharacterFile.psm1), with the play keys of Get-DoraCopyPlayKeys. Returns that table with Found and Path, the source's file.
+    #>
+    param([Parameter(Mandatory)] $File, [Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Template)
+    $name = [string]$File['source']['name']
+    $path = Join-Path $Folder "Autopilot-$name.ini"
+    $own = Read-AutopilotSettingsFile -Path $path
+    $text = Get-Content -LiteralPath $(if ($own.Found) { $path } else { $Template }) -Raw
+    if (-not $own.Found) { $text = Set-DoraPreferences -Text $text -Section 'Settings' -Values ([ordered]@{ buff_bot = 'off' }) }
+    $made = New-CharacterFileSettings -Text $text -Source $(if ($own.Found) { $name } else { 'her template' })
+    $play = Get-DoraCopyPlayKeys -Template $Template -SourceFile $own -PlaysAs ([string]$File['source']['playsAs']) -Source $name
+    $made.Text = Set-DoraPreferences -Text $made.Text -Section 'Settings' -Values $play.Keys
+    $made.Changes = @($made.Changes) + @($play.Lines)
+    $made.Found = $own.Found
+    $made.Path = $path
+    return $made
+}
+
 function Set-DoraPlayKeys {
     <#
       Her settings file with her play keys (Get-DoraPlayKeys) in it, checked after it is written: a file she has is kept as it is but for those keys, set where they differ and added where they are missing; with none, her template is
-      copied (the first file of the live test character). The game plays her by this file (the level up job stops by name when it does not say plays_as = climber), so her launcher puts them there before the game starts. -PlanOnly writes nothing.
+      copied (the first file of the live test character). The game plays her by this file (the level up job stops by name when its plays_as names no ladder's kind), so her launcher puts them there before the game starts. A file that
+      names another ladder's kind than her template's keeps that kind and its own creation words, endurance_for_coordination and look: a swordsman has the Coordination a mage gives up. Only cheat_free and banks_with_buff_bot are
+      hers there. -PlanOnly writes nothing.
       Returns @{ Lines } with a line for the change or for what stands.
     #>
     param([string] $Path, [string] $Template, [switch] $PlanOnly)
@@ -276,6 +329,10 @@ function Set-DoraPlayKeys {
     }
     else {
         $had = (Read-AutopilotSettingsFile -Path $Path).Settings
+        if ($had.ContainsKey('plays_as') -and $had['plays_as'] -notin 'other', $keys['plays_as']) {
+            $keys['plays_as'] = $had['plays_as']
+            foreach ($key in 'endurance_for_coordination', 'look') { $keys.Remove($key) }
+        }
         $changed = @($keys.Keys | Where-Object { -not $had.ContainsKey($_) -or $had[$_] -ne $keys[$_] })
         if ($changed.Count -eq 0) { $lines.Add('play keys: stand: ' + (($keys.Keys | ForEach-Object { "$_ = $($keys[$_])" }) -join ', ')) }
         else {
@@ -293,4 +350,4 @@ function Set-DoraPlayKeys {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-DoraPlayKeys, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands
+Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, Get-DoraSourceKind, New-DoraCopySettings, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands

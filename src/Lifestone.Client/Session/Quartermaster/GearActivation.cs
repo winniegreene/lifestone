@@ -36,9 +36,9 @@ internal sealed class GearActivation(IReadOnlyList<GearCandidate> pieces, IReadO
             return [];
         }
 
-        var lines = BuffProfiles.Climber.BuffOrder.Where(l => l.Role == ProfileRole.CreatureBuff
+        var lines = state.Policy.Role.Buffs.BuffOrder.Where(l => l.Role == ProfileRole.CreatureBuff
             && l.Spells.Any(s => state.Self.Spellbook.Knows(s.Id))).ToList();
-        var bar = LadderLoader.WarMage.PlanBuffChance;
+        var bar = LadderLoader.For(state.Policy.Role).PlanBuffChance;
         var full = current.ToList();
         GearBuffs.Grow(state, lines, id => spells.GetValueOrDefault(id), bar, full, statsOnly: true);
         var projected = new QualitiesSkills(q, [.. full]);

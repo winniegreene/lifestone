@@ -9,6 +9,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
@@ -1112,6 +1113,40 @@ public sealed partial class RungChangeTests
         Assert.Single(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A creature that has not attacked her stands in the only way to a portal's front, or too near for a jump of that walk: the refusal names it, she fights it and the hop goes on. One no fight reaches is off the plans of the same
+    /// walk; a peaceful one is the walker's to wait for, and the hop ends on the refusal.
+    /// </summary>
+    [Theory]
+    [InlineData("npc-in-lane:0x80001950: disc 1.16 m stands where the plan cannot go round", 10f, "is dead")]
+    [InlineData("leg-in-a-fight: the RunningJump sill-jump 0x018F0227>0x018F0235: creature 0x80001950 stands 7.9 m from her, inside its awareness (25.2 m): no jump is taken in a fight", 10f, "is dead")]
+    [InlineData("npc-in-lane:0x80001950: disc 1.16 m stands where the plan cannot go round", 90f, "still stands (the fight left it): its body is off this walk's plans")]
+    public void A_creature_in_the_lane_of_a_hops_walk_is_fought_and_the_hop_goes_on(string refusal, float metres, string end)
+    {
+        var t = HopRig();
+        var refused = false;
+        t.Travel.Refuse = r =>
+        {
+            if (refused || r.Destination.Name != "holtburg-to-network-front")
+            {
+                return null;
+            }
+
+            refused = true;
+            t.Bystander(Reaver, "Jungle Reaver", metres);
+            return "run 'journey-cell-46' plan 2 rung 0: " + refusal;
+        };
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Single(t.Lines("lane: check before: the walk to holtburg-to-network-front is blocked by 'Jungle Reaver' 0x80001950, a hostile creature ("));
+        Assert.Single(t.Lines("lane: 'Jungle Reaver' 0x80001950 " + end));
+        Assert.Single(t.Lines("fight-back 1 on the hop leg ended; the walk to holtburg-to-network-front is planned again from 0x"));
+        Assert.Equal(2, t.Travel.Requests.Count(r => r.Destination.Name == "holtburg-to-network-front"));
+        Assert.Equal(end == "is dead" ? 1 : 0, t.Events.Count(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)));
+    }
+
     /// <summary>M6 8 G: the stop's reason does not outlive the walk: attacked with the front point reached, the next walk has nowhere to go and the hop goes on after one fight-back (not eight and a retreat).</summary>
     [Fact]
     public void A_fight_back_that_ends_on_the_front_point_does_not_read_the_old_stop_again()
@@ -1707,6 +1742,25 @@ public sealed partial class RungChangeTests
         Assert.Contains(t.Lines("retreat due on the walk: why=health:"), l => l.Contains("50% (from the attackers present: 'Tusker Slave'", StringComparison.Ordinal) && l.Contains("the general fallback 50% for 1 attacker(s) with no facts", StringComparison.Ordinal));
         Assert.DoesNotContain(t.R.H.Log.Lines, l => l.Contains("fight.retreat_health_percent", StringComparison.Ordinal)); // the destination's number is not the walk's
         Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)); // no bolt: the recall only
+    }
+
+    /// <summary>The same health, given for stamina by a move that gives it back: no line of the walk is under it, the fight-back goes on, kills, and the run arrives.</summary>
+    [Fact]
+    public void Health_that_a_move_gives_back_is_not_under_the_attackers_line()
+    {
+        var (t, ground) = RetreatRig(recall: true, line: 40);
+        FirstRunAttacked(t, () =>
+        {
+            t.Attacker(0x80001944, "Tusker Slave", 3f, wcid: 999_999);
+            var own = OwnHealthSpent.Of(t.R.H.State);
+            own.Begins(170, 160, t.Now + 1);
+            t.Caster.SetHealth(10);
+            own.Ends(160, 10);
+        });
+        t.CastAt = (spell, target) => t.Kill(target);
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(t.Lines("retreat due"));
     }
 
     /// <summary>
@@ -2899,6 +2953,9 @@ internal sealed partial class RungRig
     /// <summary>The untargeted recall spells the server answers with a teleport (spell id to the landing).</summary>
     public Dictionary<uint, (uint Cell, Vector3 At)> RecallTo { get; } = [];
 
+    /// <summary>Where the server puts him at the end of /lifestone's motion, or null: it answers none.</summary>
+    public (uint Cell, Vector3 At)? CommandTo { get; set; }
+
     /// <summary>The session view the rig's stations and legs step over.</summary>
     public IGameSessionView Session => new View(R, Live);
 
@@ -2952,9 +3009,12 @@ internal sealed partial class RungRig
     /// <param name="maxSeconds">The bound.</param>
     /// <param name="dt">The step.</param>
     /// <param name="each">M6 14 entry recharge: called after each step (the test's world moves: an attacker arrives).</param>
+    /// <summary>The run <see cref="RunStation"/> steps now, for its <c>each</c>.</summary>
+    public IStationRun? Running { get; private set; }
+
     public (IStationRun Run, ScenarioStatus Status) RunStation(IStation station, JourneyContext context, double maxSeconds = 600, double dt = 0.25, Action? each = null)
     {
-        var run = station.Start(context);
+        var run = Running = station.Start(context);
         var end = Now + maxSeconds;
         var status = ScenarioStatus.Running;
         while (status == ScenarioStatus.Running && Now < end)
@@ -3115,6 +3175,14 @@ internal sealed partial class RungRig
 
                         R.UseDone(NoComponents.Contains(spell) ? 0x0400u : 0u);
                     });
+                    break;
+                case FakeSendKind.TeleToLifestone:
+                    Events.Add("lifestone");
+                    if (CommandTo is { } sanctuary)
+                    {
+                        After(Lifestone.Client.Session.Vitals.RemedyTimes.Lifestone, () => Teleport(sanctuary.Cell, sanctuary.At));
+                    }
+
                     break;
                 case FakeSendKind.Tell:
                     KojiHears(send);

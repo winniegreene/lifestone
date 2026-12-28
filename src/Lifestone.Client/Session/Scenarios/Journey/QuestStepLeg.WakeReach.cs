@@ -50,7 +50,7 @@ public abstract partial class QuestStepLeg : IWakeReachHost
     private bool PulledNow(uint guid) => _wake?.IsPullMember(guid) == true;
 
     /// <summary>
-    /// The pull's fight (see the class): the caster and the magic mode, the skirmish, and then peace; the pull's end line however it ends. A way out the skirmish set due ends the step by name, as in a kill.
+    /// The pull's fight (see the class): the hands and the stance to fight in, the skirmish, and then peace; the pull's end line however it ends. A way out the skirmish set due ends the step by name, as in a kill.
     /// </summary>
     private IEnumerable<ActionHandle?> PullFight()
     {
@@ -62,7 +62,7 @@ public abstract partial class QuestStepLeg : IWakeReachHost
         _killing++; // the walk's attacker rule and the wake rule stand down inside a fight, as in a kill
         try
         {
-            foreach (var h in ReadyMagic()) { yield return h; }
+            foreach (var h in ReadyToFight()) { yield return h; }
 
             (_killWcid, _victim, _armed) = (0, null, 0);
             (_retreatWhy, _retreatDetail) = (null, string.Empty);

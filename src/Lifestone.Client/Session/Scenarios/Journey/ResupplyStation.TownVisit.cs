@@ -257,7 +257,7 @@ public sealed partial class ResupplyRun
             var items = free ? [.. planned.Where(k => FociComponents.IsPea(k.Object.Weenie.WeenieClassId) || (stop.Trade && !ArmourStore.IsWeighed(S.State, k.Object)))] : offer;
             var count = items.Count(k => stop.Vendor.Buys(k.Object.ItemType));
             var sellsHere = count > 0 || stop.Return;
-            var buys = stop.Buys;
+            var buys = free ? stop.Buys : RemediesNow(ground, stop.Vendor, stop.Buys);
             var paid = buys.Count > 0 && Allot(ground, buys, log: false, string.Empty).Count > 0; // a stop that sells is walked anyway and allotted after its sale (VisitVendor)
             if (!free && !paid && count == 0 && !stop.Return && !stop.Swap && !stop.Ust) // the notes are bought at step 10 (ConvertCoin), once, so a stop that only holds them is no business of the walk
             {
@@ -285,9 +285,9 @@ public sealed partial class ResupplyRun
                 }
             }
 
-            AllotRelease(stop.Buys); // a stop not reached (no vendor, no room) frees the coin its buys held
+            AllotRelease([.. stop.Buys, .. RemediesAt(stop.Vendor)]); // a stop not reached (no vendor, no room) frees the coin its buys held
 
-            foreach (var rest in stop.Buys.Where(b => b.Rest))
+            foreach (var rest in stop.Buys.Where(b => b.Rest && b.Remedy is null).Concat(_restStock.Where(b => b.Remedy is not null && b.Vendor.Guid == stop.Vendor.Guid))) // his kits and drinks as they were chosen last
             {
                 if (_restStock.Contains(rest))
                 {
@@ -306,18 +306,19 @@ public sealed partial class ResupplyRun
         }
     }
 
+    /// <summary>Why a rest focus is not bought now, or null when it is or is none. Its load is asked at its own stop alone: before it the sales still take burden, and its coin stays set aside.</summary>
+    private string? FocusHeldBack(HuntingGround ground, ResupplyBuy buy, bool atItsStop) =>
+        _restFoci.Contains(buy) && ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == buy.Line.Wcid) is { } focus
+            ? FocusWithoutSpells(focus) ?? (atItsStop ? FocusOverLoad(ground, focus) : null)
+            : null;
+
     /// <summary>
     /// Why a rest focus is not bought, or null when its school has a spell she holds or buys this visit (a focus is what makes those spells castable; ACE casts a school without it on the account's full formula, Player_Magic.cs:406
     /// refuses with YouDontHaveAllTheComponents when the pack lacks it). The school of a spell is the spell table's.
     /// </summary>
-    private string? FocusWithoutSpells(ResupplyBuy focus)
+    private string? FocusWithoutSpells(ScrivenerFocus focus)
     {
-        var school = ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == focus.Line.Wcid)?.School;
-        if (school is null)
-        {
-            return null;
-        }
-
+        var school = focus.School;
         var spells = S.State.Self.Spellbook.Spells.Keys.Concat(_toRead.Select(l => l.SpellId)).Concat(_restBuys.Values.Select(l => l.SpellId));
         return spells.Any(id => Context.Spells.TryGetValue(id, out var info) && info.School == school)
             ? null
@@ -395,7 +396,7 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            foreach (var b in ResupplyPlanner.BuyList(other, counters, budgeted ? FloorPurse() : -1, null, scarabs))
+            foreach (var b in ResupplyPlanner.BuyList(other, counters, budgeted ? FloorPurse() : -1, null, scarabs).Where(b => b.Remedy is null)) // what heals him follows him and the town, not the ground: the visit's own list has it
             {
                 var previous = ResupplyPlanner.Include(union, b);
                 if (previous is null)
@@ -479,7 +480,7 @@ public sealed partial class ResupplyRun
 
         foreach (var focus in _restFoci.Where(r => !_walkedTo.Any(v => v.Guid == r.Vendor.Guid) || _restWaits.Contains(r)))
         {
-            Log(Text($"town visit: TODO(town-visit-rest-buys): {focus.Line.Name} at {focus.Vendor.Name} was not bought this visit ({(_restWaits.Contains(focus) ? "the purse after the sales did not pay it, or no spell of its school is held or bought" : "its stop was not made")}); the purse is {FloorPurse()}: it waits for the next visit, not a second walk"));
+            Log(Text($"town visit: TODO(town-visit-rest-buys): {focus.Line.Name} at {focus.Vendor.Name} was not bought this visit ({(_restWaits.Contains(focus) ? "the purse after the sales did not pay it, the load had no room for it, or no spell of its school is held or bought" : "its stop was not made")}); the purse is {FloorPurse()}: it waits for the next visit, not a second walk"));
         }
 
         var twice = TownVisitRoute.WalkedTwice(_walkedTo);
@@ -501,7 +502,7 @@ public sealed partial class ResupplyRun
         {
             var line = counters.LineAt(i);
             var held = counters.HeldOf(i);
-            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.VendorSelling(line.Wcid) is null || held >= line.TripUnder)
+            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.SupplierOf(line.Wcid) is null || held >= line.TripUnder)
             {
                 continue;
             }

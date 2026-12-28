@@ -70,6 +70,9 @@ internal sealed class ScriptedAceSession : IAcSession
     /// <summary>The PlayerDescription the server sends for the entered character (g7: tests choose the vitals and the character options).</summary>
     public Func<string, AcePlayerDescription> Description { get; set; } = AcePlayerDescription.NewCharacter;
 
+    /// <summary>Where the entered character stands: a new one in the Academy, a living one where it logged off.</summary>
+    public AcePosition EnterAt { get; set; } = new(AcademyCell, 61.5f, -21.5f, 0.005f);
+
     /// <summary>Where an "Exit Portal" stands in the Academy, or null for none (then Use only answers UseDone).</summary>
     public AcePosition? ExitPortalAt { get; set; }
 
@@ -382,7 +385,7 @@ internal sealed class ScriptedAceSession : IAcSession
         {
             Guid = guid,
             PhysicsState = (uint)(PhysicsState.Hidden | PhysicsState.IgnoreCollisions | PhysicsState.Gravity | PhysicsState.EdgeSlide),
-            Position = new AcePosition(AcademyCell, 61.5f, -21.5f, 0.005f),
+            Position = EnterAt,
             Setup = 0x02000001,
             MotionTable = 0x09000001,
             Sequences = Stamps(),
@@ -510,11 +513,14 @@ internal sealed class ScriptedAceSession : IAcSession
         return ticket;
     }
 
+    /// <summary>The share of its health a creature answers a query with; one half when null.</summary>
+    public Func<uint, float>? HealthHook { get; set; }
+
     /// <inheritdoc/>
     public OutboundTicket SendQueryHealth(uint guid)
     {
         var ticket = Action(GameActionTypes.QueryHealth, w => w.Write(guid));
-        Message(AceWireWriters.UpdateHealth(PlayerGuid!.Value, ++_serverEventSequence, guid, 0.5f));
+        Message(AceWireWriters.UpdateHealth(PlayerGuid!.Value, ++_serverEventSequence, guid, HealthHook?.Invoke(guid) ?? 0.5f));
         return ticket;
     }
 
@@ -624,6 +630,13 @@ internal sealed class ScriptedAceSession : IAcSession
     {
         WorldActionSends.Add((GameActionTypes.Suicide, 0, 0, 0));
         return Action(GameActionTypes.Suicide, _ => { });
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendTeleToLifestone()
+    {
+        WorldActionSends.Add((GameActionTypes.TeleToLifestone, 0, 0, 0));
+        return Action(GameActionTypes.TeleToLifestone, _ => { });
     }
 
     /// <inheritdoc/>

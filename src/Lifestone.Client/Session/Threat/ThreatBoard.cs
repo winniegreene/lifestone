@@ -338,6 +338,9 @@ public sealed class ThreatBoard
     /// <summary>The attacks heard this session, hits included.</summary>
     public long Attacks { get; private set; }
 
+    /// <summary>The swings she evaded this session.</summary>
+    public long Evades { get; private set; }
+
     /// <summary>Her deaths heard this session.</summary>
     public int Deaths { get; private set; }
 
@@ -641,6 +644,7 @@ public sealed class ThreatBoard
         }
         else if (notice == 2)
         {
+            Evades++;
             NoteAttack(e.Who, "evasion notice", blow: true); // an evaded swing is an attack heard, no hit
         }
     }

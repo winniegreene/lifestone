@@ -21,7 +21,7 @@ namespace Lifestone.Client.Session.Fighter;
 public sealed class FighterProfile : IBuffProfile
 {
     /// <summary>The line names of the utility spells (the Boost and Transfer lines are <see cref="BuffProfile.BoostLineName"/> and <see cref="BuffProfile.TransferLineName"/>).</summary>
-    public const string HarmSelfLineName = "Harm Self", HealSelfLineName = "Heal Self", LifestoneRecallLineName = "Lifestone Recall", LifestoneTieLineName = "Lifestone Tie";
+    public const string HarmSelfLineName = "Harm Self", HealSelfLineName = "Heal Self", HealthToStaminaLineName = "Health to Stamina Self", LifestoneRecallLineName = "Lifestone Recall", LifestoneTieLineName = "Lifestone Tie";
 
     /// <summary>The line names of the two weapon masteries.</summary>
     public const string HeavyMasteryLineName = "Heavy Weapon Mastery Self", MissileMasteryLineName = "Missile Weapon Mastery Self";
@@ -60,6 +60,17 @@ public sealed class FighterProfile : IBuffProfile
         S(1161, "Heal Self VI", 250, 0),
         S(2073, "Adja's Intervention", 300, 0),
         S(4311, "Incantation of Heal Self", 400, 0));
+
+    /// <summary>Health to Stamina Self, I-VIII (<see cref="ProfileRole.HealthTransfer"/>): the ladder's swordsman casts it (<see cref="BuffProfiles.Swordsman"/>), neither of the two characters here.</summary>
+    public static ProfileLine HealthToStamina { get; } = Line(HealthToStaminaLineName, MagicSchool.LifeMagic, ProfileRole.HealthTransfer,
+        S(1272, "Health to Stamina Self I", 1, 0),
+        S(1273, "Health to Stamina Self II", 50, 0),
+        S(1274, "Health to Stamina Self III", 100, 0),
+        S(1275, "Health to Stamina Self IV", 150, 0),
+        S(1276, "Health to Stamina Self V", 200, 0),
+        S(1277, "Health to Stamina Self VI", 250, 0),
+        S(2334, "Self Sacrifice", 300, 0),
+        S(4649, "Incantation of Health to Stamina Self", 400, 0));
 
     private readonly BuffProfile _profile;
 

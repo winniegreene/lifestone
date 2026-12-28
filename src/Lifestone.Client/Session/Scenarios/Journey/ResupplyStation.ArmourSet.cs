@@ -23,7 +23,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private string VillaUnread()
     {
-        if (S.State.HouseStatus != HouseOwnership.Owned || S.State.House is not { } owned || VillaFacts.HouseAt(owned.Position.CellId >> 16) is not { } house)
+        if (VillaReads.OwnedVilla(S.State) is not { } house)
         {
             return string.Empty;
         }
@@ -63,7 +63,7 @@ public sealed partial class ResupplyRun
 
         Log(desk.Settle(ground)
             ? Text($"outfit: the outfit score's terms for {ground.Key} were ready after {S.Clock.Now - from:0.0} s of the visit's wait ({where})")
-            : Text($"WARNING: outfit: {OutfitScoreDesk.LateTodo}: {ground.Key} after {OutfitScoreDesk.WaitSeconds:0} s ({where}); the wear judges of before decide this visit"));
+            : Text($"WARNING: outfit: {OutfitScoreDesk.LateTodo}: {ground.Key} after {OutfitScoreDesk.WaitSeconds:0} s ({where}); {desk.Meanwhile} this visit"));
     }
 
     /// <summary>This visit's outfit search (<c>--outfit-search</c>), or null: off, or its terms not at hand yet (the set rule decides then).</summary>
@@ -147,6 +147,7 @@ public sealed partial class ResupplyRun
     {
         _outfit = null;
         _outfitPool = null;
+        GearKeepMemory.For(S.State).BeginSearch();
         var desk = OutfitScoreDesk.For(S.State);
         if (desk.SearchTerms(ground) is not { } nowTerms)
         {
@@ -358,12 +359,14 @@ public sealed partial class ResupplyRun
         var q = session.State.Self.Qualities;
         var standing = StandingLore.OwnOf(q, session.State.Self.Spellbook.Spells.Keys, out _);
         var horizon = GearKeep.HorizonLore(q, session.XpTable, standing, ArmourSetRule.LoreCeiling(q, session.XpTable, standing, out _), out var why);
+        // one with no store carries his spares: the rule acts then, whatever --gear-spares says, for a report run only fills his pack
+        var carried = session.State.Policy is { BanksWithBuffBot: false, Role.Attack: RoleAttack.Swing };
         return new GearSpareTerms(
             horizon,
             why,
             (context.Wear ?? WearTerms.Default).Weights.SwapMargin,
             p => p.Piece.Appraisal is { } a && CantripRoom.IsUsefulGreatPiece(session.State, p.Guid, a, context.SpellName),
-            mode == GearJudgeMode.Report);
+            mode == GearJudgeMode.Report && !carried) { Carried = carried };
     }
 
     private IEnumerable<ActionHandle?> ArmourSetPass(HuntingGround ground, SelfEquipJudge judge)

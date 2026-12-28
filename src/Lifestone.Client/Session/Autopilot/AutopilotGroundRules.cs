@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -49,7 +50,7 @@ public sealed class AutopilotGroundRules
         _committed = committed;
         _catalog = catalog;
         _holdOverride = holdOverride;
-        _questDefaults = AutopilotSettingsFile.QuestDefaults().ToDictionary(q => q.Key, q => q.Value, StringComparer.Ordinal);
+        _questDefaults = AutopilotSettingsFile.QuestDefaults(policy.Role).ToDictionary(q => q.Key, q => q.Value, StringComparer.Ordinal);
         var notes = new List<string>();
         Ladder = Banded(committed, settings, catalog, notes).WithPlanCastChance(settings.PlanCastChance); // her plan cast chance, the settings file's
         RefusedRanges = [.. notes];
@@ -125,6 +126,11 @@ public sealed class AutopilotGroundRules
     /// <summary>What the file asks that is not done, and what overrides it: each logged at WARN once at the start.</summary>
     public IReadOnlyList<string> Notes { get; }
 
+    /// <summary>The start's line, logged once: each quest of the catalog this character is not given, with the reason (<see cref="QuestCatalog.NotFor"/>). Null when none is left out.</summary>
+    public string? QuestsLeftOut => QuestCatalog.NotFor(Policy.Role) is { Count: > 0 } left
+        ? $"quests left out for {Policy.Role.Title}, whoever asks for them: {string.Join("; ", left.Select(n => $"{n.Quest.Key}: {n.Why}"))}"
+        : null;
+
     internal IReadOnlyList<string> RefusedRanges { get; }
 
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>
@@ -133,7 +139,7 @@ public sealed class AutopilotGroundRules
     /// <summary>The rules of <paramref name="settings"/> over <paramref name="committed"/>.</summary>
     /// <param name="file">The file's name.</param>
     /// <param name="settings">The file's values.</param>
-    /// <param name="committed">The committed ladder (<see cref="LadderLoader.WarMage"/>).</param>
+    /// <param name="committed">The committed ladder of the character's role (<see cref="LadderLoader.For(Mage.CharacterRole)"/>).</param>
     /// <param name="catalog">The keys of every ground with a profile (<see cref="GroundCatalog.All"/>).</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
     /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
@@ -147,17 +153,17 @@ public sealed class AutopilotGroundRules
         return new AutopilotGroundRules(file, settings, committed, catalog.ToHashSet(StringComparer.Ordinal), holdOverride?.ToHashSet(StringComparer.Ordinal), policy ?? Mage.CharacterPolicy.Of(settings), questOverride);
     }
 
-    /// <summary>The rules of the war mage's ladder and the ground catalog.</summary>
+    /// <summary>The rules of the character's role's ladder and the ground catalog.</summary>
     /// <param name="file">The file's name.</param>
     /// <param name="settings">The file's values.</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
     /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
     /// <param name="questOverride"><c>--autopilot-ladder-quests</c>'s value when it was given, else null.</param>
     public static AutopilotGroundRules Of(string file, AutopilotSettings settings, IEnumerable<string>? holdOverride = null, Mage.CharacterPolicy? policy = null, string? questOverride = null) =>
-        Of(file, settings, LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), holdOverride, policy, questOverride);
+        Of(file, settings, LadderLoader.For((policy ?? Mage.CharacterPolicy.Of(settings)).Role), GroundCatalog.All.Select(g => g.Key), holdOverride, policy, questOverride);
 
     /// <summary>
-    /// The quest's word in force at <paramref name="level"/>: the file's (levels are <c>auto</c> there, <c>command</c> elsewhere), or today's word for a quest the file does not name (<see cref="AutopilotSettingsFile.QuestDefaults()"/>);
+    /// The quest's word in force at <paramref name="level"/>: the file's (levels are <c>auto</c> there, <c>command</c> elsewhere), or today's word for a quest the file does not name (<see cref="AutopilotSettingsFile.QuestDefaults(Mage.CharacterRole)"/>);
     /// null for a key the file does not hold (a quest of the ladder's first rungs, or none of the catalog), which its own rules decide.
     /// </summary>
     /// <param name="quest">The quest's key.</param>
@@ -168,7 +174,8 @@ public sealed class AutopilotGroundRules
     /// <summary>
     /// Why <paramref name="taker"/> may not start <paramref name="quest"/> at <paramref name="level"/>, by name, or null when it may: <c>off</c> refuses both her own pick and an order (<c>settings:off: ...</c>); <c>command</c>,
     /// and a level outside the quest's levels, refuses her own pick (<c>settings:command: ...</c>); <c>auto</c> refuses no one, and the quest's own rules (its band, its gate, its timer) still decide; <c>once</c> is <c>auto</c>
-    /// until the quest was completed and <c>command</c> after (<c>settings:once: ...</c>). A key the file does not hold is not the file's to refuse.
+    /// until the quest was completed and <c>command</c> after (<c>settings:once: ...</c>). A quest the character is not given is refused whoever asks, whatever word the file has for it (<see cref="QuestCatalog.WhyNotFor"/>), and
+    /// its own pick is refused a quest that fetches for nothing it runs (<see cref="QuestCatalog.NoUseFor"/>). Any other key the file does not hold is not the file's to refuse.
     /// </summary>
     /// <param name="quest">The quest's key.</param>
     /// <param name="taker">Who would start it.</param>
@@ -177,6 +184,11 @@ public sealed class AutopilotGroundRules
     public string? QuestRefusal(string quest, QuestTaker taker, int level, int completions = 0)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (QuestCatalog.WhyNotFor(quest, Policy.Role) is { } notHers)
+        {
+            return notHers;
+        }
+
         return QuestUse(quest, level) switch
         {
             AutopilotQuestUse.Off => $"{QuestOffToken}: {quest} is off in {File}: nothing runs it, not even an order",
@@ -184,7 +196,7 @@ public sealed class AutopilotGroundRules
             AutopilotQuestUse.Command when taker == QuestTaker.Self => Settings.QuestLevelsOf(quest) is { } levels
                 ? string.Create(CultureInfo.InvariantCulture, $"{QuestCommandToken}: {quest} is {levels} in {File}, so at level {level} it is command: only an order from the keyboard or the MCP runs it")
                 : $"{QuestCommandToken}: {quest} is command in {File}: only an order from the keyboard or the MCP runs it",
-            _ => null,
+            _ => taker == QuestTaker.Self ? QuestCatalog.NoUseFor(quest, Policy.Role) : null,
         };
     }
 

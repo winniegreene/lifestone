@@ -64,7 +64,7 @@ public sealed partial class AutopilotScenario
     private SetAside SetAsideNow(string key, string stop, Func<string, int, string>? plain = null, bool gated = false)
     {
         var aside = gated ? _aside.FailGated(key, stop, _clock) : _aside.Fail(key, stop, _clock);
-        _story.Add(_clock, (plain ?? (gated ? (what, _) => AutopilotPlain.PortalNeedsQuestUnnamed(what) : AutopilotPlain.SetAsideFor))(AsidePlain(key), aside.MinutesLeft(_clock)));
+        _story.Add(_clock, GemGivenUp(key) ?? (plain ?? (gated ? (what, _) => AutopilotPlain.PortalNeedsQuestUnnamed(what) : AutopilotPlain.SetAsideFor))(AsidePlain(key), aside.MinutesLeft(_clock)));
         return aside;
     }
 
@@ -118,8 +118,11 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    /// <summary>The villa step <paramref name="step"/> failed by <paramref name="stop"/>: set aside as a quest is.</summary>
-    private SetAside VillaSetAside(VillaStep step, string stop) => SetAsideNow(SetAsides.VillaKey(VillaSchedule.Name(step)), stop);
+    /// <summary>The villa step <paramref name="step"/> failed by <paramref name="stop"/>: set aside as a quest is. A wanted house that belongs to somebody else is waited for the same way, and is told as that.</summary>
+    private SetAside VillaSetAside(VillaStep step, string stop) => SetAsideNow(
+        SetAsides.VillaKey(VillaSchedule.Name(step)),
+        stop,
+        VillaHouseWanted is { } house && stop.EndsWith(":" + VillaPurchaseStation.HouseOwned, StringComparison.Ordinal) ? (_, minutes) => AutopilotPlain.VillaTaken(house, minutes) : null);
 
     /// <summary>
     /// Each tick: every set-aside whose buff cycle has passed is handed back, in one line with its failure count, and weighed again as if fresh: the cycle's check may start its errand again, and the walk tries and the
@@ -134,6 +137,12 @@ public sealed partial class AutopilotScenario
             _errandWalkFails.Remove(back.Key);
             _killTaskTries.Remove(back.Key);
             _finishWorkHeld.Clear();
+            if (_session is { } session && QuestOf(back.Key)?.Specializes is { } gem && GemPassedOver(session, gem.Skill) is { } passed)
+            {
+                _log.Info(LogCategory, $"autopilot set-aside: key={back.Key}: not weighed again in this run: {passed}");
+                continue;
+            }
+
             if (QuestGated(back.Stop))
             {
                 _log.Info(LogCategory, $"autopilot set-aside: key={back.Key}: the quest its portal asks is held since {back.Stop} (failure {back.Failures} of this run): it is weighed again by its own rules");
@@ -160,7 +169,7 @@ public sealed partial class AutopilotScenario
             _approachLogged.Remove(ground);
             _approachReported.Remove(ground + "|over-report");
             var released = new List<string>();
-            foreach (var rung in (_ladder ??= LadderLoader.WarMage).Rungs.Where(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground)))
+            foreach (var rung in (_ladder ??= _options.RoleLadder).Rungs.Where(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground)))
             {
                 if (_options.ApproachHolds.Release(rung.Key))
                 {
@@ -288,14 +297,14 @@ public sealed partial class AutopilotScenario
             return AutopilotPlain.VillaStepWords(step);
         }
 
-        if (string.Equals(key, FinishRule.WandKey, StringComparison.Ordinal))
+        if (string.Equals(key, FinishErrand?.Key, StringComparison.Ordinal))
         {
-            return "the Atlan wand";
+            return FinishRule.PlainOf(FinishWeapon);
         }
 
         if (string.Equals(key, RollSpendKey, StringComparison.Ordinal))
         {
-            return "the training for the Atlan wand";
+            return "the training for " + FinishRule.PlainOf(FinishWeapon);
         }
 
         if (string.Equals(key, LevelUpSpendKey, StringComparison.Ordinal))

@@ -415,6 +415,9 @@ public sealed class JourneyFacts
     /// <summary>True once Lifestone Tie on Holtburg's lifestone succeeded or a Lifestone Recall arrived; false after a 0x049E; null when unknown.</summary>
     public bool? LifestoneTied { get; set; }
 
+    /// <summary>True when /lifestone was refused because the spirit is attuned to no lifestone, and none was used since (ACE's Sanctuary, <c>Lifestone.cs</c>:66 @95ef426d).</summary>
+    public bool NoLifestoneBind => LifestoneTied == false && !Bound;
+
     /// <summary>
     /// A Lifestone Recall was refused with <paramref name="refusal"/>: 0x049E (<see cref="RecallRefusal.NoLifestoneTie"/>) sets <see cref="LifestoneTied"/> false. The one reading for every station that casts the recall. A refused cast starts no teleport
     /// (ACE's <c>WorldObject_Magic.cs</c>, the LifestoneRecall1 case, sets no position to go to when no lifestone is linked), so when a teleport began since the cast the cast used its tie: the refusal was not its answer and the tie stands.
@@ -528,6 +531,9 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<bool>? BuffBotOn { get; set; }
 
+    /// <summary>The character's turn at the buff bot (<c>--autopilot-buff-bot-turn-file</c>), which every visit waits for before each ask for a round; null without the option.</summary>
+    public BuffBotTurn? BuffBotTurn { get; set; }
+
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
 
@@ -545,6 +551,12 @@ public sealed class JourneyFacts
     /// the autopilot sets it to its cycle.
     /// </summary>
     public Func<IGameSessionView, Mage.BuffCycle>? OwnBuffs { get; set; }
+
+    /// <summary>
+    /// The experience a lost roll of the quest of a key costs, for a character that raises the roll's skill to its worth (<see cref="Quests.RollWorth"/>). It answers null for any other character and while the cost is not known. The
+    /// autopilot sets it, so the level-up spend and the quest's own station weigh a roll alike.
+    /// </summary>
+    public Func<IGameSessionView, string, double?>? LostRoll { get; set; }
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters the climber holds short of a wield requirement, scored as if wielded, and her measured rate (<see cref="Mage.CasterSpendFacts"/>): the trip's experience spend buys the points of the best one worth it
@@ -695,6 +707,12 @@ public sealed class JourneyFacts
     internal void Retune(Autopilot.AutopilotTuning tuning) => _combatOptions = tuning.Apply(_combatOptions);
     internal Func<int>? LadderBoltCap { get; set; }
     internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth, bool KillTask)>? HuntPlan { get; set; }
+
+    /// <summary>True while the rating behind <see cref="HuntPlan"/> is still being made.</summary>
+    internal Func<bool>? HuntPlanPending { get; set; }
+
+    /// <summary>The largest pull he survives on a ground of <see cref="HuntPlan"/>, by its key; null for no limit.</summary>
+    internal Func<string, int?>? HuntPull { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
@@ -729,6 +747,18 @@ public sealed class JourneyFacts
     public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
 
     /// <summary>
+    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. <see cref="Fighter.RecallHome"/> asks it right before each send, whoever began the way home; a
+    /// leg's retreat asks it before that and walks back on a why. Unset (a plain journey): nothing reads the race, and the command is sent.
+    /// </summary>
+    public Func<IGameSessionView, string?>? WayHomeShort { get; set; }
+
+    /// <summary>
+    /// Why he fights first what is on him or runs at him, before a way home that binds his hands (/lifestone); null when he goes at once. A station that can fight back asks it beside <see cref="WayHomeShort"/>
+    /// (<c>TravelLeg.RunHome</c>). Unset (a plain journey): he goes at once.
+    /// </summary>
+    public Func<IGameSessionView, string?>? FightsFirst { get; set; }
+
+    /// <summary>
     /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and
     /// her seconds to kill it), asked by a travel leg's walk for the race with it (<see cref="Vitals.AsTheyCome"/>) with the session, the clock, its guid, its distance, whether its name is heard attacking her, and its chase in words; null
     /// when not read (no guard is built yet, the state is not one a travel leg runs in). The autopilot sets it beside <see cref="Race"/>; a plain journey keeps it off, and the leg then runs past as before.
@@ -746,6 +776,9 @@ public sealed class JourneyFacts
 
     /// <summary>The healed death chance of one creature of a class alone on her, for the walls (<see cref="UnbeatableWalls"/>); null in play, where the walls rate it on the rating's tables. A test gives its own.</summary>
     public Func<IGameSessionView, uint, double?>? WallDeath { get; set; }
+
+    /// <summary>The same of a pack that is on her together (<see cref="UnbeatableWalls.WhyNotTogether"/>); null in play. A test gives its own.</summary>
+    public Func<IGameSessionView, IReadOnlyList<(uint Wcid, int Count)>, Mage.GearCandidate?, double?>? PackDeath { get; set; }
 
     /// <summary>The run's walls: every walk's plans keep out of the wake disc of each creature she cannot beat (docs/session.md section 200.6).</summary>
     public UnbeatableWalls Walls => _walls ??= new UnbeatableWalls(this);
@@ -833,6 +866,7 @@ public sealed class JourneyContext
             Facts = Facts,
             OrderQuests = OrderQuests,
             Dungeon = ground,
+            Role = Role,
             Routes = Routes,
             WindowFrames = WindowFrames,
             Grounds = Grounds,
@@ -878,8 +912,14 @@ public sealed class JourneyContext
     /// </summary>
     public HuntingGround Dungeon { get; init; } = GroundCatalog.Get(FightOptions.DefaultGround);
 
-    /// <summary>The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own.</summary>
-    public TravelRoutes Routes { get => field ?? TravelRoutes.Default; init; }
+    /// <summary>The role whose quests' places the <see cref="Routes"/> hold, or null for the travel file's alone.</summary>
+    public CharacterRole? Role { get; init; }
+
+    /// <summary>
+    /// The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own. Read anew each time, as
+    /// <see cref="Grounds"/> are: a ground published during the run (<see cref="GroundLibrary"/>) has its routes at once.
+    /// </summary>
+    public TravelRoutes Routes { get => field ?? (Role is { } role ? TravelRoutes.For(role) : TravelRoutes.Default); init; }
 
     /// <summary>M6 5 Q2: the character's quest timers (<see cref="QuestTimers"/>), loaded once from <see cref="QuestStore"/> by <see cref="JourneyScenario.NewContext"/>; null when the host keeps none (then <see cref="CompleteQuest"/> keeps them in memory).</summary>
     public QuestTimers? Quests { get; init; }

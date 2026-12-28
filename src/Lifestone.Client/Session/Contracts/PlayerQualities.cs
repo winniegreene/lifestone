@@ -334,6 +334,9 @@ public sealed class PlayerQualities
     /// <summary>PropertyInt 25 (ACE's <c>PropertyInt.Level</c>).</summary>
     public const uint LevelProperty = 25;
 
+    /// <summary>PropertyInt 113 (ACE's <c>PropertyInt.Gender</c>).</summary>
+    public const uint GenderProperty = 113;
+
     /// <summary>PropertyInt 24 (ACE's <c>PropertyInt.AvailableSkillCredits</c>).</summary>
     public const uint AvailableSkillCreditsProperty = 24;
 
@@ -348,6 +351,9 @@ public sealed class PlayerQualities
     /// the description arrives, or when the server did not send it (M3 s1b; spec 5.3).
     /// </summary>
     public int Level => Ints.TryGetValue(LevelProperty, out var v) ? v : 0;
+
+    /// <summary>The character's gender as the server sent it (PropertyInt 113; ACE's Gender.cs: 1 a man, 2 a woman); 0 until it has.</summary>
+    public int Gender => Ints.TryGetValue(GenderProperty, out var v) ? v : 0;
 
     /// <summary>The skill credits the character can still spend (PropertyInt 24); 0 until known. Kept current by 0x02CD.</summary>
     public int AvailableSkillCredits => Ints.TryGetValue(AvailableSkillCreditsProperty, out var v) ? v : 0;

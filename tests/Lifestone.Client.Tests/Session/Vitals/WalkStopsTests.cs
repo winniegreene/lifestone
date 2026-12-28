@@ -70,6 +70,13 @@ public sealed class WalkStopsTests
             "gaining: 450 m on the goal over the last 3 stops by route metres left (3650 m then, 3200 m now)"
         },
         {
+            // the walk to the portal of the Halls of the Lost Light (lifestone.log 2026-12-28 19:24:18 to 19:27:00 UTC); a stop's route metres are the length of the next plan found after it
+            "a dungeon's winding way",
+            [new(21, 6, 6, 399.7), new(16, 1, 1, 368.6), new(13, 2, 2, 368.6), new(36, 1, 1, 268), new(29, 3, 3, 253.2), new(36, 1, 1, 166.5), new(31, 1, 1, 76.4)],
+            33, 70.3, false,
+            "gaining: 183 m on the goal over the last 3 stops by route metres left (253 m then, 70 m now), their fight-backs 5 kill(s) in 5 cast(s)"
+        },
+        {
             "a real stall: the route left stays flat",
             [new(2000, 2, 2, 3000), new(2000.4, 1, 1, 3000.4), new(1999.8, 2, 2, 2999.8), new(2000, 2, 2, 3000), new(2000.4, 1, 1, 3000.4), new(1999.8, 2, 2, 2999.8)],
             1999.5, 2999.5, true,

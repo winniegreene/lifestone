@@ -345,7 +345,13 @@ public sealed partial class AutopilotScenario
     {
         if (QuestOf(key) is not { } quest)
         {
-            return "unknown-quest";
+            if (QuestNotOffered(key) is not { } notHers)
+            {
+                return "unknown-quest";
+            }
+
+            _log.Info(LogCategory, $"autopilot order: quest {key}: {notHers}");
+            return QuestCatalog.NotOfferedToken;
         }
 
         if (_session is not { } session)
@@ -799,7 +805,7 @@ public sealed partial class AutopilotScenario
         var (first, last) = StepRange(order.Steps, quest.Steps.Count);
         if (_ladderCycle != _cycle && DailyQuests.Is(key) && _session is { } session &&
             quest.Steps.Any(s => s.Kind == QuestStepKind.Kill && s.Index >= first && s.Index <= last) &&
-            GateRecastFirst(session, _ladder ??= Grounds.LadderLoader.WarMage, session.State.Self.Qualities.Level) is { } recast)
+            GateRecastFirst(session, _ladder ??= _options.RoleLadder, session.State.Self.Qualities.Level) is { } recast)
         {
             return recast;
         }

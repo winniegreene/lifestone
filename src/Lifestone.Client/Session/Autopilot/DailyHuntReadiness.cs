@@ -12,7 +12,10 @@ using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Autopilot;
 
-/// <summary>Checks the current mage after spending and buffing, before accepting an early daily.</summary>
+/// <summary>
+/// Checks the character after spending and buffing, before accepting an early daily. One who casts needs the hunt's bolt, Heal Self and its protections at the hunt's spell level. One who swings needs what the rating says of the
+/// swing in hand against the hunt's own creatures, with what stands on him lasting the hunt (docs/rating.md, "A swing").
+/// </summary>
 internal static class DailyHuntReadiness
 {
     private static readonly string[] Protections =
@@ -22,9 +25,16 @@ internal static class DailyHuntReadiness
 
     private static string[] ProtectionLines(EarlyHunt hunt) => hunt.CompanionWcid is null ? Protections : MixedProtections;
 
-    // Shopping can prepare for an early hunt. Only the home pass can authorize it.
-    private static IEnumerable<(string Name, uint School, IReadOnlyList<uint> Ids)> Required(EarlyHunt hunt)
+    private static bool Swings(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing;
+
+    // Shopping can prepare for an early hunt. Only the home pass can authorize it. No scroll makes a swing better, so one who swings has nothing to learn for it.
+    private static IEnumerable<(string Name, uint School, IReadOnlyList<uint> Ids)> Required(EarlyHunt hunt, GameState state)
     {
+        if (Swings(state))
+        {
+            yield break;
+        }
+
         yield return (SpellPlan.BoltLineNames[hunt.BoltElement], MageTemplate.WarMagic, WarSpellData.BoltLineIds[hunt.BoltElement]);
         yield return ("Heal Self", MageTemplate.LifeMagic, VitalsMeans.HealSelf);
     }
@@ -32,7 +42,7 @@ internal static class DailyHuntReadiness
     private static IEnumerable<string> Missing(EarlyHunt hunt, GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
     {
         var self = state.Self;
-        foreach (var (name, school, ids) in Required(hunt))
+        foreach (var (name, school, ids) in Required(hunt, state))
         {
             if (!GearCasts.TryCurrentSkill(self.Qualities, school, out var skill, out _) ||
                 !ids.Skip(hunt.SpellLevel - 1).Any(id => self.Spellbook.Knows(id) && spells.TryGetValue(id, out var spell) && SpellPlan.Chance(skill, spell.Power) >= chance))
@@ -73,7 +83,7 @@ internal static class DailyHuntReadiness
             }
 
             var call = DailyQuests.Judge(task.Quest, opens, timers, now).Call;
-            if (call == DailyCall.Take && opens <= level + 1)
+            if (call == DailyCall.Take && opens <= level + 1 && !Swings(state))
             {
                 // Outside an early hunt the preferred element comes from the creatures.
                 // Its rank changes with skill, so quote it close to departure.
@@ -84,7 +94,7 @@ internal static class DailyHuntReadiness
             }
 
             // An unchecked early hunt reaches NotReady only after its timer, band and route pass.
-            if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt) continue;
+            if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt || Swings(state)) continue;
             if (hunt.CompanionWcid is not null && opens > level + 1) continue;
             foreach (var line in Missing(hunt, state, spells, ladder.RequiredCastChance()))
             {
@@ -95,7 +105,7 @@ internal static class DailyHuntReadiness
             // shop about the same lines by their scroll names. It checks cover and usable upgrades.
             foreach (var name in ProtectionLines(hunt))
             {
-                var line = RungGateRule.LineOf(BuffProfiles.Climber, name);
+                var line = RungGateRule.LineOf(state.Policy.Role.Buffs, name);
                 if (!state.Self.Spellbook.Knows(line.Spells[hunt.SpellLevel - 1].Id))
                 {
                     needs.Add(new DailySpell(task.Key, line.DatRoot, hunt.SpellLevel, opens));
@@ -148,8 +158,38 @@ internal static class DailyHuntReadiness
             return $"she needs a reliable {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher";
         }
 
-        return ProtectionRefusal(hunt, cycle, now) ??
-            (hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
+        return Swings(state)
+            ? LastingRefusal(hunt, state, cycle, now, spells) ?? SwingRefusal(state, now, target, hunt.CompanionWcid)
+            : ProtectionRefusal(hunt, cycle, now) ?? (hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
+    }
+
+    private static string? SwingRefusal(GameState state, double now, uint? target, uint? companion) =>
+        target is { } id && Bestiary.Find(id) is { } kind && OutfitScoreDesk.For(state).Rating?.Tables is { } tables
+            ? SwingRefusal(HerSheetLive.FromState(state, tables.Tables, now), kind, companion is { } beside ? Bestiary.Find(beside) : null, tables)
+            : "she needs a fight estimate for the hunt";
+
+    /// <summary>What the rating says of the swing in hand against two of the hunt's creature, and the other kind of a mixed hunt beside them: the group a caster's mixed hunt is judged by.</summary>
+    internal static string? SwingRefusal(HerSheet him, CreatureCapabilities kind, CreatureCapabilities? other, RatingTables tables)
+    {
+        Span<GroupMember> pack = other is null
+            ? [GroupMember.Of(him, kind, tables.Times, tables.Paces, 2)]
+            : [GroupMember.Of(him, kind, tables.Times, tables.Paces, 2), GroupMember.Of(him, other, tables.Times, tables.Paces)];
+        foreach (var m in pack)
+        {
+            if (!m.Rating.Rated)
+            {
+                return $"no figure is known of a swing at the {m.Kind.Identity.Name}";
+            }
+
+            if (!CanLand(m.Rating.Best.LandChance, life: 1)) // nothing opens a swing's fight
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"a swing lands on the {m.Kind.Identity.Name} {m.Rating.Best.LandChance:P1} of the time, too rarely for the hunt");
+            }
+        }
+
+        var risk = RatedSpotHer.Unbeatable(him, pack, tables.Times, tables.Paces).DeathTailHealed;
+        return risk <= GroundPickRule.DeathBar ? null
+            : string.Create(CultureInfo.InvariantCulture, $"the hunt's group carries a {risk:P1} chance of death even with healing");
     }
 
     private static string? MixedRefusal(GameState state, double now, uint? target, uint companion)
@@ -191,12 +231,41 @@ internal static class DailyHuntReadiness
                 return $"she needs {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher in effect";
             }
 
-            if (double.IsNaN(line.Remaining) || line.Remaining < hunt.ProtectionSeconds)
+            if (EndsEarly(hunt, line.Remaining))
             {
-                return string.Create(CultureInfo.InvariantCulture, $"she needs {name} to last another {Math.Ceiling(hunt.ProtectionSeconds / 60.0)} minutes");
+                return Lasting(hunt, name);
             }
         }
 
         return null;
     }
+
+    /// <summary>One who swings is asked for no protection by name: his own pass casts only what takes something off a blow, and the rating counts what stands on him, his own lines and the buff bot's alike. All of it must last.</summary>
+    private static string? LastingRefusal(EarlyHunt hunt, GameState state, BuffCycle cycle, double now, IReadOnlyDictionary<uint, SpellInfo> spells)
+    {
+        var lines = new List<BuffCycle.LineState>();
+        cycle.ReadLines(now, lines); // the lines he knows, those on his armour among them
+        foreach (var line in lines)
+        {
+            if (line.Active && EndsEarly(hunt, line.Remaining))
+            {
+                return Lasting(hunt, line.Line.Name);
+            }
+        }
+
+        foreach (var line in state.Policy.Role.Buffs.Lines)
+        {
+            if (spells.TryGetValue(line.Spells[0].Id, out var spell) && EffectRules.TryInEffectOf(state.Self.Qualities, spell.Category, now, out var on) && EndsEarly(hunt, on.RemainingSeconds(now)))
+            {
+                return Lasting(hunt, line.Name);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool EndsEarly(EarlyHunt hunt, double left) => double.IsNaN(left) || left < hunt.ProtectionSeconds;
+
+    private static string Lasting(EarlyHunt hunt, string line) =>
+        string.Create(CultureInfo.InvariantCulture, $"she needs {line} to last another {Math.Ceiling(hunt.ProtectionSeconds / 60.0)} minutes");
 }

@@ -52,9 +52,10 @@ public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSele
         return quest.Steps.Any(s => s.Kind == QuestStepKind.Kill) ? KillTasks.Contains(quest.Key) : Quests.Allows(quest.Key);
     }
 
-    /// <summary>The quest of <paramref name="key"/> by the run's read, else the catalog's, else null.</summary>
+    /// <summary>The quest of <paramref name="key"/> by the run's read, else that of <paramref name="hers"/>, else null.</summary>
     /// <param name="key">The quest's key.</param>
-    public Quest? Find(string key) => QuestOf?.Invoke(key) ?? QuestCatalog.All.FirstOrDefault(q => q.Key == key);
+    /// <param name="hers">The quests the character is given.</param>
+    public Quest? Find(string key, IReadOnlyList<Quest> hers) => QuestOf?.Invoke(key) ?? hers.FirstOrDefault(q => q.Key == key);
 }
 
 /// <summary>
@@ -79,6 +80,7 @@ public static partial class SteerPicture
         var level = AutopilotHostLogic.LevelOf(session);
         var packKnown = state.Self.Inventory.IsKnown;
         var held = HeldCounter(state);
+        var hers = QuestCatalog.For(state.Policy.Role);
 
         w.WriteBoolean("timers_known", timers is not null);
         w.WriteBoolean("run", run is not null);
@@ -87,17 +89,17 @@ public static partial class SteerPicture
         w.WriteBoolean("pack_known", packKnown);
         if (run?.Running is { } now)
         {
-            var quest = run.Find(now.Key);
+            var quest = run.Find(now.Key, hers);
             w.WriteStartObject("running");
             w.WriteString("key", now.Key);
-            w.WriteBoolean("in_catalog", QuestCatalog.All.Any(q => q.Key == now.Key));
+            w.WriteBoolean("in_catalog", hers.Any(q => q.Key == now.Key));
             if (quest is null)
             {
                 w.WriteNull("progress");
             }
             else
             {
-                WriteProgress(w, quest, now, timers, packKnown, held);
+                WriteProgress(w, session.State, quest, now, timers, packKnown, held);
             }
 
             w.WriteEndObject();
@@ -108,7 +110,7 @@ public static partial class SteerPicture
         }
 
         w.WriteStartArray("quests");
-        foreach (var quest in QuestCatalog.All.OrderBy(q => q.Key, StringComparer.Ordinal))
+        foreach (var quest in hers.OrderBy(q => q.Key, StringComparer.Ordinal))
         {
             var entry = timers?.Get(quest.Key);
             w.WriteStartObject();
@@ -155,7 +157,7 @@ public static partial class SteerPicture
 
             var running = run?.Running is { } r && r.Key == quest.Key ? r : (QuestRunningNow?)null;
             w.WriteBoolean("running", running is not null);
-            WriteProgress(w, quest, running, timers, packKnown, held);
+            WriteProgress(w, session.State, quest, running, timers, packKnown, held);
             WriteMaterialsHeld(w, quest, packKnown, held, running is not null);
             w.WriteEndObject();
         }
@@ -167,7 +169,7 @@ public static partial class SteerPicture
     /// <c>progress</c>: for the quest running, the step its run is at (<c>at</c> <c>running</c>), or, between its steps and for a quest not running, the step a run would start at from what she holds (<c>at</c> <c>resume</c>,
     /// <see cref="QuestResume.From"/>) when that is past the file's start and the quest is not done for good. Null otherwise. A hunt-until step adds <c>hunt</c>: the held count and the target.
     /// </summary>
-    private static void WriteProgress(Utf8JsonWriter w, Quest quest, QuestRunningNow? running, QuestTimers? timers, bool packKnown, Func<uint, int> held)
+    private static void WriteProgress(Utf8JsonWriter w, GameState state, Quest quest, QuestRunningNow? running, QuestTimers? timers, bool packKnown, Func<uint, int> held)
     {
         int index;
         string at;
@@ -193,8 +195,8 @@ public static partial class SteerPicture
         w.WriteNumber("step", index);
         w.WriteNumber("of", steps.Count);
         w.WriteString("kind", step is null ? null : QuestStepKinds.Word(step.Kind));
-        w.WriteString("what", step?.What);
-        w.WriteString("why", why);
+        WriteSentence(w, state, "what", step?.What);
+        WriteSentence(w, state, "why", why);
         if (step is { Kind: QuestStepKind.HuntUntil, Item.Wcid: { } item })
         {
             w.WriteStartObject("hunt");
@@ -291,7 +293,7 @@ public static partial class SteerPicture
     private static void WriteChests(Utf8JsonWriter w, IGameSessionView session, DateTimeOffset utc, QuestTimers? timers, SteerRun? run)
     {
         var state = session.State;
-        var house = state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
+        var house = VillaReads.OwnedVilla(state);
         WriteNullable(w, "house_id", house?.HouseId);
         if (house is null)
         {
@@ -300,7 +302,7 @@ public static partial class SteerPicture
             return;
         }
 
-        var materials = run?.Materials ?? QuestMaterials.Of(QuestCatalog.All.Where(q => timers is null || QuestMaterials.StillToRun(q, timers)));
+        var materials = run?.Materials ?? QuestMaterials.Of(QuestCatalog.For(state.Policy.Role).Where(q => timers is null || QuestMaterials.StillToRun(q, timers)));
         w.WriteString("materials_from", run?.Materials is null ? "catalog" : "run");
         var memory = VillaChestMemory.For(state);
         var now = session.Clock.Now;
@@ -386,38 +388,43 @@ public static partial class SteerPicture
     });
 
     /// <summary>
-    /// <c>goals</c>: the run's target level, its finish goals, and where the villa and the Atlan wand stand. The villa reads the house status (<c>owned</c>, <c>not-owned</c>, <c>unknown</c> before an answer); the wand reads her quest
+    /// <c>goals</c>: the run's target level, its finish goals, and where the villa and the Atlan weapon of her ladder stand (<c>wand</c>, a swordsman's <c>sword</c>). The villa reads the house status (<c>owned</c>, <c>not-owned</c>, <c>unknown</c> before an answer); the wand reads her quest
     /// timers (<c>done</c>), the quest running now (<c>running</c> at its step), her pack (<c>resumable</c> at the step a run would start at) or <c>not-started</c>; <c>unknown</c> while neither the timers nor the pack can say.
     /// </summary>
     private static void WriteGoals(Utf8JsonWriter w, IGameSessionView session, SteerRun? run, QuestTimers? timers)
     {
         var state = session.State;
         w.WriteStartObject("goals");
+        var role = state.Policy.Role;
+        FinishGoals? asked = run is null ? null : FinishRule.For(run.Finish, role);
         WriteNullable(w, "target_level", run is { StopLevel: > 0 } ? run.StopLevel : null);
         w.WriteString("finish", run is null ? null : FinishRule.Text(run.Finish));
 
         w.WriteStartObject("villa");
-        WriteAsked(w, run, FinishGoals.Villa);
+        WriteAsked(w, asked, FinishGoals.Villa);
         w.WriteString("state", state.HouseStatus switch
         {
             HouseOwnership.Owned => "owned",
             HouseOwnership.None => "not-owned",
             _ => "unknown",
         });
-        WriteNullable(w, "house_id", state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16)?.HouseId : null);
+        WriteNullable(w, "house_id", VillaReads.OwnedVilla(state)?.HouseId);
         w.WriteEndObject();
 
-        w.WriteStartObject("wand");
-        WriteAsked(w, run, FinishGoals.Wand);
-        var wand = run?.Find(FinishRule.WandKey) ?? QuestCatalog.All.FirstOrDefault(q => q.Key == FinishRule.WandKey);
+        var weapon = FinishRule.WeaponOf(role);
+        w.WriteStartObject(FinishRule.Name(weapon));
+        WriteAsked(w, asked, weapon);
+        var hers = QuestCatalog.For(role);
+        var errand = FinishRule.ErrandOf(weapon, hers);
+        var wand = errand is null ? null : run?.Find(errand.Key, hers) ?? errand;
         var held = HeldCounter(state);
-        var running = run?.Running is { } r && r.Key == FinishRule.WandKey ? r : (QuestRunningNow?)null;
+        var running = run?.Running is { } r && r.Key == wand?.Key ? r : (QuestRunningNow?)null;
         var packKnown = state.Self.Inventory.IsKnown;
         var resumeAt = wand is not null && packKnown ? QuestResume.From(wand, held).Step : (int?)null;
         (string word, int? step) = wand switch
         {
             null => ("unknown", null),
-            _ when timers?.Get(FinishRule.WandKey) is { Completions: > 0 } => ("done", null), // a once-only ladder errand: done for good
+            _ when timers?.Get(wand.Key) is { Completions: > 0 } => ("done", null), // a once-only ladder errand: done for good
             _ when running is { } now => ("running", now.Step ?? resumeAt),
             _ when resumeAt is > 0 => ("resumable", resumeAt),
             _ when timers is not null && packKnown => ("not-started", null),
@@ -428,24 +435,24 @@ public static partial class SteerPicture
         WriteNullable(w, "of", wand?.Steps.Count);
         var at = step is { } i && wand is not null && i < wand.Steps.Count ? wand.Steps[i] : null;
         w.WriteString("kind", at is null ? null : QuestStepKinds.Word(at.Kind));
-        w.WriteString("what", at?.What);
+        WriteSentence(w, state, "what", at?.What);
         w.WriteEndObject();
 
         w.WriteStartObject("turn_ins");
-        WriteAsked(w, run, FinishGoals.TurnIns);
+        WriteAsked(w, asked, FinishGoals.TurnIns);
         w.WriteEndObject();
         w.WriteEndObject();
     }
 
-    private static void WriteAsked(Utf8JsonWriter w, SteerRun? run, FinishGoals goal)
+    private static void WriteAsked(Utf8JsonWriter w, FinishGoals? asked, FinishGoals goal)
     {
-        if (run is null)
+        if (asked is not { } goals)
         {
             w.WriteNull("asked");
         }
         else
         {
-            w.WriteBoolean("asked", run.Finish.HasFlag(goal));
+            w.WriteBoolean("asked", goals.HasFlag(goal));
         }
     }
 }

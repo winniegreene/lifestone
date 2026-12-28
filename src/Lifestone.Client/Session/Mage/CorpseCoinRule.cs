@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -56,6 +57,17 @@ public static partial class CorpseCoinRule
     /// <param name="cell">The corpse's cell.</param>
     public static bool SafeOnHuntCell(HuntingGround? ground, uint cell)
         => ground is { CorpseFetch: null } && ground.InLandblocks(cell) && (ground.Hunt is null || (!ground.Hunt.KeepOut.Contains(cell) && !ground.Hunt.DropBack.Contains(cell)));
+
+    /// <summary>
+    /// Whether a trip for what the corpse holds may walk to its cell: a cell on the ground's list (<see cref="Safe"/>), a hunted one on a ground without a list (<see cref="SafeOnHuntCell"/>), or, for a ladder with
+    /// <see cref="LadderCorpseCoin.HuntedCells"/>, any cell of the ground outside its keep-out. The lists were measured for the war mage's fights; a fighter dies where his own rating sent him to hunt. A drop-back cell counts for
+    /// him: it is held out only after deaths to big packs, and his body still lies there.
+    /// </summary>
+    /// <param name="rule">The ladder's values.</param>
+    /// <param name="ground">The ground that holds the corpse, or null.</param>
+    /// <param name="cell">The corpse's cell.</param>
+    public static bool SafeForTrip(LadderCorpseCoin rule, HuntingGround? ground, uint cell)
+        => Safe(ground, cell) || SafeOnHuntCell(ground, cell) || (rule.HuntedCells && ground is not null && ground.InLandblocks(cell) && (ground.Hunt is null || !ground.Hunt.KeepOut.Contains(cell)));
 
     /// <summary>The answer (see the class).</summary>
     /// <param name="ask">What is known.</param>
@@ -115,7 +127,12 @@ public static partial class CorpseCoinRule
             return new(false, ask.Gate.Reason); // a shut gate speaks first (AY: a shut gate means no fetch, whatever the cell)
         }
 
-        return Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
+        if (ask.Quest is { } walk)
+        {
+            return walk.RoundLeft >= walk.RoundSeconds ? new(true, need) : new(false, DeathLegVerdict.TripAbortRoundShort); // no ground holds a quest's own place: what the quest asks of its walk there is asked of this one
+        }
+
+        return SafeForTrip(ask.Rule, ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
     }
 
     /// <summary>The trip decision on one log line, with every input.</summary>
@@ -124,12 +141,25 @@ public static partial class CorpseCoinRule
     public static string TripLine(in CorpseTripAsk ask, CorpseCoinAnswer answer)
     {
         var c = CultureInfo.InvariantCulture;
-        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}) -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
+        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(SafeForTrip(ask.Rule, ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}){(ask.Quest is { } walk ? string.Create(c, $" quest_round={walk.RoundLeft:0}/{walk.RoundSeconds}") : string.Empty)} -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
     }
 
     /// <summary>
-    /// True when ACE's drop line (<c>CalculateDeathItems</c>, Player_Death.cs) names an item a quest of the catalog hands over or fetches: its done item, or the item of a give, pick-up, combine, apply or hunt-until step.
-    /// The line names items by name only, so the catalog's item names are the one quest-item list there is.
+    /// The quests whose items make a corpse worth its trip for a character of <paramref name="role"/>: the item any quest ends with, and the items the steps of one still to run hand over or fetch. The Academy's full route is left out:
+    /// its armour (Leather Gauntlets, Leather Leggings, Leather Cap) is ordinary loot by those names too, and nothing drops on a corpse at the levels it is run at (ACE's <c>Player_Death.cs</c> GetNumItemsDropped: none at 10 and under).
+    /// </summary>
+    /// <param name="role">The role whose quests count.</param>
+    /// <param name="timers">The character's quest timers, or null when not known: then every quest of the role counts as still to run.</param>
+    public static IEnumerable<Quest> QuestsWanted(CharacterRole role, QuestTimers? timers)
+    {
+        var open = QuestCatalog.For(role).Where(q => timers is null || QuestMaterials.StillToRun(q, timers)).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+        return QuestCatalog.All.Where(q => q.Key != Scenarios.Journey.AcademyStation.FullRouteKey).Select(q => open.Contains(q.Key) ? q : q with { Steps = [] });
+    }
+
+    /// <summary>
+    /// True when ACE's drop line (<c>CalculateDeathItems</c>, Player_Death.cs) names an item of one of the <paramref name="quests"/>: its done item, or the item of a give, pick-up, combine, apply or hunt-until step. The line names items
+    /// by name only, so the catalog's item names are the one quest-item list there is. An item is named by its whole name ("your Long Leather Gauntlets" is no Leather Gauntlets); a stack by its count and ACE's plural, which the
+    /// catalog does not hold, so in a stack the name is looked for inside.
     /// </summary>
     /// <param name="lostLine">The drop line's text, or null.</param>
     /// <param name="quests">The quests whose items count.</param>
@@ -140,20 +170,38 @@ public static partial class CorpseCoinRule
             return false;
         }
 
-        foreach (var quest in quests)
-        {
-            var names = quest.Steps
+        var lost = LostItems(lostLine);
+        return quests.SelectMany(quest => quest.Steps
                 .Where(st => st.Kind is QuestStepKind.Give or QuestStepKind.PickUp or QuestStepKind.Combine or QuestStepKind.Apply or QuestStepKind.HuntUntil)
                 .Select(st => st.Item?.Name)
-                .Append(quest.Done.Item?.Name);
-            if (names.Any(n => !string.IsNullOrEmpty(n) && lostLine.Contains(n, StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
+                .Append(quest.Done.Item?.Name))
+            .Any(n => !string.IsNullOrEmpty(n) && (n.Contains(LostSeparator, StringComparison.Ordinal)
+                ? lostLine.Contains(n, StringComparison.OrdinalIgnoreCase)
+                : lost.Any(i => i.Stack ? i.Name.Contains(n, StringComparison.OrdinalIgnoreCase) : string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    private const string LostSeparator = ", "; // DropMessage joins with it, the last item after ", and " and each but coin after "your "; a name that holds it is looked for whole
+
+    /// <summary>The items of the line as its message names them (Player_Death.cs DropMessage): a stack with its count, a single item by its name alone.</summary>
+    private static List<(string Name, bool Stack)> LostItems(string line)
+    {
+        var text = line.StartsWith(LostPrefix, StringComparison.OrdinalIgnoreCase) ? line[LostPrefix.Length..] : line;
+        var items = new List<(string, bool)>();
+        foreach (var part in text.TrimEnd('!', ' ').Split(LostSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var item = part.StartsWith("and ", StringComparison.Ordinal) ? part[4..] : part;
+            item = item.StartsWith("your ", StringComparison.Ordinal) ? item[5..] : item;
+            var count = StackCount().Match(item);
+            items.Add(count.Success ? (item[count.Length..], true) : (item, false));
         }
 
-        return false;
+        return items;
     }
+
+    private const string LostPrefix = "You've lost ";
+
+    [GeneratedRegex(@"^\d[\d,]* ")]
+    private static partial Regex StackCount();
 
     [GeneratedRegex(@"\b(\d[\d,]*) Pyreals?\b")]
     private static partial Regex CoinText();
@@ -171,4 +219,10 @@ public static partial class CorpseCoinRule
 /// <param name="Ground">The ground that holds the corpse, or null.</param>
 /// <param name="Gate">The rung owner's answer for that ground.</param>
 /// <param name="Coin">The coin ACE's line says she lost, or null when the line names none.</param>
-public readonly record struct CorpseTripAsk(LadderCorpseCoin Rule, int WornMissing, bool CasterKept, bool KitLost, bool QuestItemLost, long? ItemValue, bool Unread, uint Cell, HuntingGround? Ground, CorpseRunAnswer Gate, long? Coin = null);
+/// <param name="Quest">For a corpse in a place only a quest's own travel reaches, the quest's walk there; else null.</param>
+public readonly record struct CorpseTripAsk(LadderCorpseCoin Rule, int WornMissing, bool CasterKept, bool KitLost, bool QuestItemLost, long? ItemValue, bool Unread, uint Cell, HuntingGround? Ground, CorpseRunAnswer Gate, long? Coin = null, CorpseQuestWalk? Quest = null);
+
+/// <summary>A quest's walk to a place only its own travel reaches (<see cref="Travel.TravelRoutes.OfQuests"/>).</summary>
+/// <param name="RoundSeconds">The most of the buff bot's round any step of the quest asks for there (<see cref="QuestStep.RoundSeconds"/>); 0 when none asks.</param>
+/// <param name="RoundLeft">The seconds every line of the round still stands.</param>
+public readonly record struct CorpseQuestWalk(int RoundSeconds, double RoundLeft);

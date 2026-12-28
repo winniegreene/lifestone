@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -269,6 +270,17 @@ public sealed record QuestStep
     /// <summary>Item 5: a recall's spell id (above 0), or null on the other kinds.</summary>
     public uint? Spell { get; init; }
 
+    /// <summary>True for a recall that is only the way home, by Lifestone Recall: a role whose way home is /lifestone sends that in its place (<see cref="Mage.CharacterRole.HomeByCommand"/>).</summary>
+    public bool Home { get; init; }
+
+    /// <summary>True when a character of <paramref name="role"/> makes this recall with /lifestone, so it asks for no spell.</summary>
+    /// <param name="role">The role.</param>
+    public bool GoesByCommand(Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return Home && role.HomeByCommand;
+    }
+
     /// <summary>Item 5: a confirm's answer (true for the file's <c>yes</c>, false for <c>no</c>), or null on the other kinds.</summary>
     public bool? Answer { get; init; }
 
@@ -331,6 +343,17 @@ public sealed record QuestStep
 
     /// <summary>A pick-up from a chest only (the file's <c>burden</c>): the piece's burden from the world database, so the take is decided before the key is used; null when the file names none.</summary>
     public int? Burden { get; init; }
+
+    /// <summary>
+    /// A pick-up from a creature only (the file's <c>respawn_seconds</c>): how long after its death the server makes it again at the latest. The thing is taken from its corpse when it lies dead already, and she waits this long for it when
+    /// it is gone. Null when the file names none: the creature has to stand there.
+    /// </summary>
+    public int? RespawnSeconds { get; init; }
+
+    /// <summary>
+    /// A go step only (the file's <c>round_seconds</c>): the least seconds the buff bot's round must have left on her before this walk, because what stands on the way is beaten only under the round. Null: the walk asks for none.
+    /// </summary>
+    public int? RoundSeconds { get; init; }
 
     /// <summary>A go or unlock step only (the file's <c>traps</c>): the trap plates the route check meets on its walk and the stop it prices after each, or null.</summary>
     public IReadOnlyList<QuestTrap>? Traps { get; init; }
@@ -427,6 +450,34 @@ public sealed record Quest
     /// <summary>True (the file's optional <c>needs_exit</c>) when the way out of the dungeon must be its own exit portal, so <c>--quest-exit-recall</c> never replaces it with a recall.</summary>
     public bool NeedsExit { get; init; }
 
+    /// <summary>The locked doors of the quest's dungeons, each with the key that fits it (the file's optional <c>locked_doors</c>): a walk opens a door whose key she holds and goes round the others (<see cref="Movement.Wayfinding.LockedDoors"/>).</summary>
+    public IReadOnlyList<Movement.Wayfinding.LockedDoor> LockedDoors { get; init; } = [];
+
+    /// <summary>
+    /// True for an errand of keys and locked doors: each step's thing is fetched only while it is missing, so a run goes on where the last one stood (docs/session.md section 58). A key used up or lost with a body is fetched again; the
+    /// done item held is the quest done.
+    /// </summary>
+    public bool FetchesWhatIsMissing => LockedDoors.Count > 0;
+
+    /// <summary>What <paramref name="step"/>, a go of such an errand, leads to when she holds it already, so the walk is not made; null when the walk is made.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public QuestThing? FetchedAlready(QuestStep step, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(held);
+        return FetchesWhatIsMissing && step.Kind == QuestStepKind.Go && step.Index + 1 < Steps.Count
+            && Steps[step.Index + 1] is { Kind: QuestStepKind.PickUp, Item: { Wcid: { } wcid } thing } && held(wcid) > 0 ? thing : null;
+    }
+
+    /// <summary>The walks such an errand still has to make, by what she holds, in the file's order; none for any other quest.</summary>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public IEnumerable<QuestStep> WalksLeft(Func<uint, int> held) =>
+        FetchesWhatIsMissing ? Steps.Where(s => s.Kind == QuestStepKind.Go && FetchedAlready(s, held) is null) : [];
+
+    /// <summary>The places and portals only this quest needs, as the travel file writes them (the file's optional <c>travel</c>), or null. The routes of a role hold those of the quests it is given (<see cref="Travel.TravelRoutes.For"/>).</summary>
+    public string? Travel { get; init; }
+
     /// <summary>Where the values come from;the facts not established are named <c>TODO(name): ...</c> entries (<see cref="Todos"/>).</summary>
     public required IReadOnlyList<string> Sources { get; init; }
 
@@ -436,8 +487,20 @@ public sealed record Quest
     /// <summary>The skill an ordered run of the quest needs, trained and raised at its start (the file's optional <c>needs_skill</c>), or null.</summary>
     public QuestSkillNeed? NeedsSkill { get; init; }
 
+    /// <summary>What a character must be able to do for the quest that its steps and its ladder do not say (the file's optional <c>for</c>), or null (<see cref="QuestOffer"/>).</summary>
+    public QuestFor? For { get; init; }
+
+    /// <summary>True when the file takes steps of another quest's file (<c>steps_of</c>).</summary>
+    internal bool SharesSteps { get; init; }
+
     /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
     public QuestDowngrade? Downgrades { get; init; }
+
+    /// <summary>A specialize quest's skill (<see cref="SpecializeSkills"/>), or null: no file sets it; the template does.</summary>
+    public QuestSpecialize? Specializes { get; init; }
+
+    /// <summary>The skill a warden's gem changes in this quest, down or up, or null.</summary>
+    public QuestSkillGem? SkillGem => (QuestSkillGem?)Downgrades ?? Specializes;
 
     /// <summary>A run of steps that must end within a time (the file's optional <c>timed_part</c>), or null.</summary>
     public QuestTimedPart? TimedPart { get; init; }
@@ -554,11 +617,23 @@ public sealed record QuestSupply(uint Wcid, string Name, int Under, string Sourc
     public bool Short(Func<uint, int> held) => (held ?? throw new ArgumentNullException(nameof(held)))(Wcid) < Under;
 }
 
-/// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): the made item's base skill to wield it.</summary>
+/// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): what the made item asks of its wielder, a base skill, a level or both.</summary>
 /// <param name="Wcid">The item that asks it.</param>
-/// <param name="Skill">ACE's skill id (WieldSkillType, PropertyInt 159).</param>
-/// <param name="Base">The base skill it asks (WieldDifficulty, PropertyInt 160).</param>
-public sealed record QuestWield(uint Wcid, uint Skill, uint Base);
+/// <param name="Skill">ACE's skill id (WieldSkillType, PropertyInt 159), or 0 when it asks a level alone.</param>
+/// <param name="Base">The base skill it asks (WieldDifficulty, PropertyInt 160), or 0 when it asks a level alone.</param>
+public sealed record QuestWield(uint Wcid, uint Skill, uint Base)
+{
+    /// <summary>The level it asks (WieldRequirements 7, Level: <c>Player_Inventory.cs</c> 2181-2186 @95ef426d), or null.</summary>
+    public int? Level { get; init; }
+}
+
+/// <summary>
+/// Whom a quest is for, by what the character can do and never by a name (the file's <c>for</c>; docs/session.md section 58, "Whom a quest is for"). It says only what the steps and the ladder do not (<see cref="QuestOffer"/>).
+/// </summary>
+/// <param name="Attack">The attack its hunts and its reward are made for, or null when any will do.</param>
+/// <param name="Skills">ACE's ids of the skills its reward asks for.</param>
+/// <param name="Source">Where the two come from.</param>
+public sealed record QuestFor(RoleAttack? Attack, IReadOnlyList<uint> Skills, string Source);
 
 /// <summary>
 /// A quest's hunt (the file's <c>hunt</c>; docs/session.md section 80, "A hunt in the quest's dungeon"): while a step runs with her body in <paramref name="Landblock"/>, she shoots every living creature she sees there, not only

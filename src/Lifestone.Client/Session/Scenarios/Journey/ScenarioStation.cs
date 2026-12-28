@@ -45,7 +45,7 @@ public static class StationPreconditions
             return "stamina";
         }
 
-        if (Below(q, MageTemplate.MaxMana, needs.MinManaPercent))
+        if (state.Policy.Role.CastsInTheField && Below(q, MageTemplate.MaxMana, needs.MinManaPercent))
         {
             return "mana";
         }
@@ -287,7 +287,7 @@ public sealed class ScenarioStation(string name, StationNeeds needs, Func<Journe
 
             var hostiles = HostileReach.CountWithin(session, FightScenario.PackPeakReachMetres);
             if (hostiles > 0 && miss == "health" && station._fightGuard?.Invoke(session.State) is { } guard
-                && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) && healthMax > 0)
+                && OwnHealthSpent.TryLevels(session, out var health, out var healthMax) && healthMax > 0)
             {
                 // M6 14 precond (the coordinator's amendment): a fight station with a hostile near does not sit down to heal and does not end: over its own guard's line the fight starts and its guard heals in combat; under it the
                 // station ends by name and the survival layer above it decides.

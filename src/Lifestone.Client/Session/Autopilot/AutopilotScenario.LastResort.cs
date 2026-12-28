@@ -121,7 +121,8 @@ public sealed partial class AutopilotScenario
         why = string.Empty;
         var state = session.State;
         var account = _options.Buff?.AccountName;
-        if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell)
+        if (state.Policy.Role.HomeByCommand
+            || !state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell)
             || !_context.Spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var info)
             || LevelFloor.HeldForAccount(state, info.School, account) is not { } held
             || !LevelFloor.ShortComponent(held, info, out var need, out var shortWeenie, out _, account)
@@ -138,9 +139,9 @@ public sealed partial class AutopilotScenario
     /// <summary>A way home that would cast a recall she has not the components for is <c>/lifestone</c> instead; null: not this case. A refused command is sent again, as often as a recall is recast on a fizzle.</summary>
     private ScenarioStatus? LifestoneForMissingRecall(string walk)
     {
-        if (_session is not { } session)
+        if (_session is not { } session || session.State.Policy.Role.HomeByCommand)
         {
-            return null;
+            return null; // his way home is the command as it is, and its station asks first whether his health lasts it
         }
 
         // The command goes to the sanctuary set by Use. A spell link is

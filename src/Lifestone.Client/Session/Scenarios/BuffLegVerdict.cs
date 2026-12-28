@@ -139,7 +139,8 @@ public static class BuffLegVerdict
 
         var active = best?.Active ?? 0;
         var wanted = best?.Wanted ?? 0;
-        if (best is null || wanted == 0 || (active < wanted && !EndsWithWhatStands(best, scenario.UnattendedEnd)))
+        var ends = best is not null && EndsWithWhatStands(best, scenario.UnattendedEnd);
+        if (best is null || (wanted == 0 ? best.CastsItsAttack || !ends : active < wanted && !ends)) // a role that swings may have no line to want: the autopilot's own pass of its is then done, and the station's log says 0 of 0
         {
             problems.Add(string.Create(CultureInfo.InvariantCulture, $"buffs={active}/{wanted} (every wanted line active expected)"));
         }

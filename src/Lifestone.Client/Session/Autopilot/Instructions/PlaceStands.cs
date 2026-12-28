@@ -190,10 +190,11 @@ public static class PlaceStands
     {
         // Per weenie: its first name, and its stand (a go step to it with a place first, else the go before a use or give naming it).
         var seen = new List<uint>();
+        var onRoutes = new HashSet<uint>(); // named by a quest that keeps to the travel file's places
         var names = new Dictionary<uint, string>();
         var direct = new Dictionary<uint, (QuestPlace Place, string Source)>();
         var before = new Dictionary<uint, (QuestPlace Place, string Source)>();
-        foreach (var quest in QuestCatalog.All)
+        foreach (var quest in QuestCatalog.AllCited)
         {
             QuestStep? lastGo = null;
             foreach (var step in quest.Steps)
@@ -203,6 +204,11 @@ public static class PlaceStands
                     if (names.TryAdd(wcid, target.Name))
                     {
                         seen.Add(wcid);
+                    }
+
+                    if (quest.Travel is null)
+                    {
+                        onRoutes.Add(wcid);
                     }
 
                     var at = string.Create(CultureInfo.InvariantCulture, $"quests/{quest.Key}.json $.steps[{step.Index}] ({QuestStepKinds.Word(step.Kind)}) '{target.Name.Trim()}'");
@@ -223,14 +229,14 @@ public static class PlaceStands
             }
         }
 
-        // Two weenies of one slug carry their weenie in the key, so a key names one thing.
-        var slugs = seen.GroupBy(w => Slug(names[w])).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        // Two weenies of one slug carry their weenie in the key, so a key names one thing. A thing in a quest's own places (Quest.Travel), where no order's route goes, leaves the plain key to its namesake elsewhere.
+        var slugs = seen.GroupBy(w => Slug(names[w])).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.Where(onRoutes.Contains).ToList(), StringComparer.Ordinal);
         var list = new List<TargetListing>(seen.Count);
         foreach (var wcid in seen)
         {
             var name = names[wcid];
             var suffix = string.Create(CultureInfo.InvariantCulture, $"-{wcid}");
-            var key = slugs.Contains(Slug(name)) ? Slug(name, KeyMax - suffix.Length) + suffix : Slug(name);
+            var key = slugs.TryGetValue(Slug(name), out var namesakes) && !(namesakes is [var only] && only == wcid) ? Slug(name, KeyMax - suffix.Length) + suffix : Slug(name);
             var (place, source) = direct.TryGetValue(wcid, out var d) ? d : before.TryGetValue(wcid, out var b) ? b : (null, string.Create(CultureInfo.InvariantCulture, $"named by a catalog quest step and reached by no go step with a place"));
             var placeKey = place is null ? null : routes.PlaceAt((ushort)(place.Cell >> 16))?.Key;
             list.Add(new TargetListing(key, name.Trim(), wcid, place?.Cell ?? 0, place?.Point, placeKey, source));

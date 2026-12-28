@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
@@ -375,10 +376,10 @@ public sealed class QuestWalkFightBackTests
     [Fact]
     public void The_lane_failure_names_the_body_that_stands_in_it()
     {
-        Assert.Equal(Sneaker, QuestStepLeg.LaneBlockerIn(LaneFailure(Sneaker)));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("door-closed-timeout: door 0x7860204D did not open"));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("no path: npc-in-lane:0x12"));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn(null));
+        Assert.Equal(Sneaker, LaneRead.LaneBlockerIn(LaneFailure(Sneaker)));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn("door-closed-timeout: door 0x7860204D did not open"));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn("no path: npc-in-lane:0x12"));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn(null));
     }
 
     /// <summary>
@@ -413,6 +414,37 @@ public sealed class QuestWalkFightBackTests
         var said = ((IStationSays)run).Said?.Text;
         Assert.Equal("A Drudge Sneaker stood in the only way to Brighteyes: fighting it, then walking on.", said);
         Assert.Null(AutopilotPlain.Jargon(said!));
+    }
+
+    /// <summary>
+    /// The creature in the lane stands where no fight of hers reaches it: past a drop, or out of range. The fight leaves it, and its body is off the plans of the same walk, which would else be refused again for it.
+    /// </summary>
+    [Fact]
+    public void A_creature_in_the_lane_that_no_fight_reaches_is_no_body_on_the_same_walk()
+    {
+        var rig = Rig();
+        rig.Creature(Sneaker, "Drudge Sneaker", 90f, SneakerWcid);
+        var board = rig.R.H.State.Objects.WalkAwareness;
+        board.KeepClearOf([Sneaker]);
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && board.IsKeptClear(Sneaker) ? LaneFailure(Sneaker) : null;
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("walk fight-back 1: 'Drudge Sneaker' 0x800052B9 still stands (the fight left it): its body is off this walk's plans"));
+        Assert.Equal(2, WalksToTheRoom(rig));
+
+        board.KeepClearOf([Sneaker]); // the next fight-back of the walk ends beside it
+        Assert.Equal((false, true), (board.IsKeptClear(Sneaker), Fed()));
+        board.ClearRunPast(); // and another walk begins
+        board.KeepClearOf([Sneaker]);
+        Assert.Equal((true, false), (board.IsKeptClear(Sneaker), Fed()));
+
+        bool Fed() // what a drop or a jump of the walk is told of it (NavRunner.HostileOnHer)
+        {
+            var seen = new List<NavCreature>();
+            new HostileCreatureFeed(rig.R.H.State.Objects, rig.R.H.State.Self.Guid).Fill(NavMap.FromCellFrame(rig.R.H.State.Self.Position!.Value).Global, 200f, seen);
+            return Assert.Single(seen, c => c.Guid == Sneaker).RunPast;
+        }
     }
 
     /// <summary>

@@ -243,6 +243,7 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
     /// <param name="dats">The opened dats.</param>
     public void UseSpellsFrom(Lifestone.Data.Dat.DatSet dats)
     {
+        Dats = dats;
         var host = SpellTableHost.Start(dats, _log, _time);
         _spellHost = host;
         _actions.SpellLookup = host.Find;
@@ -346,6 +347,9 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
 
     /// <inheritdoc/>
     public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable => _skillTable;
+
+    /// <inheritdoc/>
+    public Lifestone.Data.Dat.DatSet? Dats { get; private set; }
 
     /// <summary>Completes when the SpellTable's worker has finished (<see cref="UseSpellsFrom"/>; a completed task without it). Until then a cast's kind is Unknown (M3 1.2 fix R5).</summary>
     public Task SpellTableLoaded => _spellHost?.Loaded ?? Task.CompletedTask;

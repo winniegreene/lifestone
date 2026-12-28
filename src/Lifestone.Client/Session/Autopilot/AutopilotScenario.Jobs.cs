@@ -145,7 +145,7 @@ public sealed partial class AutopilotScenario
             return TaskStop(failed, ok: false, "the quest task's station failed and its one recovery is spent: the run stops by the station's own name");
         }
 
-        if ((TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is not { } quest)
+        if (HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest)
         {
             return TaskStop("failed:quest:" + key + ":not-in-catalog", ok: false, $"the quest task names {key}, which is in no quest file (TODO(m6-task-quest-unknown))");
         }

@@ -6,7 +6,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// What a fight did, counted from the session bus (M3 3.1 s0; plan section 4.7; spec section 5.4, "Combat lines"): the
 /// casts the scenario sent, the spell-damage lines the server wrote for the player's own casts and for what hit the
-/// player, the kills (GameEvent 0x01AD <see cref="PlayerKilledSomething"/>), the melee hits taken (0x01B2) and evades
+/// player, the player's own blows (0x01B1, 0x01B3), the kills (GameEvent 0x01AD <see cref="PlayerKilledSomething"/>), the melee hits taken (0x01B2) and evades
 /// (0x01B4), and the experience gained (the 0x02CF total-experience delta). <see cref="Start"/> subscribes and takes the
 /// baselines; <see cref="Dispose"/> unsubscribes.
 /// </summary>
@@ -26,7 +26,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// and otherwise ignored, never guessed.</para>
 /// <para><b>The killing blow has no line.</b> When a projectile kills, ACE calls <c>OnDeath</c> instead of writing the
 /// damage line (<c>SpellProjectile.cs</c> 857-861), so <see cref="DamageDealt"/> is the damage of the blows that did not
-/// kill; the kill itself is the 0x01AD notice. <see cref="DamageTaken"/> adds the melee damage of the 0x01B2 notices to
+/// kill; the kill itself is the 0x01AD notice. A blow that kills sends no 0x01B1 either (<c>Player.DamageTarget</c>, Player_Combat.cs:157 @95ef426d): <see cref="SwingKills"/> counts those. <see cref="DamageTaken"/> adds the melee damage of the 0x01B2 notices to
 /// the spell damage taken (<see cref="SpellDamageTaken"/>); <see cref="HitsTaken"/> counts the 0x01B2 notices only.</para>
 /// <para><b>Parser.</b> A hand parser over spans (no Regex, no allocation per line): it finds " points with " (or
 /// " points of "), reads the digits before it, and checks the words around them. A kill's text is kept as the string the
@@ -60,11 +60,26 @@ public sealed class FightTally : IDisposable
     /// <summary>The confirmed bolts that exploded on the world with no damage line (M3 4.2 P4).</summary>
     public int WallHits { get; private set; }
 
-    /// <summary>The sum of the points in the player's own spell-damage lines.</summary>
+    /// <summary>The sum of the points in the player's own spell-damage lines, and of his blows (<see cref="SwingDamageDealt"/>).</summary>
     public long DamageDealt { get; private set; }
 
-    /// <summary>How many spell-damage lines the player's casts produced.</summary>
+    /// <summary>How many spell-damage lines the player's casts produced. Blows are not among them.</summary>
     public int DamageLinesDealt { get; private set; }
+
+    /// <summary>The points his blows did: the sum of the 0x01B1 notices. Also in <see cref="DamageDealt"/>.</summary>
+    public long SwingDamageDealt { get; private set; }
+
+    /// <summary>His blows that landed (0x01B1).</summary>
+    public int SwingHits { get; private set; }
+
+    /// <summary>His blows the target evaded (0x01B3).</summary>
+    public int SwingEvades { get; private set; }
+
+    /// <summary>The <see cref="Kills"/> that came while he was swinging: the blow that kills sends no 0x01B1, so a fight of one blow has no damage.</summary>
+    public int SwingKills { get; private set; }
+
+    /// <summary>True when he did anything to anyone: damage, or a kill by a blow.</summary>
+    public bool DealtAnything => DamageDealt > 0 || SwingKills > 0;
 
     /// <summary>How many of those lines were critical hits ("Critical hit! ").</summary>
     public int CriticalsDealt { get; private set; }
@@ -194,6 +209,10 @@ public sealed class FightTally : IDisposable
         WallHits = 0;
         DamageDealt = 0;
         DamageLinesDealt = 0;
+        SwingDamageDealt = 0;
+        SwingHits = 0;
+        SwingEvades = 0;
+        SwingKills = 0;
         CriticalsDealt = 0;
         DrainDealt = 0;
         HarmDealt = 0;
@@ -649,6 +668,11 @@ public sealed class FightTally : IDisposable
     private void OnKill(in PlayerKilledSomething e)
     {
         Kills++;
+        if (_view?.Attack is { Active: true, Swings: > 0 })
+        {
+            SwingKills++;
+        }
+
         LastKillText = e.Text;
         LastKillNamedTarget = !string.IsNullOrEmpty(_targetName) && e.Text is not null && e.Text.Contains(_targetName, StringComparison.OrdinalIgnoreCase);
         if (LastKillNamedTarget)
@@ -663,6 +687,14 @@ public sealed class FightTally : IDisposable
     {
         switch (e.Kind)
         {
+            case CombatEventKind.AttackLanded:
+                SwingHits++;
+                SwingDamageDealt += e.Damage;
+                DamageDealt += e.Damage;
+                break;
+            case CombatEventKind.AttackEvaded:
+                SwingEvades++;
+                break;
             case CombatEventKind.DefenseHit:
                 HitsTaken++;
                 DamageTaken += e.Damage;

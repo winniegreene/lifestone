@@ -25,7 +25,7 @@ public enum FightVerdict
 /// <param name="Kind">The kind.</param>
 /// <param name="Count">How many of the kind.</param>
 /// <param name="Rating">Her bolts on one (<see cref="KindRating"/>).</param>
-/// <param name="Incoming">One's damage on her (<see cref="Rating.Incoming.Of(HerSheet, CreatureCapabilities, CreatureAttackTimes, CreaturePaces, FightExposure?)"/>).</param>
+/// <param name="Incoming">One's damage on her (<see cref="Rating.Incoming.Of(HerSheet, CreatureCapabilities, CreatureAttackTimes, CreaturePaces, FightExposure?, bool)"/>).</param>
 public readonly record struct GroupMember(CreatureCapabilities Kind, int Count, KindRating Rating, Incoming Incoming)
 {
     /// <summary>What the kind casts on itself (<see cref="TargetMagic"/>), which <see cref="Rating"/> was rated with; default for a member rated without it.</summary>
@@ -36,7 +36,8 @@ public readonly record struct GroupMember(CreatureCapabilities Kind, int Count, 
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(times);
-        var magic = TargetMagic.Of(kind, times);
+        ArgumentNullException.ThrowIfNull(her);
+        var magic = TargetMagic.Of(kind, times, strike: her.Swing is not null);
         return new GroupMember(kind, count, KindRating.With(her, kind, in magic), Incoming.Of(her, kind, times, paces)) { Magic = magic };
     }
 }
@@ -100,6 +101,10 @@ public readonly record struct GroupRating(
 
     public const string TailReason = "lost: her mana and her presses do not pay the heals, or the chance of a burst between two heals is over the bar";
 
+    public const string StaminaReason = "lost: the chance is over the bar that his stamina runs out with too many of them left, and a kit gives nothing without it";
+
+    public const string RemedyReason = "lost: what he carries does not hold the heals of the fight";
+
     public const string RaceReason = "lost: the race at the fight's first moment is lost (LosingRace, no trend)";
 
     public const string EmptyReason = "won clean: nothing to fight";
@@ -107,6 +112,23 @@ public readonly record struct GroupRating(
     public const string StartReason = "lost: she starts at or under her retreat line";
 
     public bool Won => Verdict != FightVerdict.Lose;
+
+    /// <summary><see cref="Reason"/> in a reader's words: one who swings has a weapon, stamina and what he carries where a mage has bolts, mana and presses.</summary>
+    /// <param name="her">The sheet the fight was rated on.</param>
+    public string ReasonFor(HerSheet her)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        return her.Swing is null ? Reason : Reason switch
+        {
+            HealsReason => "won with heals: what he carries pays them, and the chance that he dies in it is within the bar",
+            UnkillableReason => "lost: one of them he cannot kill (his weapon does nothing to it, or the armour or shield it may hold is not known)",
+            TailReason => "lost: the chance is over the bar that he dies between two heals of what he carries",
+            _ => Reason,
+        };
+    }
+
+    /// <summary>What the kills leave of his stamina, for one who swings; 0 for one who casts.</summary>
+    public double StaminaLeft { get; init; }
 
     /// <summary>The most kinds a group is ordered on the stack for; a longer group is ordered on the heap.</summary>
     private const int MostKindsOnStack = 32;
@@ -201,6 +223,15 @@ public readonly record struct GroupRating(
             return new GroupRating(FightVerdict.Lose, double.PositiveInfinity, double.PositiveInfinity, 0, 1, 1, 0, double.PositiveInfinity, double.NegativeInfinity, false, trivial, UnkillableReason);
         }
 
+        // one who swings fights on his stamina: the same sums, walked with it (SwingFight)
+        var (his, staminaLeft, healthMax) = (her.Swing, 0.0, (uint)Math.Max(0, her.HealthMax));
+        var (heal, stamina) = (her.Heal, Math.Clamp(start.StaminaShare, 0, 1) * her.StaminaMax);
+        if (his is not null)
+        {
+            heal = his.HealAgainst(all, allVariance, biggest, healthMax);
+            (elapsed, loss, variance, third, staminaLeft) = SwingFight.Walk(her, members, order, stamina);
+        }
+
         // ---- her side: the health above her retreat line with her own regeneration over the fight, and the mana the kills leave
         // her mana from the bar she starts with. What the kills take beyond it she presses for inside the fight (SessionStart.PressSeconds): seconds in which every one of them hits her and no kill comes
         // nearer (the safe side: all of them alive). Her presses are her stamina bar's pool, then the dance with Revitalize Self; a sheet with no press that nets, and no dance, does not pay them
@@ -214,7 +245,7 @@ public readonly record struct GroupRating(
 
         var above = start.Health - (Math.Clamp(start.RetreatShare, 0, 1) * her.HealthMax) + (her.HealthRegen * elapsed);
         var tail = TailMath.SkewedTail(loss, variance, third, above);
-        GroupRating With(FightVerdict verdict, double healed, double casts, bool race, string reason) => new(verdict, elapsed, loss, variance, tail, healed, casts, manaKills, manaLeft, race, trivial, reason);
+        GroupRating With(FightVerdict verdict, double healed, double casts, bool race, string reason) => new(verdict, elapsed, loss, variance, tail, healed, casts, manaKills, manaLeft, race, trivial, reason) { StaminaLeft = staminaLeft };
         if (start.Health <= Math.Clamp(start.RetreatShare, 0, 1) * her.HealthMax)
         {
             return With(FightVerdict.Lose, 1, 0, false, StartReason);
@@ -236,32 +267,48 @@ public readonly record struct GroupRating(
         }
 
         // ---- not clean. The race at the first moment (LosingRace with no trend): every one of them on her, her heal against them, her kills against her health
-        var heal = her.Heal;
         var healSeconds = heal.CastSeconds + her.LoopSeconds;
         var paid = heal.Heal > 0 && (manaLeft >= heal.Mana || !double.IsPositiveInfinity(SessionStart.PressSeconds(her, heal.Mana - manaLeft, 0, 0, pressed, start.StaminaShare)));
-        var race = LosingRace.Forecast(new LosingRaceInput((uint)Math.Max(0, start.Health), all, biggest, heal.PerSecond, healSeconds, RecallWayOut.Seconds)
+        var gain = (heal.Heal * heal.CastChance) - (all * healSeconds);
+        var safe = healthMax * FightOptions.DefaultEmergencySafePercent / 100.0;
+        var kits = default(SwingFight);
+        if (his is not null && gain > 0)
+        {
+            // his kits go beside his swings and take their part of his stamina: the kills' sums are walked with them. While they keep up he holds his line at the least
+            above -= her.HealthRegen * elapsed;
+            kits = SwingFight.Healed(her, members, order, stamina, in heal, start.Health - safe, LineOf(all, healSeconds, healthMax, biggest));
+            (elapsed, loss, variance, third, staminaLeft) = kits;
+            above += her.HealthRegen * elapsed;
+        }
+
+        var input = new LosingRaceInput((uint)Math.Max(0, start.Health), all, biggest, heal.PerSecond, healSeconds, his?.WayHomeSeconds ?? RecallWayOut.Seconds)
         {
             Attackers = count,
             AttackersHealth = health,
             KillPerSecond = elapsed > 0 ? health / elapsed : null,
             HealPaid = paid,
-        });
+        };
+
+        // his way home binds his hands, so he leaves only a fight whose heal does not keep up and that the way home still gets him out of (LosingRace.Decide): a fight he stays in is judged by the chance that he dies
+        var race = his is null ? LosingRace.Forecast(in input) : LosingRace.Decide(input with { WayOutBinds = true, Stamina = SwingFight.Race(her, members, stamina) });
         if (race.Lost)
         {
             return With(FightVerdict.Lose, tail, 0, true, RaceReason);
         }
 
         // ---- the heals her mana pays: each gives its mean heal and costs its seconds, in which every one of them still hits her and no kill comes nearer (the safe side)
-        var gain = (heal.Heal * heal.CastChance) - (all * healSeconds);
         if (!paid || gain <= 0)
         {
             return With(FightVerdict.Lose, tail, 0, false, HealRateReason);
         }
 
+        if (kits.RunsOut > deathBar)
+        {
+            return With(FightVerdict.Lose, kits.RunsOut, kits.Heals, false, StaminaReason);
+        }
+
         // she heals whatever the fight takes beyond her health above the line the emergency heals her back to (FightEmergency's safe line)
-        var healthMax = (uint)Math.Max(0, her.HealthMax);
-        var safe = healthMax * FightOptions.DefaultEmergencySafePercent / 100.0;
-        var casts = Math.Max(0, loss - Math.Max(0, above - safe)) / gain;
+        var casts = his is null ? Math.Max(0, loss - Math.Max(0, above - safe)) / gain : kits.Heals;
 
         // her mana must pay the heals of a fight as bad as the bar allows, not of the mean one: the loss only the bar's share of fights exceed
         var (under, over) = (loss, loss + (LossSpreads * Math.Sqrt(variance)) + 1);
@@ -278,6 +325,11 @@ public readonly record struct GroupRating(
             return With(FightVerdict.Lose, tail, manaLeft / heal.Mana, false, TailReason);
         }
 
+        if (his?.Heals is { } carried && casts + (Math.Max(0, over - Math.Max(loss, above - safe)) / gain) > carried.Uses)
+        {
+            return With(FightVerdict.Lose, tail, carried.Uses, false, RemedyReason);
+        }
+
         casts += all * healPresses / gain;
         pressed += healPresses;
 
@@ -286,6 +338,7 @@ public readonly record struct GroupRating(
         var fizzle = 1 - Math.Clamp(heal.CastChance, 0, 1);
         var (rateNow, varianceNow, thirdNow, burst) = (all, allVariance, allThird, 0.0);
         var (spawnNow, spawnThirdNow) = (allSpawn, allSpawnThird);
+        var (largest, hitsNow) = (his is null ? 0 : biggest, his is null ? 0 : HitsOf(members)); // the line he heals at stands over the largest hit
         foreach (var at in order)
         {
             var m = members[at];
@@ -299,7 +352,15 @@ public readonly record struct GroupRating(
             var bolts = cast > 0 ? m.Rating.Best.SecondsPerKill / cast : 0;
             for (var k = 0; k < n; k++)
             {
-                burst += bolts * Burst(rateNow, varianceNow, thirdNow, cast, fizzle, healSeconds, healthMax, spawnNow, spawnThirdNow);
+                if (his is not null)
+                {
+                    // his fight reads his health at each frame, and a kit goes beside a swing: a chance is one hit that may take him under the line, and his heal after it
+                    cast = hitsNow > 0 ? Math.Min(m.Rating.Best.SecondsPerKill, 1 / hitsNow) : m.Rating.Best.SecondsPerKill;
+                    bolts = m.Rating.Best.SecondsPerKill / cast;
+                    hitsNow -= m.Incoming.HitsPerSecond;
+                }
+
+                burst += bolts * Burst(rateNow, varianceNow, thirdNow, cast, fizzle, healSeconds, healthMax, spawnNow, spawnThirdNow, largest);
                 rateNow -= m.Incoming.PerSecond;
                 varianceNow -= m.Incoming.VariancePerSecond;
                 thirdNow -= m.Incoming.ThirdPerSecond;
@@ -309,19 +370,21 @@ public readonly record struct GroupRating(
         }
 
         // a heal after the first of a row starts under the line: its own seconds, with every one of them on her (the safe side)
-        burst += casts * Burst(all, allVariance, allThird, 0, fizzle, healSeconds, healthMax, allSpawn, allSpawnThird);
+        burst += casts * Burst(all, allVariance, allThird, 0, fizzle, healSeconds, healthMax, allSpawn, allSpawnThird, largest);
 
         // each press is a cast begun at the line like a bolt, with every one of them on her
         var press = SessionStart.PressCastSeconds(her);
-        burst += pressed > 0 && press > 0 ? pressed / press * Burst(all, allVariance, allThird, press, fizzle, healSeconds, healthMax, allSpawn, allSpawnThird) : 0;
+        burst += pressed > 0 && press > 0 ? pressed / press * Burst(all, allVariance, allThird, press, fizzle, healSeconds, healthMax, allSpawn, allSpawnThird, largest) : 0;
         var healed = Math.Min(tail, burst);
-        if (healed > deathBar && oneHit < healthMax * FightOptions.DefaultEmergencyFloorPercent / 100.0)
+        var least = his is null ? healthMax * FightOptions.DefaultEmergencyFloorPercent / 100.0 : LineOf(all, healSeconds, healthMax, largest);
+        if (healed > deathBar && oneHit < least)
         {
             // every bolt begun at the line is the worst case. A fight it refuses is played cast by cast from her health at the start (HealedFight), unless one hit of theirs, with their debuffs on her, can take
             // all the emergency's least line leaves her: her death is then one hit and not a sum, at that hit's rate over the fight's real seconds, which her fills stretch (HerSheet.DrainHealsTodo)
             healed = Math.Min(healed, HealedFight.DeathChance(her, members, order, start.Health, healSeconds, deathBar, pressed));
         }
 
+        healed = Math.Min(1, healed + kits.RunsOut);
         return healed > deathBar ? With(FightVerdict.Lose, healed, casts, false, TailReason) : With(FightVerdict.WinWithHeals, healed, casts, false, HealsReason);
     }
 
@@ -331,7 +394,7 @@ public readonly record struct GroupRating(
     private const double LossSpreads = 12;
 
     /// <summary>True for a kind ACE lets nobody attack (the bestiary's Attackable).</summary>
-    private static bool Shut(in GroupMember m) => m.Kind?.Defence.Attackable == false;
+    internal static bool Shut(in GroupMember m) => m.Kind?.Defence.Attackable == false;
 
     /// <summary>
     /// The chance the hits of a window reach the emergency's line (<see cref="FightEmergency.Line"/> at the fight's own options, <see cref="FightOptions"/>): the health she holds at the least when she starts
@@ -339,14 +402,14 @@ public readonly record struct GroupRating(
     /// each that is not cast, at the chance <paramref name="fizzle"/>. What each spawn rolled (<see cref="Incoming.SpawnVariance"/>, summed over those alive) lasts the whole window: its variance grows
     /// with the window's square.
     /// </summary>
-    private static double Burst(double perSecond, double variancePerSecond, double thirdPerSecond, double before, double fizzle, double healSeconds, uint healthMax, double spawnVariance, double spawnThird)
+    private static double Burst(double perSecond, double variancePerSecond, double thirdPerSecond, double before, double fizzle, double healSeconds, uint healthMax, double spawnVariance, double spawnThird, double largest)
     {
         if (!(perSecond > 0))
         {
             return 0;
         }
 
-        var line = FightEmergency.Line(perSecond, healSeconds, healthMax, FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencyMarginPercent, FightOptions.DefaultEmergencySafePercent);
+        var line = LineOf(perSecond, healSeconds, healthMax, largest);
         var (sum, share) = (0.0, 1.0); // share: the chance the heals so far were all not cast
         for (var heals = 1; heals <= MostFizzles && share > FizzleEnd; heals++)
         {
@@ -366,6 +429,22 @@ public readonly record struct GroupRating(
         }
 
         return sum;
+    }
+
+    /// <summary>The health the emergency heals at with a fight's options; over the <paramref name="largest"/> hit where a hit can be a large share of the health, or 0 to leave it out.</summary>
+    internal static double LineOf(double perSecond, double healSeconds, uint healthMax, double largest) =>
+        FightEmergency.Line(perSecond, healSeconds, healthMax, FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencyMarginPercent, FightOptions.DefaultEmergencySafePercent, largest);
+
+    /// <summary>The hits a second of all of them.</summary>
+    private static double HitsOf(ReadOnlySpan<GroupMember> members)
+    {
+        var hits = 0.0;
+        foreach (var m in members)
+        {
+            hits += Shut(in m) ? 0 : Math.Max(0, m.Count) * m.Incoming.HitsPerSecond;
+        }
+
+        return hits;
     }
 
     /// <summary>The heals in a row the burst is summed over, and the chance of a longer row under which the sum ends. Bounds of the sum, not game numbers.</summary>

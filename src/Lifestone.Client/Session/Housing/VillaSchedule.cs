@@ -545,6 +545,30 @@ public static class VillaReads
     /// <param name="scratch">A scratch list for the guids.</param>
     public static int Stones(GameState state, List<uint> scratch) => WritFacts.StoneWcids.Sum(w => GearInventory.CountOf(state, scratch, w));
 
+    /// <summary>The house the character owns, when this file knows it, else null: the one read of whose house, chests and house portal are meant.</summary>
+    /// <param name="state">The read model.</param>
+    public static VillaHouse? OwnedVilla(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId) : null;
+    }
+
+    /// <summary>
+    /// True when a storage trip can take gear: the walk of the owned house is established (<see cref="StorageTripStation.WalkEstablished"/>), and a chest of it is unread this session or has room, in itself or in
+    /// a pack in it, as last seen.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    public static bool ChestRoom(GameState state)
+    {
+        if (OwnedVilla(state) is not { } house || !StorageTripStation.WalkEstablished(house))
+        {
+            return false;
+        }
+
+        var memory = VillaChestMemory.For(state);
+        return memory.Used(house) is not { } used || used < memory.Capacity(house);
+    }
+
     /// <summary>The owned house's rent lines still owed: weenie, name, count left.</summary>
     /// <param name="house">The owned house, or null.</param>
     public static IReadOnlyList<(uint Wcid, string Name, long Left)> Owed(OwnedHouse? house) =>
@@ -566,6 +590,9 @@ public static class VillaStations
 
     /// <summary>The purchase's argument: the account's opening, round-trip UTC (<c>o</c>); absent, <see cref="VillaFacts.ClimberAccountOpensVillas"/>.</summary>
     public const string OpensAtArgument = "opens-at";
+
+    /// <summary>The purchase's argument: the one house wanted, by its id; absent, any of the block (<see cref="VillaFacts.BlockFor"/>).</summary>
+    public const string HouseArgument = "house";
 
     /// <summary>The purchase's argument: <c>yes</c> for the walk-only test (<see cref="WalkOnlySpec"/>).</summary>
     public const string WalkOnlyArgument = "walk-only";
@@ -600,7 +627,8 @@ public static class VillaStations
     /// <param name="fetch">True when the storage trip is asked to fetch them.</param>
     /// <param name="take">The pieces an order takes out of the chests (null: none).</param>
     /// <param name="fitPacks">Check the chests for missing packs and replace any transferred Packs at home.</param>
-    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null, bool fitPacks = false)
+    /// <param name="house">The one house the purchase wants (null: any of the block).</param>
+    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null, bool fitPacks = false, uint? house = null)
     {
         var args = new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(step) };
         switch (step)
@@ -608,8 +636,13 @@ public static class VillaStations
             case VillaStep.WritHandIn when halfPending:
                 args[HalfPendingArgument] = "yes";
                 break;
-            case VillaStep.Purchase when opensAt is { } at:
-                args[OpensAtArgument] = at.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+            case VillaStep.Purchase:
+                if (opensAt is { } at)
+                {
+                    args[OpensAtArgument] = at.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+                }
+
+                WantHouse(args, house);
                 break;
             case VillaStep.Rent:
                 args[MarginHoursArgument] = VillaSchedule.RentMargin.TotalHours.ToString("0.###", CultureInfo.InvariantCulture);
@@ -641,12 +674,21 @@ public static class VillaStations
     }
 
     /// <summary>The purchase station's spec for the walk-only test (<c>/villa walk</c> under <c>--villa-walk-only=on</c>): the walk to the guardian, never the purchase.</summary>
-    public static StationSpec WalkOnlySpec() => new(
-        VillaSchedule.Name(VillaStep.Purchase),
-        StationKinds.Villa,
-        null,
-        ExpectedSeconds,
-        new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(VillaStep.Purchase), [WalkOnlyArgument] = "yes" });
+    /// <param name="house">The one house wanted (null: the first of the block).</param>
+    public static StationSpec WalkOnlySpec(uint? house = null)
+    {
+        var args = new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(VillaStep.Purchase), [WalkOnlyArgument] = "yes" };
+        WantHouse(args, house);
+        return new StationSpec(VillaSchedule.Name(VillaStep.Purchase), StationKinds.Villa, null, ExpectedSeconds, args);
+    }
+
+    private static void WantHouse(Dictionary<string, string> args, uint? house)
+    {
+        if (house is { } id)
+        {
+            args[HouseArgument] = id.ToString(CultureInfo.InvariantCulture);
+        }
+    }
 
     /// <summary>The station of a villa spec; an unknown step fails by name.</summary>
     /// <param name="spec">The spec.</param>
@@ -658,7 +700,7 @@ public static class VillaStations
         {
             WritHandInStation.StationName => new WritHandInStation(spec.Arguments.TryGetValue(HalfPendingArgument, out var half) && half == "yes"),
             LockpickBuyStation.StationName => new LockpickBuyStation(),
-            VillaPurchaseStation.StationName => new VillaPurchaseStation(VillaFacts.Block1401, spec.Arguments.TryGetValue(OpensAtArgument, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : VillaFacts.ClimberAccountOpensVillas, back: true, walkOnly: spec.Arguments.GetValueOrDefault(WalkOnlyArgument) == "yes"),
+            VillaPurchaseStation.StationName => new VillaPurchaseStation(VillaFacts.BlockFor(spec.Arguments.TryGetValue(HouseArgument, out var house) ? uint.Parse(house, CultureInfo.InvariantCulture) : null), spec.Arguments.TryGetValue(OpensAtArgument, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : VillaFacts.ClimberAccountOpensVillas, back: true, walkOnly: spec.Arguments.GetValueOrDefault(WalkOnlyArgument) == "yes"),
             StorageTripStation.StationName => new StorageTripStation(
                 Items(spec),
                 materials: QuestMaterials.Parse(spec.Arguments.GetValueOrDefault(MaterialsArgument)),

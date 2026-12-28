@@ -15,6 +15,7 @@ public sealed class CorpseCoinRuleTests
 {
     private const uint LodgeFront = 0x57490104;
     private const uint LodgeDeep = 0x5749010D; // the ramp, past the front
+    private const uint LodgeDropBack = 0x57490268; // on the Lodge's drop_back_keep_out
     private const uint LodgeSlot = 0x5749017C; // where gate A's corpse lay
 
     private static Ladder L => LadderLoader.WarMage;
@@ -98,6 +99,25 @@ public sealed class CorpseCoinRuleTests
 
         Assert.Equal((fetch, reason), (answer.Fetch, answer.Reason));
         Assert.EndsWith((fetch ? "-> walk:" : "-> leave-corpse:") + reason, CorpseCoinRule.TripLine(in ask, answer), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A fighter hunts the Lodge's halls by his rating, past the front rooms its list names for the war mage: his body there is walked to, hers is left. The keep-out holds for both.
+    /// </summary>
+    [Theory]
+    [InlineData(LodgeSlot, false, false)] // a hall past the front
+    [InlineData(LodgeDropBack, false, false)] // a room he hunted live, held out only after deaths to big packs
+    [InlineData(LodgeSlot, true, true)]
+    [InlineData(LodgeDropBack, true, true)]
+    public void A_fighters_body_on_his_ground_is_walked_to_past_the_war_mages_list(uint cell, bool his, bool fetch)
+    {
+        var rule = his ? LadderLoader.For(CharacterRole.Fighter).CorpseCoin : L.CorpseCoin;
+        var ask = Trip(cell, wornMissing: 1) with { Rule = rule };
+
+        Assert.Equal((fetch, fetch ? "worn-gear" : "cell-unsafe"), (CorpseCoinRule.DecideTrip(in ask).Fetch, CorpseCoinRule.DecideTrip(in ask).Reason));
+
+        var kept = ask with { Ground = Ground("tusker-lodge") with { Hunt = new GroundHunt(CellSet.Of([cell]), 0, []) } };
+        Assert.Equal((false, "cell-unsafe"), (CorpseCoinRule.DecideTrip(in kept).Fetch, CorpseCoinRule.DecideTrip(in kept).Reason));
     }
 
     private const uint CaveCell = 0x5B460100; // tusker-cave has no corpse_fetch section
@@ -213,5 +233,21 @@ public sealed class CorpseCoinRuleTests
         Assert.True(CorpseCoinRule.QuestItemNamed($"You've lost your {name}!", QuestCatalog.All));
         Assert.False(CorpseCoinRule.QuestItemNamed("You've lost 765 Pyreals!", [quest]));
         Assert.False(CorpseCoinRule.QuestItemNamed(null, QuestCatalog.All));
+        Assert.True(CorpseCoinRule.QuestItemNamed($"You've lost 12 Pyreals, and your {name}!", CorpseCoinRule.QuestsWanted(CharacterRole.Fighter, null)));
+    }
+
+    /// <summary>Live, h18-own 2026-12-25 05:19:48 UTC: the first line sent him back for a pair of Long Leather Gauntlets, which only holds the name of the Academy's Leather Gauntlets.</summary>
+    [Theory]
+    [InlineData("You've lost 18,154 Pyreals, your Chainmail Leggings, your Shoes, and your Long Leather Gauntlets!", false)]
+    [InlineData("You've lost your Studded Leather Leggings, and your Leather Cap!", false)]
+    [InlineData("You've lost your 16 Pyreal Motes!", true)] // a stack, by ACE's plural
+    [InlineData("You've lost 765 Pyreals, your Shoes, and your Pyreal Mote!", true)]
+    [InlineData("You've lost your Small Pyreal Mote Pouch!", false)]
+    public void Only_a_quests_own_item_makes_a_corpse_a_quest_items(string line, bool named)
+    {
+        foreach (var role in CharacterRole.All)
+        {
+            Assert.Equal(named, CorpseCoinRule.QuestItemNamed(line, CorpseCoinRule.QuestsWanted(role, null)));
+        }
     }
 }

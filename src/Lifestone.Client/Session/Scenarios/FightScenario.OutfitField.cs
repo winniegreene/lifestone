@@ -233,9 +233,9 @@ public sealed partial class FightScenario
             }
 
             _fieldCheck = null;
-            if (session.State.Self.Qualities.CombatMode != CombatModes.Magic)
+            if (!InFightStance(session))
             {
-                _fieldMagic = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+                _fieldMagic = session.Actions.SetCombatMode(FightStance(session), ActionSource.Automation);
                 _fieldMagicAt = clock;
                 return ScenarioStatus.Running;
             }

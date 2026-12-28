@@ -205,12 +205,21 @@ public sealed partial class ResupplyRun
                 _drinksKept++;
                 if (_drinksKept == 1)
                 {
-                    Log($"sale: '{o.Name}' 0x{guid:X8} is a drink she uses (health, mana or stamina): kept, not offered, whatever this ground's stock lists (every such drink is kept, but the ones over the pack budget's cut keeps, m6-pack-room; said once a trip; m6-sale-keeps-drinks)");
+                    Log(S.State.Policy.Role.Remedies is null
+                        ? $"sale: '{o.Name}' 0x{guid:X8} is a drink she uses (health, mana or stamina): kept, not offered, whatever this ground's stock lists (every such drink is kept, but the ones over the pack budget's cut keeps, m6-pack-room; said once a trip; m6-sale-keeps-drinks)"
+                        : Text($"sale: '{o.Name}' 0x{guid:X8} is a kit or a drink he uses: kept, not offered (every one is, but what is over the stock of {RemedyLines.TripsKept} trips; said once a trip; m6-sale-keeps-drinks)"));
                 }
 
                 break;
             case SaleStep.Unsellable:
                 notOffered[answer.Detail!] = notOffered.GetValueOrDefault(answer.Detail!) + 1; // M6 2 d: never offered, counted by reason
+                break;
+            case SaleStep.Hands:
+                if (_ruleLogged.Add(guid))
+                {
+                    Log($"sale: '{o.Name}' 0x{guid:X8} is kept for the hands ({answer.Detail}): not offered"); // no sale memory: a better one takes its place
+                }
+
                 break;
             case SaleStep.Salvage:
                 if (_ruleLogged.Add(guid))

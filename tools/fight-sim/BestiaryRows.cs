@@ -10,7 +10,14 @@ namespace Lifestone.FightSim;
 internal readonly record struct Ranked(long Start, long Ranks, long Sac = 0);
 
 /// <summary>A row of <c>weenie_properties_body_part</c>.</summary>
-internal readonly record struct BodyPart(int Key, int DType, int DVal, float DVar);
+internal readonly record struct BodyPart(int Key, int DType, int DVal, float DVar)
+{
+    /// <summary><c>base_Armor</c>.</summary>
+    public int BaseArmour { get; init; }
+
+    /// <summary>The chance weights of the part, a height and a side each, in the order of ACE's BodyPartTable: high, medium and low of the left front, the right front, the left back and the right back (<c>h_l_f</c> to <c>l_r_b</c>).</summary>
+    public IReadOnlyList<float>? Weights { get; init; }
+}
 
 /// <summary>A row of <c>weenie_properties_create_list</c>.</summary>
 /// <param name="Id">The row's id: a create list is read in id order.</param>
@@ -91,6 +98,9 @@ internal sealed class WorldFacts
 
     /// <summary>The sets a treasure table rolls with its clothing kept, worked out once (<see cref="Arms.TreasureOf"/>).</summary>
     public Dictionary<uint, IReadOnlyList<(uint[] Set, double Chance)>> WornTreasureCache { get; } = [];
+
+    /// <summary>The distinct bodies and armour sets, worked out once (<see cref="Armour.SetsOf"/>).</summary>
+    public ArmourSets? ArmourCache { get; set; }
 
     /// <summary>The creature weenie classes, ascending: every weenie of a type the tables take (<see cref="AceIds.CreatureTypes"/>).</summary>
     public IEnumerable<uint> Creatures => WeenieTypes.Where(w => AceIds.IsCreature(w.Value)).Select(w => w.Key).Order();
@@ -180,6 +190,9 @@ internal static class AceIds
     /// <summary>PropertyFloat.DamageMod (Source/ACE.Entity/Enum/Properties/PropertyFloat.cs:78).</summary>
     public const int DamageMod = 63;
 
+    /// <summary>PropertyFloat.WeaponDefense (PropertyFloat.cs:42): what an item multiplies its wielder's Melee Defense by.</summary>
+    public const int WeaponDefense = 29;
+
     /// <summary>WeenieType.Caster (WeenieType.cs:40).</summary>
     public const int Caster = 35;
 
@@ -210,19 +223,42 @@ internal static class AceIds
     /// <summary>PropertyInt.ImbuedEffect and ImbuedEffect2 to 5 (PropertyInt.cs:257, 451-457): ACE reads their OR (WorldObject.GetImbuedEffects, WorldObject_Weapon.cs).</summary>
     public static readonly IReadOnlyList<int> ImbuedEffects = [179, 303, 304, 305, 306];
 
+    /// <summary>EnchantmentTypeFlags.Int and Float (Source/ACE.Entity/Enum/EnchantmentTypeFlags.cs:14-15): what kind of property a spell's StatModKey is.</summary>
+    public const int StatInt = 0x4, StatFloat = 0x8, StatKinds = 0xF;
+
+    /// <summary>PropertyInt.WeaponAuraDamage and WeaponAuraSpeed (PropertyInt.cs:566-568) and PropertyFloat.WeaponAuraOffense (PropertyFloat.cs:205).</summary>
+    public const int WeaponAuraDamage = 360, WeaponAuraSpeed = 361, WeaponAuraOffense = 168;
+
+    /// <summary>EnchantmentTypeFlags.Attribute, SecondAtt and Skill (EnchantmentTypeFlags.cs:12-16), and the bits that say what a spell changes.</summary>
+    public const int StatAttribute = 0x1, StatVital = 0x2, StatSkill = 0x10, StatChanged = 0xFF;
+
+    /// <summary>Skill.MeleeDefense (Skill.cs) and PropertyFloat.WeaponAuraDefense (PropertyFloat.cs:207).</summary>
+    public const int MeleeDefense = 6, WeaponAuraDefense = 169;
+
+    /// <summary>PropertyAttribute.Strength, Focus and Self: no strike on a creature reads them.</summary>
+    public const int Strength = 1, Focus = 5, Self = 6;
+
+    /// <summary>What an item's spell may change of its wielder's own blows alone, by kind and property.</summary>
+    public static readonly IReadOnlySet<(long Kind, long Key)> OwnBlows = new HashSet<(long, long)> { (StatInt, WeaponAuraDamage), (StatInt, WeaponAuraSpeed), (StatFloat, WeaponAuraOffense) };
+
     /// <summary>Every number above with its enum and its name there, for the run's check.</summary>
     public static readonly IReadOnlyList<(string Enum, string Name, int Id)> Pinned =
     [
         ("WeenieType", "MissileLauncher", MissileLauncher), ("WeenieType", "Missile", Missile), ("WeenieType", "Ammunition", Ammunition), ("WeenieType", "MeleeWeapon", MeleeWeapon),
         ("WeenieType", "Creature", Creature), ("WeenieType", "Vendor", Vendor), ("WeenieType", "Cow", Cow), ("WeenieType", "GamePiece", GamePiece), ("WeenieType", "Pet", Pet), ("WeenieType", "CombatPet", CombatPet),
         ("DestinationType", "Wield", Wield), ("CombatUse", "Shield", Shield), ("PropertyInt", "Damage", Damage), ("PropertyInt", "CombatUse", CombatUse),
-        ("PropertyFloat", "DamageMod", DamageMod),
+        ("PropertyFloat", "DamageMod", DamageMod), ("PropertyFloat", "WeaponDefense", WeaponDefense),
         ("WeenieType", "Caster", Caster), ("PropertyInt", "ItemType", ItemType), ("ItemType", "Armor", ArmourItem), ("PropertyInt", "ValidLocations", ValidLocations),
         ("PropertyInt", "DefaultCombatStyle", DefaultCombatStyle), ("PropertyInt", "WeaponSkill", WeaponSkill), ("Skill", "TwoHandedCombat", TwoHandedCombat), ("PropertyInt", "AmmoType", AmmoType),
         ("PropertyInt", "AiAllowedCombatStyle", AiAllowedCombatStyle), ("PropertyBool", "AutowieldLeft", AutowieldLeft), ("PropertyDataId", "WieldedTreasureType", WieldedTreasureType),
         ("PropertyInt", "ImbuedEffect", 179), ("PropertyInt", "ImbuedEffect2", 303), ("PropertyInt", "ImbuedEffect3", 304), ("PropertyInt", "ImbuedEffect4", 305), ("PropertyInt", "ImbuedEffect5", 306),
         ("DestinationType", "Treasure", TreasureDestination), ("PropertyBool", "Attackable", Attackable), ("PropertyInt", "TargetingTactic", TargetingTactic),
         ("WeenieType", "Clothing", Clothing), ("PropertyInt", "ClothingPriority", ClothingPriority), ("PropertyInt", "ArmorLevel", ArmorLevel),
+        ("EnchantmentTypeFlags", "Int", StatInt), ("EnchantmentTypeFlags", "Float", StatFloat),
+        ("EnchantmentTypeFlags", "Attribute", StatAttribute), ("EnchantmentTypeFlags", "SecondAtt", StatVital), ("EnchantmentTypeFlags", "Skill", StatSkill),
+        ("Skill", "MeleeDefense", MeleeDefense), ("PropertyFloat", "WeaponAuraDefense", WeaponAuraDefense),
+        ("PropertyAttribute", "Strength", Strength), ("PropertyAttribute", "Focus", Focus), ("PropertyAttribute", "Self", Self),
+        ("PropertyInt", "WeaponAuraDamage", WeaponAuraDamage), ("PropertyInt", "WeaponAuraSpeed", WeaponAuraSpeed), ("PropertyFloat", "WeaponAuraOffense", WeaponAuraOffense),
     ];
 
     /// <summary>The properties the picks and rules read beside the columns' own, for the reader's list of what to load.</summary>
@@ -231,6 +267,7 @@ internal static class AceIds
         (Source.Int, Damage), (Source.Int, CombatUse), (Source.Float, DamageMod), (Source.Int, ItemType), (Source.Int, ValidLocations), (Source.Int, DefaultCombatStyle), (Source.Int, WeaponSkill),
         (Source.Int, AmmoType), (Source.Int, AiAllowedCombatStyle), (Source.Bool, AutowieldLeft), (Source.DataId, WieldedTreasureType), (Source.Bool, Attackable), (Source.Int, TargetingTactic),
         (Source.Int, 179), (Source.Int, 303), (Source.Int, 304), (Source.Int, 305), (Source.Int, 306), (Source.Int, ClothingPriority), (Source.Int, ArmorLevel),
+        (Source.Float, WeaponDefense),
     ];
 }
 

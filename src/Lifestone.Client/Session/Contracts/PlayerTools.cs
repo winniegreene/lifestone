@@ -644,7 +644,7 @@ public sealed class PlayerTools
             return null;
         }
 
-        var why = "refused: " + _api.State.Self.Name + " is never granted or placed (M6 D10: its settings file says " + AutopilotSettingsFile.PlaysAsKey + " = climber and " + AutopilotSettingsFile.CheatFreeKey + " = on); the " + verb + " request is refused";
+        var why = "refused: " + _api.State.Self.Name + " is never granted or placed (M6 D10: its settings file says " + AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(_api.State.Policy.PlaysAs) + " and " + AutopilotSettingsFile.CheatFreeKey + " = on); the " + verb + " request is refused";
         _api.Log.Warn(SessionLog.Category, why);
         return why;
     }

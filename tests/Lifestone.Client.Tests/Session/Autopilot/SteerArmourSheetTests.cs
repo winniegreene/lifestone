@@ -256,6 +256,10 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
         var from = root.GetProperty("cantrips_in_effect")[1].GetProperty("from");
         Assert.Equal(["guid", "name", "slot"], Names(from));
         Assert.Equal("WristWearLeft", from.GetProperty("slot").GetString());
+
+        world.Trip.View.State.Self.Qualities.Ints[PlayerQualities.GenderProperty] = AutopilotVoice.Man; // the same sheet of a man
+        using var his = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ArmourSection, world.Trip.View, null));
+        Assert.Equal("its caster is not known to his game", his.RootElement.GetProperty("cantrips_in_effect")[0].GetProperty("from_why").GetString());
     }
 
     [Fact]

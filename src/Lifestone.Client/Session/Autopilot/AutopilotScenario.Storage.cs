@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 
@@ -34,7 +35,7 @@ public sealed partial class AutopilotScenario
         }
 
         var state = session.State;
-        var house = state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
+        var house = VillaReads.OwnedVilla(state);
         var pins = Wardrobe.For(state);
         return StorageOrderRule.Judge(ask.Discard, ask.Guids, state.HouseStatus, house, VillaChestMemory.For(state), g => BankBook.Shared.Pieces.FirstOrDefault(p => p.Guid == g)?.Name, g => HeldThing(state, g), VillaQuestMaterials, pins.IsPinned);
     }
@@ -320,7 +321,7 @@ public sealed partial class AutopilotScenario
         var memory = ArmourSetMemory.For(session.State);
         foreach (var e in memory.TakeEvents())
         {
-            _story.Add(_clock, AutopilotPlain.ArmourStory(e));
+            _story.Add(_clock, AutopilotPlain.ArmourStory(e, robe: ArmourSet.FirstOf(session.State.Policy.Role) is null));
         }
 
         foreach (var sentence in memory.TakeSaid())

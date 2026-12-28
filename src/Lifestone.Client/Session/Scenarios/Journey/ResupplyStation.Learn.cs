@@ -245,7 +245,8 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M6 7 AU (the owner: acquire the foci of the other schools): a lost starter focus first, then the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the school trained, not held, sold at home; the Burrow gate does not wait it). Check before: the purse (coin and
-    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden; a short purse or a full load buys nothing, and the school's spells wait: no full-formula component is bought (the owner, 2026-12-10). The buy is
+    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden. A short purse or a full load waits for the sales, which bring coin and take burden: a rest buy, read again at its stop (<see cref="Allot"/>).
+    /// With no sale to come it buys nothing, and the school's spells wait: no full-formula component is bought (the owner, 2026-12-10). The buy is
     /// <see cref="BuyLine"/>, which changes a note at the scrivener when the coin is short; its check after is the focus in the pack, logged.
     /// </summary>
     private void PlanFoci(HuntingGround ground, List<ResupplyBuy> buys)
@@ -257,7 +258,7 @@ public sealed partial class ResupplyRun
             return; // the climber's plan only
         }
 
-        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
+        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why, S.State.Policy.Role); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
         if (need is null)
         {
             Log(Text($"foci: not due: {why}"));
@@ -265,31 +266,37 @@ public sealed partial class ResupplyRun
         }
 
         var purse = FloorPurse();
-        var load = Fighter.LootContext.Of(S.State);
-        var burdenLine = MageLootThresholds.LoadLineOf(ground, trip: true);
-        if (load.Capacity > 0 && (long)(load.Burden + need.Focus.Burden) * 100 > (long)load.Capacity * burdenLine)
-        {
-            Log(Text($"foci: {need.Focus.Name} waits: the load {load.Burden} and the focus' {need.Focus.Burden} are over {burdenLine}% of the capacity {load.Capacity}: the {need.Focus.School} spells wait, no full-formula component is bought"));
-            return;
-        }
-
-        if (purse < need.Price)
+        if ((FocusOverLoad(ground, need.Focus) ?? (purse < need.Price ? Text($"the purse {purse} does not pay {need.Price}") : null)) is { } waits)
         {
             if (_stockSaleExpected && _options.Kit is null && _options.Stop is null)
             {
                 // the focus is a rest buy like the stock lines: the sale's coin pays it after the trip lines and before any keep or scroll (Allot)
                 _restFocus = new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1) { Rest = true };
-                Log(Text($"foci: {need.Focus.Name} waits for the sales: the purse {purse} does not pay {need.Price}: it is bought at {need.Vendor.Name} after the sales once the coin pays it, after the stock lines' trip lines and before any keep or scroll (TODO(town-visit-rest-buys)); until then the {need.Focus.School} spells wait, no full-formula component is bought"));
+                Log(Text($"foci: {need.Focus.Name} waits for the sales: {waits}: it is bought at {need.Vendor.Name} after the sales once the coin pays it and the load has room for it, after the stock lines' trip lines and before any keep or scroll (TODO(town-visit-rest-buys)); until then the {need.Focus.School} spells wait, no full-formula component is bought"));
                 return;
             }
 
-            Log(Text($"foci: {need.Focus.Name} waits: the purse {purse} does not pay {need.Price}: the {need.Focus.School} spells wait, no full-formula component is bought"));
+            Log(Text($"foci: {need.Focus.Name} waits: {waits}: the {need.Focus.School} spells wait, no full-formula component is bought"));
             return;
         }
 
+        var load = Fighter.LootContext.Of(S.State);
         buys.Add(new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1));
-        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {burdenLine}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
+        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {FocusLoadLine(ground)}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
     }
+
+    /// <summary>Why the load of now has no room for a focus, or null when it has: with it the load is over the line a trip is called at.</summary>
+    private string? FocusOverLoad(HuntingGround ground, ScrivenerFocus focus)
+    {
+        var load = Fighter.LootContext.Of(S.State);
+        var line = FocusLoadLine(ground);
+        return load.Capacity > 0 && (long)(load.Burden + focus.Burden) * 100 > (long)load.Capacity * line
+            ? Text($"the load {load.Burden} and the focus' {focus.Burden} are over {line}% of the capacity {load.Capacity}")
+            : null;
+    }
+
+    /// <summary>The load line a focus must stay under, in percent of the capacity: the one a trip is called at.</summary>
+    private static int FocusLoadLine(HuntingGround ground) => MageLootThresholds.LoadLineOf(ground, trip: true);
 
     /// <summary>
     /// M6 item 1 e (D4, the VII rule; closes the learn half of <c>TODO(m6-scroll-read)</c>): a scroll the pack holds that <see cref="ScrollKeepRule"/> keeps (looted, so no learn line named it: the plan's next level of the rung's bolt or debuff line that the book lacks and ACE lets the character read, a VII always) is read after the walk like a bought one. Check: the scroll is held and the rule keeps it on the live book and skills; act and after-check:
@@ -299,7 +306,7 @@ public sealed partial class ResupplyRun
     {
         var q = S.State.Self.Qualities;
         var book = S.State.Self.Spellbook;
-        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, S.State) is not { } rung)
+        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.For(S.State.Policy.Role), ground.Key, S.State) is not { } rung)
         {
             return; // PlanLines logged why
         }
@@ -312,7 +319,7 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            var verdict = LadderLoader.For(S.State).KeepVerdict(scroll, lines, book, q, Context.Spells); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
+            var verdict = LadderLoader.For(S.State).KeepVerdict(scroll, lines, book, q, Context.Spells, S.State.Policy.Role); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
             var level = verdict.Keep ? verdict.Level : null;
             var reason = verdict.Reason;
             if (level is null && CarriedScrolls.Judge(scroll, book, q, Context.Spells, out var carried, out var carriedWhy) is { } carriedRead)
@@ -448,7 +455,7 @@ public sealed partial class ResupplyRun
     {
         var lines = new List<LearnLine>();
         var q = S.State.Self.Qualities;
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(S.State.Policy.Role);
         if (ScrivenerLearnPlan.RungOf(ladder, ground.Key, S.State) is not { } rung)
         {
             Log(Text($"learn: plan: no rung of the ladder '{ladder.Key}' names the ground {ground.Key}, and the ladder does not build this character: the ground's own list only"));
@@ -1230,20 +1237,7 @@ public sealed partial class ResupplyRun
     /// Whether ACE answered "You're too busy!" in the chat since <paramref name="mark"/>. M6 7 AA: the line is a WeenieError: it holds the code and an empty text (the chat looks the words up), so T's read of the words never matched live: in r3 every second scroll of a run of reads
     /// (Armor Self II, Magic Yield Other I) waited out its 15 s and was refused for the session with the scroll in the pack, and the trip at level 10 logged "refused-before".
     /// </summary>
-    private bool TooBusy(long mark)
-    {
-        var chat = S.State.Chat;
-        var fresh = (int)Math.Min(chat.Count, chat.Total - mark);
-        for (var i = chat.Count - fresh; i < chat.Count; i++)
-        {
-            if (chat[i] is { Kind: ChatKind.WeenieError, ChatType: YoureTooBusy })
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private bool TooBusy(long mark) => S.State.Chat.Gives(YoureTooBusy, mark);
 
     /// <summary>ACE's answer to a scroll's use in the chat since <paramref name="mark"/>: the learn line or a refusal line, else null.</summary>
     private string? ScrollAnswer(long mark)

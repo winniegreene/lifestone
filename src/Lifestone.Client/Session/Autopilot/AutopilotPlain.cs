@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -47,6 +48,13 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
+/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
+/// <param name="OwnPassWhy">Why his own pass is passed over for now (<see cref="AutopilotPlain.BuffsUnpaidWhy"/>), or null.</param>
+/// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
+/// <param name="RebuffStronger">Of <paramref name="RebuffDue"/>, the lines that stand past the margin at a lower level than he casts now.</param>
+/// <param name="ChestSet">For the Pathwarden's chest: the armour the role takes there, or null for the mage's robe.</param>
+/// <param name="NoBank">True for a character that leaves nothing with the buff bot: its town stop only sells.</param>
+/// <param name="TripFor">What a trip that a start makes is for, when the counters do not call it.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -84,7 +92,27 @@ public readonly record struct PlainFacts(
     bool TiesPortal = false,
     string? ErrandAfterHome = null,
     string? LearnSchool = null,
-    int? KillTripGoal = null);
+    int? KillTripGoal = null,
+    bool OwnPassSkipped = false,
+    string? OwnPassWhy = null,
+    CharacterRole? Role = null,
+    int RebuffStronger = 0,
+    ArmourSet? ChestSet = null,
+    bool NoBank = false,
+    PlainTripFor TripFor = PlainTripFor.Counters);
+
+/// <summary>What a trip is for (<see cref="PlainFacts.TripFor"/>).</summary>
+public enum PlainTripFor
+{
+    /// <summary>What the counters say.</summary>
+    Counters,
+
+    /// <summary>A caster: she holds too few.</summary>
+    Caster,
+
+    /// <summary>A focus she began with and has no more.</summary>
+    Focus,
+}
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -155,7 +183,10 @@ public enum QuestPurpose
 /// <param name="BandFrom">For a ladder quest: the first level of its band.</param>
 /// <param name="BandBefore">For a ladder quest: the level its band ends before.</param>
 /// <param name="Early">For a ladder quest: taken one level under its band, before the walk out, because the quest's own levels admit her.</param>
-public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false)
+/// <param name="AgainSeconds">For a ladder quest that comes again: the seconds from one time to the next, or null for one done once.</param>
+/// <param name="GemSkill">For the gem that specializes a skill: the skill's name.</param>
+/// <param name="GemCredits">For that gem: the skill credits it costs, which she has.</param>
+public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false, int? AgainSeconds = null, string? GemSkill = null, int GemCredits = 0)
 {
     /// <summary>A reason that names its purpose only.</summary>
     /// <param name="purpose">Who called it.</param>
@@ -188,6 +219,53 @@ public static partial class AutopilotPlain
     /// <summary>The why of a move the owner ordered, the same as an ordered quest's.</summary>
     public const string Ordered = "You asked for it.";
 
+    /// <summary>The panel's words while the hands of a role that swings are swapped for its own buffs, or null when no swap is going on.</summary>
+    /// <param name="move">What the swap is doing.</param>
+    /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
+    /// <param name="spent">True when they come back with buffs still due that the mana did not pay for.</param>
+    /// <param name="cut">True when they come back because something can attack, with buffs still to cast.</param>
+    /// <param name="uncast">True when they come back and no buff could be cast.</param>
+    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool spent, bool cut, bool uncast = false) => move switch
+    {
+        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "Her buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast her buffs."),
+        Fighter.HandsMove.Aside => new("Casting her buffs.", $"She takes {hands} back once they are cast.", null),
+        Fighter.HandsMove.TakingBack when uncast => new($"Taking back {hands}.", "No buff could be cast, so she goes on with the ones she has.", $"Took back {hands}: no buff could be cast."),
+        Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "Her mana is spent, so she goes on with the buffs it paid for.", $"Took back {hands}: her mana paid for some of her buffs, and she goes on with those."),
+        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack her here, so the rest of her buffs wait.", $"Took back {hands} with buffs still to cast: something could attack her."),
+        Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
+        Fighter.HandsMove.TakingUp => new($"Taking up {hands}.", "She does not go on with an empty hand while her packs hold something for it.", $"Took up {hands}: one of her hands was empty."),
+        _ => null,
+    };
+
+    /// <summary>The panel's words once a role that swings turned health into stamina.</summary>
+    /// <param name="health">The health it took.</param>
+    /// <param name="stamina">The stamina it gave.</param>
+    /// <param name="healed">True when that health is healed again.</param>
+    /// <param name="inFight">True when it was done with creatures on her.</param>
+    public static PlainNow TurnedHealth(long health, long stamina, bool healed, bool inFight = false)
+    {
+        var did = string.Create(CultureInfo.InvariantCulture, $"Turned {health} health into {stamina} stamina{(healed ? ", then healed" : string.Empty)}.");
+        return new PlainNow(did, inFight ? "Her stamina was gone, and with more of it she can win this fight." : "Her stamina was low, and this was quicker than a rest.", did);
+    }
+
+    /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
+    /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
+    public static string NoPassWhy(bool noCaster) => noCaster
+        ? "She holds no wand, so she casts no buffs of her own until she has one."
+        : "Her packs have no room for her weapon and her shield, so she casts no buffs of her own until they have.";
+
+    /// <summary>The why of going on without a pass whose buffs are due.</summary>
+    public const string BuffsUnpaidWhy = "Her mana does not pay for the buffs that are due, so she goes on with the ones she has.";
+
+    /// <summary>The why of going on without a pass that has nothing to cast.</summary>
+    public const string NoBuffDueWhy = "None of her buffs needs casting now.";
+
+    /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
+    public const string BuffsWaitWhy = "Some of her buffs are off or running out. She casts them once nothing can attack her: it takes her weapon and shield out of her hands.";
+
+    /// <summary>As <see cref="BuffsWaitWhy"/>, when each of them stands and he can cast it at a higher level.</summary>
+    public const string StrongerBuffsWaitWhy = "She can cast some of her buffs at a higher level now. She does once nothing can attack her: it takes her weapon and shield out of her hands.";
+
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
     public static PlainNow Describe(in PlainFacts f)
@@ -210,7 +288,7 @@ public static partial class AutopilotPlain
 
         if (f.State == AutopilotState.Stopped)
         {
-            var why = StopReason(f.StopName);
+            var why = StopReason(f.StopName, f.Role is { HomeByCommand: true });
             return new("Stopped.", why, "Stopped: " + Lower(why));
         }
 
@@ -246,6 +324,8 @@ public static partial class AutopilotPlain
             {
                 var why = f.LearnSchool is { } school ? $"Ordered to buy every {school} spell she does not know yet."
                     : f.KillTripGoal is { } goal ? string.Create(CultureInfo.InvariantCulture, $"She reached the town trip goal of {goal:N0} {(goal == 1 ? "kill" : "kills")}.")
+                    : f.TripFor == PlainTripFor.Caster ? "To buy a wand, orb or staff to cast with."
+                    : f.TripFor == PlainTripFor.Focus ? "To replace a lost spell focus."
                     : TripReason(f.Trip, f.TripArgument, f.ErrandStock);
                 return new("On a trip to town.", why, (f.InGround ? $"Left {ground}: " : "Trip to town: ") + Lower(why));
             }
@@ -284,7 +364,7 @@ public static partial class AutopilotPlain
             case StationKinds.RungChange when !string.Equals(f.Direction, "out", StringComparison.Ordinal):
             {
                 var why = HomeReason(f);
-                return new("Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
+                return new(f.Role is { HomeByCommand: true } && f.Kind == StationKinds.RecallHome ? "Heading home by the lifestone command." : "Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
             }
 
             case StationKinds.RungChange when f.Hunt is { Over: null, Self: { } self } picked:
@@ -310,6 +390,16 @@ public static partial class AutopilotPlain
                 var to = Place(f.Destination ?? f.Ground);
                 return new($"Moving to {to}.", "A better hunting ground for her level.", $"Moving on to {to}.");
             }
+
+            case StationKinds.Buff when f.OwnPassSkipped:
+                return new("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character.");
+
+            case StationKinds.Buff when f.OwnPassWhy is { } goesOn:
+                return new("Going on without casting buffs.", goesOn, null);
+
+            case StationKinds.Buff when f.Role is { CastsInTheField: false }:
+                return new("Seeing to her buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffStronger, f.RebuffMarginSeconds)
+                    : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep
@@ -350,7 +440,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Pathwarden:
-                return new("Opening the Pathwarden's chest.", "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
+                return new("Opening the Pathwarden's chest.", f.ChestSet is { } set ? $"It holds her first armour: {Joined([.. set.Pieces.Select(p => p.Name.Replace("Pathwarden ", string.Empty, StringComparison.Ordinal))])}." : "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
 
             case StationKinds.Academy:
                 return new("Doing the Academy's training.", "The training quest for a new character.", "Started the Academy's training.");
@@ -455,16 +545,21 @@ public static partial class AutopilotPlain
     /// set fetched, the set put on, or the swap undone.
     /// </summary>
     /// <param name="e">The event, with its count read from the stop.</param>
-    public static string ArmourStory(ArmourStoreEvent e) => OutfitStory(e) ?? e.Kind switch
+    /// <param name="robe">True for a role that starts in a mage's robe, false for one whose first armour is a set of pieces (<see cref="ArmourSet.FirstOf"/>).</param>
+    public static string ArmourStory(ArmourStoreEvent e, bool robe = true)
     {
-        ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
-        ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
-        ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
-        ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats her robe: took {Pieces(e.Count)} of it out of the villa's chests.",
-        ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
-        ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}.",
-        _ => "Could not put on the full set of cantrip armour, so the robe went back on.",
-    };
+        var (worn, before) = robe ? ("her robe", "the robe") : ("what she wears", "what she wore");
+        return OutfitStory(e) ?? e.Kind switch
+        {
+            ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
+            ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
+            ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats {worn}: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
+            ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats {worn}: took {Pieces(e.Count)} of it out of the villa's chests.",
+            ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
+            ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}.",
+            _ => $"Could not put on the full set of cantrip armour, so {before} went back on.",
+        };
+    }
 
     private static string Pieces(int count) => count == 1 ? "1 piece" : string.Create(CultureInfo.InvariantCulture, $"{count} pieces");
 
@@ -532,6 +627,7 @@ public static partial class AutopilotPlain
         var line = v.Line?.Name;
         return v.Cause switch
         {
+            LogisticsCause.StockLow when v.KitUses is { } uses && v.Line is { } kits => KitsLow(uses, kits.StopUnder > 0),
             LogisticsCause.StockLow when v.Line is { Keep: > 0 } full && v.Threshold >= full.Keep =>
                 string.Create(CultureInfo.InvariantCulture, $"Topping up her {Plural(full.Name)} ({v.Held:N0} of {full.Keep:N0})."),
             LogisticsCause.StockLow when line is not null => string.Create(CultureInfo.InvariantCulture, $"Low on {Plural(line)} ({v.Held:N0} left)."),
@@ -551,6 +647,22 @@ public static partial class AutopilotPlain
         };
     }
 
+    private static string HowOften(int? againSeconds)
+    {
+        if (againSeconds is not { } seconds)
+        {
+            return "done once on the way up";
+        }
+
+        var (count, unit) = seconds >= 86400 && seconds % 86400 == 0 ? (seconds / 86400, "day") : (seconds / 3600, "hour");
+        return count switch
+        {
+            0 => "done again whenever she can",
+            1 => $"done again every {unit}",
+            _ => string.Create(CultureInfo.InvariantCulture, $"done again every {count} {unit}s"),
+        };
+    }
+
     /// <summary>Why a quest runs, as one short sentence; <see cref="NotExplained"/> when its caller did not say.</summary>
     /// <param name="reason">The caller's reason.</param>
     public static string QuestWhy(QuestReason reason)
@@ -559,9 +671,10 @@ public static partial class AutopilotPlain
         return reason.Purpose switch
         {
             QuestPurpose.VillaWrit => string.Create(c, $"Two stones buy a Writ of Refuge, and writs buy {WritGoal(reason.WritGoal)}: {reason.WritsHeld} of {reason.WritsWanted} writs held."),
+            QuestPurpose.Ladder when reason.GemSkill is { } skill => HasCreditsFor(skill, reason.GemCredits),
             QuestPurpose.Ladder when reason.Early && reason.BandFrom > 0 => string.Create(c, $"To save a walk: it opens at level {reason.BandFrom}, her next, and she can already take it, so she does it before heading out."),
-            QuestPurpose.Ladder when reason.BandFrom > 0 && reason.BandBefore > reason.BandFrom => string.Create(c, $"A quest for levels {reason.BandFrom} to {reason.BandBefore - 1}, done once on the way up."),
-            QuestPurpose.Ladder => "A quest for her level, done once on the way up.",
+            QuestPurpose.Ladder when reason.BandFrom > 0 && reason.BandBefore > reason.BandFrom => string.Create(c, $"A quest for levels {reason.BandFrom} to {reason.BandBefore - 1}, {HowOften(reason.AgainSeconds)}."),
+            QuestPurpose.Ladder => $"A quest for her level, {HowOften(reason.AgainSeconds)}.",
             QuestPurpose.Trophy => "To hand in a trophy she carries for its reward.",
             QuestPurpose.KillTask => reason.HandIn ? "To hand in a finished kill task." : "To take a kill task.",
             QuestPurpose.Order => Ordered,
@@ -581,7 +694,8 @@ public static partial class AutopilotPlain
 
     /// <summary>Why the run stopped, as one short sentence.</summary>
     /// <param name="stop">The stop's token (<see cref="AutopilotScenario.StopName"/>), or null.</param>
-    public static string StopReason(string? stop)
+    /// <param name="byCommand">True when the way home is the lifestone command, not the recall spell.</param>
+    public static string StopReason(string? stop, bool byCommand = false)
     {
         if (string.IsNullOrEmpty(stop))
         {
@@ -630,7 +744,7 @@ public static partial class AutopilotPlain
         switch (stop)
         {
             case AutopilotScenario.NoBindStop:
-                return "Lifestone Recall still failed after binding again.";
+                return byCommand ? "The lifestone command still failed after binding again." : "Lifestone Recall still failed after binding again.";
             case AutopilotScenario.ReconnectFailedStop:
                 return "She could not reconnect to the game.";
             case AutopilotScenario.SessionClosedStop:
@@ -640,6 +754,11 @@ public static partial class AutopilotPlain
 
         if (stop.StartsWith("failed", StringComparison.Ordinal))
         {
+            if (stop.Contains(":" + FightScenario.SwingStalled, StringComparison.Ordinal))
+            {
+                return SwingsUnanswered; // the hunt's fight, or a fight-back on a walk (fight-back:<leg>:swing-stalled)
+            }
+
             return "Autopilot could not recover from an error.";
         }
 
@@ -675,9 +794,10 @@ public static partial class AutopilotPlain
 
     private static string FinishEnded(FinishGoalVerdict goal) => (goal.Goal, goal.End) switch
     {
-        (FinishGoals.Wand, FinishEnd.Done) => "the Atlan wand is done",
-        (FinishGoals.Wand, FinishEnd.OutOfReach) => "the Atlan wand is out of reach at this level",
-        (FinishGoals.Wand, _) => "the Atlan wand is switched off for this run",
+        _ when goal.Token == FinishRule.NoQuest => $"no quest of hers makes {goal.Plain}",
+        (FinishGoals.Wand or FinishGoals.Sword, FinishEnd.Done) => $"{goal.Plain} is done",
+        (FinishGoals.Wand or FinishGoals.Sword, FinishEnd.OutOfReach) => $"{goal.Plain} is out of reach at this level",
+        (FinishGoals.Wand or FinishGoals.Sword, _) => $"{goal.Plain} is switched off for this run",
         (FinishGoals.Villa, FinishEnd.Done) => "the villa is hers",
         (FinishGoals.Villa, FinishEnd.OutOfReach) => "the villa is out of reach at this level",
         (FinishGoals.Villa, _) => "the villa is switched off for this run",
@@ -769,10 +889,70 @@ public static partial class AutopilotPlain
     public static string KeepsUntilLore(string item, int need, int lore) =>
         string.Create(CultureInfo.InvariantCulture, $"Keeping {item} in her pack for now: its magic needs Arcane Lore {need}, and hers is {lore}. She puts it on once her lore gets there.");
 
+    /// <summary>A quest's weapon is made before she may wield it: it waits in the pack. Both figures are of the skill without buffs, which is what the weapon asks.</summary>
+    /// <param name="item">The item's name.</param>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="need">The skill it asks.</param>
+    /// <param name="held">Hers now.</param>
+    public static string KeepsUntilSkill(string item, string skill, int need, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"Keeping the {item} in her pack for now: it asks for {need} {skill} before any buff, and she has {held}. She takes it in hand once she gets there.");
+
+    /// <summary>A quest's hunt meets a creature that no weapon in her packs hurts: it waits for one that does.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="creature">The creature's name.</param>
+    public static string WaitsForWeapon(string what, string creature) => $"Putting off {what}: no weapon she has can hurt the {creature}. She sets out once she finds one that does.";
+
+    /// <summary>A quest leads to a creature that is too much for her with the weapon she has.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="creature">The creature's name.</param>
+    public static string WaitsForCave(string what, string creature) => $"Putting off {what}: the {creature} there is too much for her with the weapon she holds. She sets out once she can beat one.";
+
+    /// <summary>A quest makes its piece with a trade skill that would fail her too often yet.</summary>
+    public static string WaitsForRoll(string what, string skill) => $"Putting off {what}: her {skill} is too low for what she has to make there. She sets out once it has grown.";
+
+    /// <summary>A quest makes a piece she could not use yet.</summary>
+    public static string WaitsForWield(string what) => $"Putting off {what}: she could not use what it makes yet. She sets out once she can.";
+
+    /// <summary>A quest's walk asks for longer buffs than she has on.</summary>
+    /// <param name="what">The quest, in words.</param>
+    /// <param name="visits">True when she visits the buff bot on this run.</param>
+    public static string WaitsForWalkBuffs(string what, bool visits) =>
+        $"Putting off {what}: she needs fresh buffs from {KojiName} for the way" + (visits ? ". She sets out with the next ones." : ", and those visits are off for now.");
+
+    /// <summary>A quest leads to creatures she can beat one by one, but not as many as can come at her there.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="many">How many can come together.</param>
+    public static string WaitsForCavePack(string what, int many) =>
+        string.Create(CultureInfo.InvariantCulture, $"Putting off {what}: {many} creatures there can come at her at once, which is too many for her now. She sets out once she can beat them together.");
+
+    /// <summary>A quest with a fight in it waits for the buff bot's round.</summary>
+    public static string WaitsForRound(string what) => $"Putting off {what}: she needs fresh buffs from {KojiName} for its fights. She sets out with the next ones.";
+
     /// <summary>A quest's chest holds a piece that would make her pack too heavy: she leaves it.</summary>
     /// <param name="item">The piece's name.</param>
     /// <param name="chest">The chest's name.</param>
     public static string LeavesInChest(string item, string chest) => $"Left the {item} in the {chest}: it would make her pack too heavy.";
+
+    /// <summary>A quest's creature is gone from its place and carries what she came for: she waits until the server makes it again.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="seconds">The longest it stays away.</param>
+    public static string WaitsForItsReturn(string creature, int seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"Waiting up to {(int)Math.Ceiling(seconds / 60.0)} minutes for the {creature} to come back: it carries what she needs.");
+
+    /// <summary>A quest's walk leads to what she beats only under the buff bot's buffs, and they would run out on the way, or are not on her: she does not set out.</summary>
+    /// <param name="where">Where the walk goes, from its "to" on.</param>
+    /// <param name="left">The seconds they still last, 0 when one of them is not on her.</param>
+    public static string RoundTooShort(string where, double left) =>
+        $"Not going {where} yet: " + (left < 60 ? $"she needs {KojiName}'s buffs for what waits there." : RoundLasts(left) + ", too short for what waits there.");
+
+    /// <summary>A quest's creature is gone from its place, and the buff bot's buffs would run out before it is back and beaten.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="left">The seconds they still last, 0 when one of them is not on her.</param>
+    public static string RoundTooShortToWait(string creature, double left) =>
+        $"Not waiting for the {creature} to come back: " + (left < 60 ? $"she needs {KojiName}'s buffs to fight it." : RoundLasts(left) + ", too short for the wait and the fight.");
+
+    private static string RoundLasts(double seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"{KojiName}'s buffs last {(int)(seconds / 60)} more {((int)(seconds / 60) == 1 ? "minute" : "minutes")}");
 
     /// <summary>A trap on her walk hurt her, drained her mana or stripped her buffs: she stops to put it right before she goes on.</summary>
     /// <param name="stop">The stop: heal, mana or rebuff.</param>
@@ -822,6 +1002,53 @@ public static partial class AutopilotPlain
     /// <param name="experience">The experience back.</param>
     public static string SkillDowngraded(string skill, string now, int credits, long experience) =>
         string.Create(CultureInfo.InvariantCulture, $"{skill} is {now} now: {credits} skill {(credits == 1 ? "credit" : "credits")} and {experience:N0} experience back.");
+
+    /// <summary>She goes for the gem that specializes a skill, since she has what it costs.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    /// <param name="place">Where its warden stands.</param>
+    public static string SpecializesSkill(string skill, int credits, string place) => $"{HasCreditsFor(skill, credits)[..^1]}: going to its warden at {place} for the gem.";
+
+    /// <summary>She has the gem that specializes a skill from a run that was cut: no walk to the warden.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string UsesHeldGem(string skill) => $"She already carries the gem that specializes {skill}: using it.";
+
+    /// <summary>A skill is specialized, with its base value before and after.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="before">Its base value before.</param>
+    /// <param name="after">Its base value after.</param>
+    public static string SkillSpecialized(string skill, uint before, uint after) => string.Create(CultureInfo.InvariantCulture, $"{skill} is specialized now: {before} before, {after} now.");
+
+    /// <summary>A specialization refused: it is done.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SpecializedAlready(string skill) => $"{skill} is specialized already.";
+
+    /// <summary>A specialization refused: she has too few skill credits.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    /// <param name="held">The skill credits she has.</param>
+    public static string SpecializingCostsMore(string skill, int credits, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"Specializing {skill} costs {credits} skill {(credits == 1 ? "credit" : "credits")}, and she has {held}.");
+
+    /// <summary>A specialization refused by the game: too few skill credits.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SpecializingRefusedCredits(string skill) => $"She has too few skill credits to specialize {skill}.";
+
+    /// <summary>A specialization refused: the game allows no more specialized skills.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string TooManySpecialized(string skill) => $"{skill} can't be specialized: she has as many specialized skills as the game allows.";
+
+    /// <summary>The trips to a skill's warden are given up: the climb goes on with the skill as it is.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="trips">The trips made for it.</param>
+    public static string GoesOnUnspecialized(string skill, int trips) =>
+        string.Create(CultureInfo.InvariantCulture, $"Could not specialize {skill}{(trips > 1 ? $" in {trips} trips" : string.Empty)}: going on without it.");
+
+    /// <summary>Why she goes to a warden: she has the skill credits that specializing the skill costs.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    public static string HasCreditsFor(string skill, int credits) =>
+        string.Create(CultureInfo.InvariantCulture, $"She has the {credits} skill {(credits == 1 ? "credit" : "credits")} that specializing {skill} costs.");
 
     /// <summary>A downgrade refused: the skill is not trained.</summary>
     /// <param name="skill">The skill's name.</param>
@@ -913,15 +1140,22 @@ public static partial class AutopilotPlain
     /// <param name="what">The job in a player's words.</param>
     public static string StaysInTownFor(string what) => $"Staying in town after shopping: {what} starts here, so she does it before heading back out.";
 
-    /// <summary>A job that starts from town is called while she stands in town before her stop there: she sells and banks first, then starts it.</summary>
+    /// <summary>A job that starts from town is called while she stands in town before her stop there: she sells, banks if she has a bank, then starts it.</summary>
     /// <param name="what">The job in a player's words.</param>
-    public static string TownStopFirst(string what) => $"In town before heading out: she sells and banks first, then {what}.";
+    /// <param name="banks">False for a character that leaves nothing with the buff bot.</param>
+    public static string TownStopFirst(string what, bool banks = true) => $"In town before heading out: she sells {(banks ? "and banks " : "")}first, then {what}.";
 
     /// <summary>An objective failed and is set aside: the why first, then when she tries again, from the live clock.</summary>
     /// <param name="what">The objective in a player's words.</param>
     /// <param name="minutes">The whole minutes until it is weighed again.</param>
     public static string SetAsideFor(string what, int minutes) =>
         string.Create(CultureInfo.InvariantCulture, $"Could not finish {what}. Trying again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
+
+    /// <summary>The one villa the settings file names belongs to somebody else: the why first, then when it is looked at again.</summary>
+    /// <param name="house">The villa's number.</param>
+    /// <param name="minutes">The whole minutes until it is weighed again.</param>
+    public static string VillaTaken(uint house, int minutes) =>
+        string.Create(CultureInfo.InvariantCulture, $"Villa {house} belongs to somebody else, and no other is wanted. Looking again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
 
     /// <summary>An order that asked for several tries lost one and has tries left: the why first, then that she goes back to it.</summary>
     /// <param name="what">The hunt or the way in a player's words.</param>
@@ -964,7 +1198,7 @@ public static partial class AutopilotPlain
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
     /// <param name="lying">True when she lies down for it.</param>
     public static string RestsFor(string bar, bool lying) =>
-        lying ? $"Low on {bar} with nothing to restore it: lying down to rest, only until she has enough to go on." : $"Low on {bar} with nothing to restore it: resting on her feet, only until she has enough to go on.";
+        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : "resting on her feet")}, only until she has enough to go on.";
 
     /// <summary>A quest's fight ran her out of mana with no drink held and nothing attacking her: she rests until she can cast again, then fights on.</summary>
     /// <param name="lying">True when she lies down for it.</param>
@@ -973,13 +1207,15 @@ public static partial class AutopilotPlain
             ? "Out of mana in a fight, with no potion to drink and nothing attacking her: lying down until she can cast again, then fighting on."
             : "Out of mana in a fight, with no potion to drink and nothing attacking her: resting on her feet until she can cast again, then fighting on.";
 
-    /// <summary>A hostile creature stands where a quest's walk cannot go round it: she fights it, then walks on.</summary>
+    /// <summary>A hostile creature stands where a walk cannot go round it, or too near for its next jump: she fights it, then walks on.</summary>
     /// <param name="creature">The creature's name.</param>
-    /// <param name="walk">The walk in a player's words ("to the Greenmire Cheese").</param>
-    public static string FightsInTheWay(string creature, string walk)
+    /// <param name="walk">The walk in a player's words ("to the Greenmire Cheese"), or null for one with no name a player knows.</param>
+    public static string FightsInTheWay(string creature, string? walk = null)
     {
-        var to = walk.StartsWith("to ", StringComparison.Ordinal) || walk.StartsWith("back to ", StringComparison.Ordinal) ? walk : "to " + walk;
-        return $"A {creature} stood in the only way {to}: fighting it, then walking on.";
+        var to = walk is null ? string.Empty
+            : walk.StartsWith("to ", StringComparison.Ordinal) || walk.StartsWith("back to ", StringComparison.Ordinal) ? " " + walk
+            : " to " + walk;
+        return $"{Upper(Article(creature))} stood in the only way{to}: fighting it, then walking on.";
     }
 
     /// <summary>A quest's fight is over and she takes what is worth carrying from the corpse of what she killed.</summary>
@@ -1105,6 +1341,12 @@ public static partial class AutopilotPlain
         return $"Out of {Plural(component)}, which only {names} {(one ? "uses" : "use")}: going on without {(one ? "it" : "them")} until her next trip home.";
     }
 
+    /// <summary>A component only her own buffs use is low, as she casts nothing in the field: no trip is made for it.</summary>
+    /// <param name="component">The component's name.</param>
+    /// <param name="held">How many are left.</param>
+    public static string OwnBuffsShort(string component, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(held > 0 ? "Low on" : "Out of")} {Plural(component)}{(held > 0 ? $" ({held} left)" : string.Empty)}, which only her own buffs use: she buys more on her next trip home.");
+
     /// <summary>The town trip failed twice: she goes back to hunting with what she holds, the supplies still short named.</summary>
     /// <param name="shortOf">The supplies under their stop line, by name; empty when none is short.</param>
     public static string TripGivenUp(IReadOnlyList<string> shortOf)
@@ -1125,10 +1367,16 @@ public static partial class AutopilotPlain
 
     /// <summary>A starter focus is not in her pack: she casts its school with the full set of components until she buys it back.</summary>
     /// <param name="lost">Each focus missing, by the item's name and its school in words.</param>
-    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost)
+    /// <param name="waits">True for a role that casts nothing in the field: its pack holds no full set, so its own buffs of the school wait (<see cref="BurnPlanInput.OwnBuffsOnly"/>).</param>
+    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost, bool waits = false)
     {
         ArgumentNullException.ThrowIfNull(lost);
         var one = lost.Count == 1;
+        if (waits)
+        {
+            return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: her own {string.Join(" and ", lost.Select(l => l.School))} buffs wait until she buys {(one ? "it" : "them")} back.";
+        }
+
         return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: she casts {string.Join(" and ", lost.Select(l => l.School))} with the full set of components until she buys {(one ? "it" : "them")} back.";
     }
 
@@ -1336,16 +1584,19 @@ public static partial class AutopilotPlain
     /// <summary>Why she recalls out of a fight-back that owed a trip and never got a lull.</summary>
     public const string NoLullRecall = "Due in town, but enemies kept coming: recalling home while she can still pay for it.";
 
+    /// <summary>The same where the way home is the lifestone command, which costs nothing and holds her still until it goes.</summary>
+    public const string NoLullCommand = "Due in town, but enemies kept coming: going home while her health still lasts the lifestone command.";
+
     private static string HomeReason(in PlainFacts f) =>
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
         : f.Retreating ? "Too dangerous to stay."
         : f.UrgentRecall && f.Trip is { Trigger: "buff-bot" } ? "Her buffs are expiring and combat has not let up."
-        : f.UrgentRecall && f.NoLull ? NoLullRecall
+        : f.UrgentRecall && f.NoLull ? f.Role is { HomeByCommand: true } ? NoLullCommand : NoLullRecall
         : f.UrgentRecall && f.Trip is { } trip ? TripReason(trip)
         : f.UrgentRecall ? "She needs to get back to town right away."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."
         : f.StopPending ? "The run is ending."
-        : f.ErrandAfterHome is { } errand ? $"To sell and bank first, then {errand}."
+        : f.ErrandAfterHome is { } errand ? $"To sell {(f.NoBank ? "" : "and bank ")}first, then {errand}."
         : f.Trip is not null ? TripReason(f.Trip)
         : "To start from town.";
 

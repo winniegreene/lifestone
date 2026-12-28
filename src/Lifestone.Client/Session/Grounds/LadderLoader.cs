@@ -17,6 +17,9 @@ public static partial class LadderLoader
     /// <summary>The war mage's ladder (M6 D17, the island road of the spec §5.2).</summary>
     public const string WarMageKey = "war-mage";
 
+    /// <summary>The swordsman's ladder.</summary>
+    public const string FighterKey = "fighter";
+
     /// <summary>The logical-name prefix of the embedded ladders (Lifestone.Client.csproj).</summary>
     internal const string ResourcePrefix = "Lifestone.Client.Session.Grounds.ladder.";
 
@@ -53,9 +56,13 @@ public static partial class LadderLoader
     /// <summary>The war mage's ladder.</summary>
     public static Ladder WarMage => Get(WarMageKey);
 
-    /// <summary>The war mage's ladder at her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>): what every plan pick of her run reads. <see cref="WarMage"/> itself carries the file's default.</summary>
+    /// <summary>The ladder a role climbs, at the file's default <c>plan_cast_chance</c>.</summary>
+    /// <param name="role">What kind of climber the character is.</param>
+    public static Ladder For(Mage.CharacterRole role) => Get((role ?? throw new ArgumentNullException(nameof(role))).LadderKey);
+
+    /// <summary>The ladder the character's role climbs, at its settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>): what every plan pick of its run reads.</summary>
     /// <param name="state">The session's read model.</param>
-    public static Ladder For(Contracts.GameState state) => WarMage.WithPlanCastChance((state ?? throw new ArgumentNullException(nameof(state))).OwnerFigures.PlanCastChance);
+    public static Ladder For(Contracts.GameState state) => For((state ?? throw new ArgumentNullException(nameof(state))).Policy.Role).WithPlanCastChance(state.OwnerFigures.PlanCastChance);
 
     /// <summary>The ladder of <paramref name="key"/>, loaded once.</summary>
     /// <param name="key">The ladder's key (its file name without <c>.json</c>).</param>
@@ -144,7 +151,7 @@ public static partial class LadderLoader
             var statCap = new Mage.StatCap(capSection.Int("aim_percent", 1, 100), capSection.Int("max_percent", 1, 100), (ulong)capSection.Int("grace_xp", 0, int.MaxValue));
             capSection.End();
             var coinSection = top.Object("corpse_coin")!; // M6 7 AY: the coin half of a corpse run, data with a source sentence
-            var corpseCoin = new LadderCorpseCoin(coinSection.Bool("coin_on_corpse"), coinSection.Int("min_coin", 1, int.MaxValue), coinSection.Int("min_item_value", 1, int.MaxValue), coinSection.Number("trip_stall_seconds", 1, 3600), coinSection.Number("trip_stall_metres", 1, 100));
+            var corpseCoin = new LadderCorpseCoin(coinSection.Bool("coin_on_corpse"), coinSection.Int("min_coin", 1, int.MaxValue), coinSection.Int("min_item_value", 1, int.MaxValue), coinSection.Number("trip_stall_seconds", 1, 3600), coinSection.Number("trip_stall_metres", 1, 100), coinSection.Has("fetch_hunted_cells") && coinSection.Bool("fetch_hunted_cells"));
             coinSection.End();
             var packSection = top.Object("big_pack")!; // M6 7 AY: the big pack rule
             var bigPack = new LadderBigPack(packSection.Int("awake", 2, MaxPack), packSection.Number("reach_m", 1, MaxBigPackReach), packSection.Int("deaths", 1, MaxPack), packSection.Int("mana_grows", 1, MaxManaGrows));

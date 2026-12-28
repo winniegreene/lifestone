@@ -63,16 +63,17 @@ public static class TownStockDue
     /// <param name="routes">The travel file.</param>
     public static IReadOnlyList<DueTownStop> Now(HuntingGround ground, int level, GameState state, JourneyFacts facts, IReadOnlyDictionary<uint, SpellInfo>? spells, TravelRoutes routes)
     {
-        if (ground.TownStock.Count == 0)
+        var stock = SupplyLines.Town(state, ground);
+        if (stock.Count == 0)
         {
             return [];
         }
 
         var ditch = DrinkDitch.Now(state, spells, out var danceWhy);
         var due = new List<DueTownStop>();
-        foreach (var vendor in ground.TownStock.Select(l => l.Vendor.Guid).Distinct())
+        foreach (var vendor in stock.Select(l => l.Vendor.Guid).Distinct())
         {
-            var lines = ground.TownStock.Where(l => l.Vendor.Guid == vendor).ToList();
+            var lines = stock.Where(l => l.Vendor.Guid == vendor).ToList();
             foreach (var place in routes.Places)
             {
                 if (Read(lines, place.Key, level, ground, state, facts, spells, ditch, danceWhy, routes) is { Orders.Count: > 0 } read)

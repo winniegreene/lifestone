@@ -2,6 +2,11 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -38,6 +43,45 @@ public sealed class AutopilotHourLoadTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains("trigger=forced", StringComparison.Ordinal)); // the station runs the trip: its own counters know nothing of the hour
         var fought = Int(cycle, "kills") * KillSeconds;
         Assert.InRange(fought, 90 - (2 * KillSeconds), 90 + (2 * KillSeconds)); // the scripted fight kills every 2 s from its first frame: the trip at the minute and a half
+    }
+
+    /// <summary>Health given for stamina is no danger of the ground: the cycle's lowest health stays what others left him, and the floor is not breached. The same fall with no such reason breaches it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Health_given_for_stamina_is_no_sign_of_danger(bool given)
+    {
+        var w = new ApWorld(Temple2040, output, sidePacks: 3, onKill: (world, _) => CycleLoad.For(world.Trip.Vendor.H.State).NoteHealthFloor(33));
+        var (r, state) = (w.Trip.Vendor.H.R, w.Trip.View.State);
+        r.Reducer.OnPlayerDescription(
+            r.Context,
+            new GameEventHeader(WorldActionRig.Player, 90, GameEventTypes.PlayerDescription),
+            new PlayerDescriptionMsg { Inventory = [.. state.Self.Inventory.Pack.Select(e => new ContentDesc(e.Guid, e.ContainerType))], Vitals = [new VitalDesc(1, 100, 0, 0, 100), new VitalDesc(3, 100, 0, 0, 100), new VitalDesc(5, 100, 0, 0, 100)] });
+        var autopilot = w.Autopilot(new AutopilotOptions { HourLoad = new CycleLoadSettings(true, 1.5, 150) });
+        var frame = 0;
+        w.Run(autopilot, _ => frame > 4, perFrame: a =>
+        {
+            if (a.State != AutopilotState.Fight || a.CurrentRun is not IStoppableFight { Kills: >= 1 } || frame++ > 0)
+            {
+                return;
+            }
+
+            var own = OwnHealthSpent.Of(state);
+            if (given)
+            {
+                own.Begins(100, 80, w.Now);
+            }
+
+            w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(1, 2, 20));
+            if (given)
+            {
+                own.Ends(80, 20);
+                own.Over();
+            }
+        });
+
+        var health = CycleLoad.For(state).Health;
+        Assert.Equal((true, given ? 100u : 20u, !given), (health.FloorRead, health.Lowest, health.Breached));
     }
 
     [Fact]

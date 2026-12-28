@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -206,7 +207,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private ScenarioStatus? VillaWalkOnlyTake(ScenarioOrder order)
     {
-        var spec = VillaStations.WalkOnlySpec();
+        var spec = VillaStations.WalkOnlySpec(VillaHouseWanted);
         _log.Info(LogCategory, $"villa: order {order.Id}: walk-only: the {spec.Name} station walk-only, no purchase (--villa-walk-only=on)");
         _villaActive = true;
         _villaStep = VillaStep.Purchase;
@@ -301,6 +302,9 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>The one house she wants (the settings key <c>villa_house</c>), or null for any of the block.</summary>
+    private uint? VillaHouseWanted => _options.GroundRules?.Settings.VillaHouse;
+
     /// <summary>The schedule's inputs from the live state.</summary>
     /// <param name="session">The session.</param>
     /// <param name="newBoundary">M6 sprint (<c>m6-trip-owes-home</c>): true for the read at a trip's end, before its boundary is opened (<see cref="HomeErrandAtTripEnd"/>): the steps and fetches of the boundary before are not counted, as <see cref="VillaErrand"/> clears them at a new one.</param>
@@ -316,7 +320,7 @@ public sealed partial class AutopilotScenario
         return new VillaInput(
             VillaNowForTest ?? session.Clock.Time.GetUtcNow(),
             _options.VillaOpensAt,
-            VillaFacts.Block1401,
+            VillaFacts.BlockFor(VillaHouseWanted),
             state.HouseStatus,
             owned?.IsRentPaid ?? false,
             owned?.RentDue ?? 0,
@@ -329,10 +333,10 @@ public sealed partial class AutopilotScenario
             VillaReads.Stones(state, _villaScratch),
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
-            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey))],
+            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey) && CaveGuardsBeaten(session, c))],
             finds,
             PackTally.FreeReview,
-            StorageTripStation.WalkEstablished(owned is null ? null : VillaFacts.HouseAt(owned.Position.CellId >> 16)),
+            StorageTripStation.WalkEstablished(VillaReads.OwnedVilla(state)),
             VillaAside(),
             newBoundary ? new HashSet<VillaStep>() : _villaBoundary,
             newBoundary ? 0 : _villaBoundaryFetches)
@@ -342,13 +346,49 @@ public sealed partial class AutopilotScenario
             // M6 16 E5a2: the lockpick step is judged on what the Merchant's counter can pay with: every note held, unless his mask is known to take none
             LockpickNotes = merchantTakes == false ? 0 : notes,
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),
-            ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
+            ChestFetch = StorageRule.FetchDue(VillaReads.OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
             SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
             TakeBack = [.. VillaTakeBack(state).Union(KeepVillaTake(state, act: false))],
-            ChestLook = VillaChestLook(state) ?? (VillaPacks.Due(_context, state, OwnedVilla(state)) ? "check the villa's pack slots" : null),
+            ChestLook = VillaChestLook(state) ?? (VillaPacks.Due(_context, state, VillaReads.OwnedVilla(state)) ? "check the villa's pack slots" : null),
             RoomToBatch = finds is 1 or 2 && SmallErrand.Room(state, _counters),
         };
     }
+
+    private bool CaveGuardsBeaten(IGameSessionView session, StoneCave cave) => CaveShutBy(session, cave) is null;
+
+    /// <summary>
+    /// The creatures that shut <paramref name="cave"/> to her, or null. One she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. One that nothing in his hand hurts shuts no
+    /// cave while a weapon of his packs hurts it: the walk to the stone takes that weapon in hand first (<c>QuestStation.HandsForCave</c>). And for one who swings, the most that can be on him together, with that same weapon: he stands and
+    /// fights what wakes. A caster's packs are not asked: the rating reads three of a kind there as over the bar for her, and in the live log five Gouts on her for 31 s took 2 of her 248 health. Each change is
+    /// logged once.
+    /// </summary>
+    private IReadOnlyList<(uint Wcid, int Count)>? CaveShutBy(IGameSessionView session, StoneCave cave)
+    {
+        var walls = _context.Facts.Walls;
+        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null && !RoleHands.OnlyPackHurts(session, g.Guard));
+        IReadOnlyList<(uint Wcid, int Count)>? by = why is null ? null : [(guard, 1)];
+        if (by is null && session.State.Policy.Role.Attack == RoleAttack.Swing && (why = walls.WhyNotTogether(session, cave.Together, FromHisPacks(session, cave))) is not null)
+        {
+            by = cave.Together;
+        }
+
+        var says = by is null ? null : string.Join(" and ", by.Select(b => string.Create(CultureInfo.InvariantCulture, $"{(b.Count > 1 ? b.Count + " of " : string.Empty)}'{Bestiary.Find(b.Wcid)?.Identity.Name ?? "creature"}' (class {b.Wcid})")));
+        if (_cavesShut.GetValueOrDefault(cave.QuestKey) != says)
+        {
+            _cavesShut[cave.QuestKey] = says;
+            _log.Info(LogCategory, says is null
+                ? $"villa: the cave of the {cave.StoneName} is open again: she beats its creatures"
+                : string.Create(CultureInfo.InvariantCulture, $"villa: the cave of the {cave.StoneName} is passed by: {says} {(ReferenceEquals(by, cave.Together) ? "come together, and those" : "is one")} she cannot beat at level {session.State.Self.Qualities.Level} ({why})"));
+        }
+
+        return by;
+    }
+
+    /// <summary>The weapon of his packs he takes in hand for the creatures of <paramref name="cave"/>, because nothing in his hand hurts one of them, or null.</summary>
+    private static GearCandidate? FromHisPacks(IGameSessionView session, StoneCave cave) =>
+        cave.Guards.Where(g => RoleHands.OnlyPackHurts(session, g)).Select(g => RoleHands.InPackAgainst(session, g)).FirstOrDefault();
+
+    private readonly Dictionary<string, string?> _cavesShut = []; // by quest key: the creatures that shut the cave as the log said them last, or null
 
     /// <summary>
     /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; reserve gear or workshop stock. A pinned piece and
@@ -449,10 +489,10 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), VillaChestMemory.For(state).Capacity(OwnedVilla(state)));
+        return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), VillaChestMemory.For(state).Capacity(VillaReads.OwnedVilla(state)));
     }
 
-    private static int? ChestsUsed(GameState state) => VillaChestMemory.For(state).Used(OwnedVilla(state));
+    private static int? ChestsUsed(GameState state) => VillaChestMemory.For(state).Used(VillaReads.OwnedVilla(state));
 
     /// <summary>Revisit an unread chest only for something the last view says she can reclaim.</summary>
     private string? VillaChestLook(GameState state)
@@ -460,7 +500,7 @@ public sealed partial class AutopilotScenario
         var memory = VillaChestMemory.For(state);
         if (PackView.MainPackFree(state) <= GearKeep.TakeBackFreeSlots) return null;
         var materials = VillaQuestMaterials();
-        foreach (var ch in OwnedVilla(state)?.Chests ?? [])
+        foreach (var ch in VillaReads.OwnedVilla(state)?.Chests ?? [])
         {
             if (memory.Earlier(ch.Guid) is not { } view) continue;
             if (view.Things.Any(t => VillaSchedule.ComesBack(t.ItemType) || materials.QuestOf(t.Wcid) is not null))
@@ -477,14 +517,14 @@ public sealed partial class AutopilotScenario
     {
         var memory = VillaChestMemory.For(state);
         var room = Math.Max(0, PackView.MainPackFree(state) - GearKeep.TakeBackFreeSlots);
-        return [.. (OwnedVilla(state)?.Chests ?? []).SelectMany(ch => memory.Holding(ch.Guid)).Where(t => VillaSchedule.ComesBack(t.ItemType)).Select(t => t.Guid).Take(room)];
+        return [.. (VillaReads.OwnedVilla(state)?.Chests ?? []).SelectMany(ch => memory.Holding(ch.Guid)).Where(t => VillaSchedule.ComesBack(t.ItemType)).Select(t => t.Guid).Take(room)];
     }
 
     /// <summary>The keep's answer for the villa's chests as they were last seen (<see cref="GearKeep.Villa"/>): the chests' fill is read only when every chest of her house is read this session.</summary>
     private static GearKeepVilla KeepVilla(GameState state, GearKeepPlan plan, IReadOnlyCollection<uint> toStore)
     {
         var memory = VillaChestMemory.For(state);
-        return GearKeep.Villa(plan, [.. VillaArmourBook.For(state).Pieces(memory).Select(p => p.Piece.Guid)], toStore, ChestsUsed(state), memory.Capacity(OwnedVilla(state)), GearKeepMemory.For(state).Released);
+        return GearKeep.Villa(plan, [.. VillaArmourBook.For(state).Pieces(memory).Select(p => p.Piece.Guid)], toStore, ChestsUsed(state), memory.Capacity(VillaReads.OwnedVilla(state)), GearKeepMemory.For(state).Released);
     }
 
     /// <summary>
@@ -518,9 +558,6 @@ public sealed partial class AutopilotScenario
 
     private QuestMaterials VillaQuestMaterials() => QuestMaterialsInUse(includeOrders: true);
 
-    /// <summary>The owned house this file knows, or null.</summary>
-    private static VillaHouse? OwnedVilla(GameState state) => state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
-
     /// <summary>
     /// Before a ladder errand (or its resume) starts: when her packs are short of what the errand's quest needs from where it would start, and the villa's chests hold materials it uses, or a chest is unseen this session
     /// (<see cref="StorageRule.FetchDue"/> with the look and the cover check), the storage trip fetches
@@ -543,7 +580,7 @@ public sealed partial class AutopilotScenario
         }
 
         var state = session.State;
-        var decision = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), QuestMaterials.Of([quest]), lookUnread: true, quest, w => GearInventory.CountOf(state, _huntScratch, w));
+        var decision = StorageRule.FetchDue(VillaReads.OwnedVilla(state), VillaChestMemory.For(state), QuestMaterials.Of([quest]), lookUnread: true, quest, w => GearInventory.CountOf(state, _huntScratch, w));
         if (!decision.May)
         {
             if (decision.Token == "packs-cover")
@@ -669,7 +706,7 @@ public sealed partial class AutopilotScenario
 
         var storage = call.Step == VillaStep.Storage;
         var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State, act: true) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && (input.ChestFetch is not null || input.TakeBack.Count > 0 || input.ChestLook is not null), storage && KeepVillaTake(session.State, act: true) is var take && input.SetFetch.Count + take.Count > 0 ? [.. input.SetFetch.Union(take)] : null,
-            fitPacks: storage && _context.Character == "Qwinnie");
+            fitPacks: storage && _context.Character == "Qwinnie", house: VillaHouseWanted);
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;

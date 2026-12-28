@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -496,15 +497,15 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     /// <summary>
     /// Kills one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the attackers only: each cast is check (the target alive, in range, the mana for the spell), act (the targeted cast), check (the outcome, then the target's death within 2 s). An attacker is the target first
-    /// (M5 D88). A fizzle is cast again; a busy answer waits a second; a components refusal fails the station by name.
+    /// (M5 D88). A fizzle is cast again; a busy answer waits a second; a components refusal fails the station by name. With <paramref name="waits"/> false the step waits for its creature itself: with none standing the kill is over.
     /// </summary>
-    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds = KillSeconds, bool lootSlain = true)
+    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds = KillSeconds, bool lootSlain = true, bool waits = true)
     {
         _killing++;
         try
         {
             // M6 16 Q8: the casting and the staying alive are the skirmish's (QuestStepLeg.Skirmish.cs)
-            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim, seconds)) { yield return h; }
+            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim, seconds, waits)) { yield return h; }
         }
         finally
         {
@@ -518,7 +519,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <summary>The corpse of <paramref name="victim"/>: check (it shows near where the creature died), act (walk up, open it, pick the item up), check (the item is in the pack), with one recovery (another PickUp).</summary>
     protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item, int before = 0, Func<long, bool>? refused = null)
     {
-        var wcid = item.Wcid!.Value;
         var killedAt = victim.KilledAt ?? S.Clock.Now;
         var corpse = victim.Corpse;
         while (corpse == 0)
@@ -537,11 +537,33 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
+        foreach (var h in TakeFrom(corpse, item, before: before, refused: refused)) { yield return h; }
+    }
+
+    /// <summary>
+    /// Walks up to <paramref name="corpse"/>, opens it and takes <paramref name="item"/>. A corpse names no weenie class: with <paramref name="sought"/> it may be another creature's of the same name, so one that is out of reach or holds no
+    /// such item is said and left, and no check fails.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> TakeFrom(uint corpse, QuestThing item, bool sought = false, int before = 0, Func<long, bool>? refused = null)
+    {
+        var wcid = item.Wcid!.Value;
         _claimedCorpses.Add(corpse);
         var corpseName = NameOf(corpse);
+        if (sought && Distance(corpse) > UseReachMetres && S.State.Objects.TryGet(corpse, out var lying) && S.Live.PlaceOf(lying) is { } p)
+        {
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, UseRange, UseReach: UseReachMetres), corpseName, optional: true)) { yield return h; }
+
+            if (LastTravelFailure is { } failure)
+            {
+                Log($"loot: the walk to {corpseName} (0x{corpse:X8}) was refused ({failure}): it is left");
+                yield break;
+            }
+        }
+
         foreach (var h in WalkTo(corpse, corpseName, UseRange)) { yield return h; }
 
-        for (var attempt = 0; attempt < 2 && InContainer(wcid, corpse) == 0; attempt++)
+        bool Lacks() => sought && Shown(corpse) && InContainer(wcid, corpse) == 0;
+        for (var attempt = 0; attempt < 2 && InContainer(wcid, corpse) == 0 && !Lacks(); attempt++)
         {
             if (attempt == 1)
             {
@@ -552,11 +574,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
-            foreach (var h in Until(() => InContainer(wcid, corpse) != 0, AfterSeconds)) { yield return h; }
+            foreach (var h in Until(() => InContainer(wcid, corpse) != 0 || Lacks(), AfterSeconds)) { yield return h; }
         }
 
+        NoteWants(corpse);
         var inside = InContainer(wcid, corpse);
-        if (Verify(inside != 0, $"loot: {corpseName} does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}"))
+        if (sought && inside == 0)
+        {
+            Log($"loot: {corpseName} (0x{corpse:X8}) does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}");
+        }
+        else if (Verify(inside != 0, $"loot: {corpseName} does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}"))
         {
             for (var attempt = 0; attempt < 2 && CountHeld(wcid) <= before; attempt++)
             {
@@ -621,6 +648,65 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         foreach (var h in KillOne(0, "the attackers", here.CellId, here.Origin, nobody)) { yield return h; }
 
         foreach (var h in PeaceMode()) { yield return h; }
+    }
+
+    /// <summary>
+    /// Hands and stance for a fight, by the role (<see cref="RoleHands"/>): the caster and the magic mode (<see cref="ReadyMagic"/>), or the weapon and the shield it holds and the melee stance. Bare hands are no obstacle when it holds no
+    /// weapon.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> ReadyToFight()
+    {
+        var stance = RoleHands.FightMode(S.State.Policy.Role);
+        if (stance == CombatMode.Magic)
+        {
+            foreach (var h in ReadyMagic()) { yield return h; }
+
+            yield break;
+        }
+
+        foreach (var h in TakeUpFound()) { yield return h; }
+
+        if (!RoleHands.Settled(S.State))
+        {
+            var hands = new HandsRun(); // bounds itself (HandsRun.MaxSeconds)
+            while (hands.Step(S, S.Clock.Now) == HandsStatus.Running) { yield return null; }
+
+            Log($"hands: {hands.Why}; they hold {RoleHands.Names(S.State)}");
+            Require(Verify(RoleHands.Settled(S.State), $"hands: {RoleHands.NoWeaponHeld}: {hands.Why}"), "hands: " + RoleHands.NoWeaponHeld);
+        }
+
+        if (S.State.Self.Qualities.CombatMode != (int)stance)
+        {
+            var mode = S.Actions.SetCombatMode(stance, ActionSource.Host);
+            yield return mode;
+            foreach (var h in Until(() => S.State.Self.Qualities.CombatMode == (int)stance, AfterSeconds)) { yield return h; }
+
+            Require(Verify(S.State.Self.Qualities.CombatMode == (int)stance, $"stance: the combat mode is {S.State.Self.Qualities.CombatMode} after asking for {stance} ({Describe(mode)})"), "stance: no " + stance);
+        }
+    }
+
+    /// <summary>
+    /// A weapon or a shield a step has just put into the packs of a role that swings: with nothing attacking, the exchange reads it and gives the hands the best they may hold (<see cref="HandsRun"/>, which bounds itself). What it
+    /// replaces goes to the packs, and from there by the keep rule (<see cref="RoleHands.Keeps"/>). Nothing for any other thing or role.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> HandsFor(QuestThing thing)
+    {
+        if (S.State.Policy.Role.Attack != RoleAttack.Swing || !InPack(thing.Wcid!.Value).Any(g => !RoleHands.InHand(S.State, g) && RoleHands.Candidates(S.State).Any(c => c.Guid == g)))
+        {
+            yield break;
+        }
+
+        foreach (var h in DefendIfAttacked()) { yield return h; }
+
+        Log($"hands: {thing.Name} is for them; they hold {RoleHands.Names(S.State)}");
+        var hands = new HandsRun(); // bounds itself (HandsRun.MaxSeconds)
+        while (hands.Step(S, S.Clock.Now) == HandsStatus.Running) { yield return null; }
+
+        Log($"hands: {hands.Why}; they hold {RoleHands.Names(S.State)}");
+        if (InPack(thing.Wcid.Value).Any(g => RoleHands.InHand(S.State, g)))
+        {
+            Say(AutopilotPlain.QuestGearTaken(thing.Name));
+        }
     }
 
     /// <summary>A caster in the hands and the magic combat mode: check (a caster held, the mode), act (wield the pack's caster, at the held slot as the recovery table does; set the mode), check, with one recovery (unwield what the hands hold, then wield again).</summary>
@@ -1071,29 +1157,22 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         try
         {
             var fights = 0;
-            var lane = 0;
-            var stops = new List<Vitals.WalkStop>();
+            var stops = new GuardedWalkStops();
             var goal = request.Destination.Location.Global;
-            // Disposing a stopped travel leg clears its published path. Keep
-            // the last complete plan for this walk only, including an immediate
-            // second attack before the next planner result arrives.
-            Movement.Wayfinding.NavPath? rooms = null;
             var destination = request.Destination.Location.Position;
             string? StopOnAttacker()
             {
-                var stop = AttackerStopsWalk();
-                if (stop is not null && !LandDefs.IsOutdoorCell(destination.CellId)
-                    && S.State.Objects.WalkAwareness.Route is { Status: Movement.Wayfinding.NavPathStatus.Found } path)
-                    rooms = path;
-                return stop;
+                stops.Watch(S.State.Objects.WalkAwareness.Route, destination);
+                return AttackerStopsWalk();
             }
             _laneFought.Clear();
+            S.State.Objects.WalkAwareness.ClearRunPast();
             while (true)
             {
                 if (fights > 0 && finished is null)
                     foreach (var h in AfterWalkFight()) yield return h;
                 var blocker = 0u;
-                foreach (var h in TravelTo(request, what, optional: true, StopOnAttacker, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                foreach (var h in TravelTo(request, what, optional: true, StopOnAttacker, recovers: failure => (blocker = LaneRead.HostileInLane(S, failure, _laneFought)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 
                 if (ended)
                 {
@@ -1105,7 +1184,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     foreach (var h in FightInLane(blocker, what, fights)) { yield return h; }
 
                     fights++;
-                    lane++;
                     continue;
                 }
 
@@ -1179,11 +1257,10 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 // a walk's stops by attackers and pulls are judged by progress and by the fight, not by their count (live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone ended at its 9th stop,
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
-                var routeLeft = S.State.Self.Position is { } herAt && metres is not null
-                    ? RoomRouteLeft(rooms, herAt, destination) ?? RouteLeft(herAt, request.Destination.Location) : null;
-                var verdict = Skirmish.OnWalk(S.State.OwnerFigures, stops, metres, routeLeft, fights);
-                Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
-                Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
+                var routeLeft = S.State.Self.Position is { } herAt ? stops.RouteLeft(herAt, destination) : null;
+                var verdict = Skirmish.OnWalk(S.State.OwnerFigures, stops.All, metres, routeLeft, fights);
+                Log($"walk stops: the walk to {what}, stop {stops.All.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
+                Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.All.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
 
                 var (castsBefore, killsBefore) = (Casts, Kills);
                 WalkFightBacks++;
@@ -1194,7 +1271,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
                 if (metres is { } stoppedAt)
                 {
-                    stops.Add(new Vitals.WalkStop(stoppedAt, Casts - castsBefore, Kills - killsBefore, routeLeft));
+                    stops.Add(stoppedAt, Casts - castsBefore, Kills - killsBefore, routeLeft);
                 }
 
                 if (Teleports != teleportsBefore && portalArrived is not null)
@@ -1221,45 +1298,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     }
 
     private static double Planar(GlobalPosition a, GlobalPosition b) => Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
-
-    // The land graph has no indoor routes. In Desert March a westbound
-    // corridor adds 56 m as the crow flies while advancing toward the portal.
-    // Project in 3D so a landing above the current floor is not a shortcut.
-    internal static double? RoomRouteLeft(Movement.Wayfinding.NavPath? path, CellFrame here, CellPosition goal)
-    {
-        if (path is not { Status: Movement.Wayfinding.NavPathStatus.Found, Waypoints.Count: >= 2 }
-            || LandDefs.IsOutdoorCell(here.CellId) || LandDefs.IsOutdoorCell(goal.CellId)
-            || here.CellId >> 16 != goal.CellId >> 16) return null;
-        var points = path.Waypoints;
-        var end = points[^1].At;
-        if (end.CellId != goal.CellId || Vector3.Distance(end.Origin, goal.Local) > PortalRun.RouteEndMetres) return null;
-        var nearest = float.PositiveInfinity;
-        double after = 0, left = 0;
-        for (var i = points.Count - 1; i > 0; i--)
-        {
-            var a = points[i - 1].At;
-            if (a.CellId >> 16 != here.CellId >> 16 || LandDefs.IsOutdoorCell(a.CellId)) return null;
-            var b = points[i].At.Origin;
-            var segment = b - a.Origin;
-            var length = segment.Length();
-            if (length == 0) continue;
-            var t = Math.Clamp(Vector3.Dot(here.Origin - a.Origin, segment) / segment.LengthSquared(), 0, 1);
-            var distance = Vector3.Distance(here.Origin, a.Origin + t * segment);
-            if (distance <= nearest)
-            {
-                nearest = distance;
-                left = distance + after + (1 - t) * length;
-            }
-            after += length;
-        }
-        return nearest <= Movement.Wayfinding.NavRunner.OffRouteMetres ? left : null;
-    }
-
-    private static double? RouteLeft(CellFrame her, WorldLocation goal)
-    {
-        var (h, g) = (her.ToGlobal(), goal.Global);
-        return Vitals.WalkStops.RouteLeft(Movement.Wayfinding.LandGraph.Routes, her.CellId, new System.Numerics.Vector2((float)h.X, (float)h.Y), goal.Position.CellId, new System.Numerics.Vector2((float)g.X, (float)g.Y));
-    }
 
     /// <summary>
     /// M6 8 G, what "attacked" means on a walk (the run leg's rule, <c>TravelLegSafety</c>; M5 7 P7u's reach): a creature heard attacking her (a damage or evasion notice, or a hostile spell line) within <see cref="HuntScenario.DefendHeardSeconds"/>, alive, a creature that may be attacked, within
@@ -1306,6 +1344,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             return null;
         }
 
+        ReleaseSwingable();
         _heard.Clear();
         foreach (var (who, (when, _)) in _attackers)
         {

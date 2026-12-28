@@ -279,6 +279,31 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Null(Refusal());
     }
 
+    /// <summary>One who swings is asked for no spell by name, only for what the rating says of his swing (<c>SwordsmanRatingDatTests</c>).</summary>
+    [Fact]
+    public void Early_hunting_asks_one_who_swings_for_no_spell_by_name()
+    {
+        var hunt = QuestCatalog.Get(Massein).Level!.EarlyHunt!;
+        var r = new WorldActionRig();
+        var caster = new ScriptedCaster(r, 400, 200, lines: [.. ArenaProfile.Lines, .. ArmourBanes.Lines, ScriptedCaster.HealLine], known: [], lifeMagicRanks: 200);
+        var ledger = new ArmourBuffLedger();
+        ledger.MarkSeeded();
+        var cycle = new BuffCycle(r.Api, r.H.State, caster.Table, new BuffOptions(), r.H.Log, ledger, null, BuffProfiles.Climber);
+        string? Refusal() => DailyHuntReadiness.Refusal(hunt, r.H.State, cycle, r.H.R.Clock.Now, caster.Table, 0.90);
+        foreach (var piece in caster.PieceGuids)
+        {
+            r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, piece, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [28] = 100 } }));
+        }
+
+        r.Tick();
+        Assert.Equal("she needs a reliable Lightning Bolt V or higher", Refusal());
+        r.H.State.Policy = Policies.Swordsman();
+        Assert.Equal("she needs a fight estimate for the hunt", Refusal());
+        caster.SetHealth(169);
+        r.Tick();
+        Assert.Equal("she has 169 health and needs 170", Refusal());
+    }
+
     [Theory]
     [InlineData(0.60, 0.596, true)]
     [InlineData(0.59, 0.80, false)]
@@ -571,6 +596,22 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
             Assert.Equal(KillTaskPhase.Unread, task.Phase);
             Assert.Contains(lines, l => l.Contains($"key={Rothe} level=55 call=settings does=skip: settings:", StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>A fight refused because the weapon lies in a pack is the hands' fault: the recovery table takes it, and the ground is not given up.</summary>
+    [Fact]
+    public void A_hunt_refused_for_an_empty_hand_does_not_set_a_kill_tasks_ground_aside()
+    {
+        var (c, _) = Climb(DailyQuestMode.On, new LadderKillTask(Built()), RotheStart);
+        var prior = c.World.Factory.Script;
+        c.World.Factory.Script = spec => spec.Kind == StationKinds.DenFight && c.Ground.Key == Barracks
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => string.Empty) { Failure = RoleHands.NoWeaponHeld + ": scripted" }
+            : prior?.Invoke(spec);
+        c.Press();
+        c.Run(x => x.Options.ApproachHolds.GivenUpOf(Barracks) is not null || x.Lines.Any(l => l.StartsWith("autopilot recovery: ", StringComparison.Ordinal)), frames: 9000);
+
+        Assert.Contains(c.Lines, l => l.StartsWith("autopilot recovery: reason=NoWeaponHeld fix=wield-weapon after fight:", StringComparison.Ordinal));
+        Assert.Null(c.Options.ApproachHolds.GivenUpOf(Barracks));
     }
 
     [Theory]

@@ -458,6 +458,27 @@ public sealed class GameCombatPanelTests(DatSetFixture fixture) : IClassFixture<
         Assert.Empty(s.Rig.Manager.Dialogs.OpenDialogs); // NotInM3 is not shown
     }
 
+    [RequiresLocalDatsTheory]
+    [InlineData(ActionSource.Automation, false, AttackHeight.Low, 0.32f)] // a thrust: under a third of the power bar
+    [InlineData(ActionSource.Automation, false, AttackHeight.High, 1f)]
+    [InlineData(ActionSource.Host, true, AttackHeight.Low, 0.75f)]
+    public void The_height_buttons_and_the_slider_show_the_attack_that_the_automation_asks_for(ActionSource source, bool missile, AttackHeight height, float power)
+    {
+        using var s = Enter();
+        s.ChangeMode(missile ? CombatMode.Missile : CombatMode.Melee);
+        var combat = s.Combat;
+        Assert.Equal((2, 0.5f), (combat.RequestedHeight, combat.RequestedPower)); // the window's own first choice
+
+        s.Rig.Session.Bus.Publish(new AttackRequested(Target, height, power, missile, source, 1.0));
+        s.Rig.Frame();
+
+        Assert.Equal((int)height, combat.RequestedHeight);
+        Assert.Equal(combat.HeightButton((int)height)!.ElementId, Assert.IsAssignableFrom<UiGroupBox>(combat.GetChildRecursive(GameCombatPanel.HeightBoxId)).SelectedButtonId);
+        Assert.Equal(power, Assert.IsAssignableFrom<UiScrollbar>(combat.GetChildRecursive(GameCombatPanel.SliderId)).Position, 3);
+        Assert.Equal(power, combat.RequestedPower, 0.0011f); // what a person's next click would ask for too; the slider's message counts whole thousandths
+        Assert.Empty(AttacksLogged(s)); // turning the controls sends nothing
+    }
+
     [RequiresLocalDatsFact]
     public void The_notices_the_attack_sends_move_the_group_box_the_meter_and_the_slider()
     {
