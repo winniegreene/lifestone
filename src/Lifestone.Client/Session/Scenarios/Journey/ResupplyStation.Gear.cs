@@ -187,6 +187,7 @@ public sealed partial class ResupplyRun
             foreach (var h in ReviewSigils()) { yield return h; }
         }
         OutfitScoreDesk.For(S.State).Settle(ground); // --outfit-score: its reference pack is worked out while the gear phase appraises and sorts
+        Fighter.WeaponWorth.For(S.State).On(ground, S.Dats, S.SkillTable); // and the hands of one who swings are judged on it
         foreach (var h in AppraiseGear()) { yield return h; }
 
         foreach (var h in KeepGemBuffs()) { yield return h; } // M6 14 (the owner, 2026-11-15): keep Blackmoor's Favor active

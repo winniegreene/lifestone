@@ -45,7 +45,7 @@ public interface IGearSkills
 
 /// <summary>
 /// M5 7 D125: the mage's numbers from the read model: the four magic skills by their formula (Focus + Self) / 4, Arcane Lore by Focus / 3 (<see cref="FighterGearCheck.ArcaneLoreFormula"/>) and Mana Conversion by (Focus + Self) / 6
-/// (<c>ManaOrder</c>'s), each through <see cref="SkillRules"/>. Any other skill reads null (<c>TODO(m5-self-equip-skill-formula)</c>: a requirement on it is unmet, named).
+/// (<c>ManaOrder</c>'s), each through <see cref="SkillRules"/>, and the two skills of a swordsman's hands (<see cref="RoleHands.FormulaOf"/>). Any other skill reads null (<c>TODO(m5-self-equip-skill-formula)</c>: a requirement on it is unmet, named).
 /// </summary>
 /// <param name="q">The player's qualities.</param>
 /// <param name="over">The enchantments the skills and attributes are read over in place of her registry (the run-speed rule's standing set, <see cref="StandingBuffs.Over"/>), or null for her registry.</param>
@@ -99,7 +99,7 @@ public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immuta
         MageTemplate.Run => (Vitals.CreaturePace.RunFormula, SkillRules.UntrainedClass),
         MageTemplate.MeleeDefense => (MeleeDefenseFormula, SkillRules.UntrainedClass),
         MissileDefense => (MissileDefenseFormula, SkillRules.UntrainedClass),
-        _ => null,
+        _ => RoleHands.FormulaOf(skill), // a looted weapon that casts asks its own skill (LootGenerationFactory_Magic.cs TryMutate_ItemSkillLimit)
     };
 }
 

@@ -192,26 +192,25 @@ public sealed class HandsRun
         return false;
     }
 
-    /// <summary>Sends the next action the state asks for; false when there is none left.</summary>
+    /// <summary>Sends the next action the state asks for; false when there is none left. The weapon goes before the shield, and each hand is filled before the other is emptied, so one free slot is enough for both.</summary>
     private bool Act(IGameSessionView session)
     {
-        var state = session.State;
-        var pick = RoleHands.Pick(state, _refused);
-        if (pick.Weapon is not { } weapon)
-        {
-            return false;
-        }
+        const uint ShieldArm = (uint)EquipMask.Shield;
+        var pick = RoleHands.Pick(session.State, _refused);
+        return pick.Weapon is { } weapon
+            && (Fill(session, weapon, RoleHands.MainHand, (uint)EquipMask.MeleeWeapon, "weapon") || (pick.Shield is { } shield && Fill(session, shield, ShieldArm, ShieldArm, "shield")));
+    }
 
-        var inTheWay = SelfEquipJudge.Worn(state).Where(p =>
-            ((p.Location & RoleHands.MainHand) != 0 && p.Guid != weapon.Guid)
-            || ((p.Location & (uint)EquipMask.Shield) != 0 && pick.Shield is { } s && p.Guid != s.Guid)).ToList();
-        if (inTheWay.Count > 0)
+    /// <summary>The next action that brings <paramref name="piece"/> into the <paramref name="hand"/>: what is in its way there goes to a pack first. False when it is there. One that cannot go on is passed over by name.</summary>
+    private bool Fill(IGameSessionView session, GearCandidate piece, uint hand, uint slot, string what)
+    {
+        var state = session.State;
+        if (SelfEquipJudge.Worn(state).FirstOrDefault(p => (p.Location & hand) != 0 && p.Guid != piece.Guid) is { } inTheWay)
         {
-            var piece = inTheWay[0];
-            var name = Text($"'{piece.Name}' 0x{piece.Guid:X8}");
-            if (Wardrobe.For(state).IsPinned(piece.Guid))
+            var name = Text($"'{inTheWay.Name}' 0x{inTheWay.Guid:X8}");
+            if (Wardrobe.For(state).IsPinned(inTheWay.Guid))
             {
-                _refused[weapon.Guid] = $"cannot go on: {name} is pinned in the hand";
+                _refused[piece.Guid] = $"cannot go on: {name} is pinned in the hand";
                 return Act(session);
             }
 
@@ -224,20 +223,20 @@ public sealed class HandsRun
             var into = PackLayout.PackWithRoom(state);
             if (into == 0)
             {
-                _refused[weapon.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
+                _refused[piece.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
                 return Act(session);
             }
 
-            if (_tried.Contains(piece.Guid))
+            if (_tried.Contains(inTheWay.Guid))
             {
-                _refused[piece.Guid] = "was put on and reads worse in the hand"; // or the two would change places until the run's time is up
+                _refused[inTheWay.Guid] = "was put on and reads worse in the hand"; // or the two would change places until the run's time is up
             }
 
-            Sent("put away " + name, Wardrobe.SendTakeOff(session, new WieldBlocker(piece.Guid, piece.Name) { Into = into }), s => !RoleHands.InHand(s, piece.Guid));
+            Sent("put away " + name, Wardrobe.SendTakeOff(session, new WieldBlocker(inTheWay.Guid, inTheWay.Name) { Into = into }), s => !RoleHands.InHand(s, inTheWay.Guid));
             return true;
         }
 
-        return PutOn(session, weapon, (uint)EquipMask.MeleeWeapon, "weapon") || (pick.Shield is { } shield && PutOn(session, shield, (uint)EquipMask.Shield, "shield"));
+        return PutOn(session, piece, slot, what);
     }
 
     private bool PutOn(IGameSessionView session, GearCandidate piece, uint slot, string what)
