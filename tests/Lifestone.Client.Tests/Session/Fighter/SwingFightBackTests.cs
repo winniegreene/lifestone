@@ -112,6 +112,30 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         }
     }
 
+    /// <summary>
+    /// His sword does nothing to the attacker (weenie_properties_float 67 of 23082, what a Nubilous Golem takes of fire, is 0), and the dirk in his pack does. No quiet comes while it lives, so he takes the dirk in hand with it on him.
+    /// </summary>
+    [RequiresDatsTheory]
+    [MemberData(nameof(Hosts))]
+    public void He_takes_the_weapon_of_his_pack_that_hurts_the_attacker(Host host)
+    {
+        const uint Fire = 0x10, NubilousGolem = 23082;
+        using var rig = On(host, r =>
+        {
+            r.Session.UseSpellsFrom(dats.Dats);
+            r.Session.UseStatTables(null, SkillTableData.Load(dats.Dats));
+            r.WeaponShows = SwingRig.Profile(42, 30, 1.05, Fire);
+            r.SpareWeapon("Academy Dirk", 12750, SwingRig.Profile(18, 15, 1.0));
+            r.PlaceCreature(First, "Nubilous Golem", 3, 100, NubilousGolem);
+            r.AttacksPlayer(First);
+        });
+
+        Plays(rig, host);
+
+        Assert.Equal([(GameActionTypes.PutItemInContainer, rig.FirstWeapon), (GameActionTypes.GetAndWieldItem, HuntScriptRig.SpareGuid)], rig.HandSends);
+        Assert.Equal(1, rig.Kills);
+    }
+
     [Theory]
     [MemberData(nameof(Hosts))]
     public void After_a_rest_lying_down_he_swings_at_an_attacker_at_once(Host host)

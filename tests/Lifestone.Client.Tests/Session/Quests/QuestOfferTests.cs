@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
@@ -102,9 +103,9 @@ public sealed class QuestOfferTests
 
         Assert.Equal(HisByLevel, changes);
         Assert.Equal(
-            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill, QuestStepKind.Confirm],
+            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill, QuestStepKind.Buy, QuestStepKind.Combine, QuestStepKind.Apply, QuestStepKind.Recall, QuestStepKind.Confirm, QuestStepKind.Wear],
             his.SelectMany(q => q.Steps).Select(s => s.Kind).Distinct().Order());
-        Assert.All(his.SelectMany(q => q.Steps), s => Assert.True(s is { RecipeSkill: null, Spell: null, Traps: null or { Count: 0 } }));
+        Assert.All(his.SelectMany(q => q.Steps), s => Assert.True(s is { RecipeSkill: null or MageTemplate.Alchemy, Traps: null or { Count: 0 } } && (s.Spell is null || s.Home)));
     }
 
     private static readonly string[] HisByLevel =
@@ -124,13 +125,13 @@ public sealed class QuestOfferTests
         "45: +zahir-elemental-kill-task",
         "50: +menhir-research +tusk-armored",
         "53: +aidene-iron-spined-chittick-kill-task",
-        "60: +tusk-rampager",
+        "60: +atlan-sword +tusk-rampager",
         "75: +blue-aetheria +minor-smoldering-stone",
         "80: +kleeoh-waterfall-access +oorjit-crystalline-wisp-kill-task",
         "90: +chasing-oswald",
         "100: +shield-of-yanshi",
         "125: +bellas-augmentation-gem",
-        "126: -minor-smoldering-stone",
+        "126: -atlan-sword -minor-smoldering-stone",
     ];
 
     /// <summary>A quest's file as <see cref="ErrandCompiler"/> writes it, for a test to change.</summary>
@@ -182,27 +183,33 @@ public sealed class QuestOfferTests
     }
 
     /// <summary>
-    /// The Minor Smoldering Stone is fetched for the wand's quest alone. Who is given that quest starts the errand by the ladder's band; to who is not, it is left to an order and the villa, whichever way the run picks its quests.
+    /// The Minor Smoldering Stone is fetched for the wand's quest and the sword's alone. Who is given one of them starts the errand by the ladder's band; to who is given neither, as one of another weapon would be, it is left to
+    /// an order and the villa.
     /// </summary>
     [Fact]
     public void An_errand_that_only_fetches_for_a_quest_not_given_is_not_started_by_itself()
     {
         const string Stone = "minor-smoldering-stone";
-        const string Why = "no-use: minor-smoldering-stone only fetches the Minor Smoldering Stone, and the swordsman is given no quest that takes it (atlan-wand)";
+        const string Why = "no-use: minor-smoldering-stone only fetches the Minor Smoldering Stone, and the swordsman is given no quest that takes it (atlan-sword, atlan-wand)";
         var stone = QuestCatalog.Get(Stone);
-        Assert.Equal(["atlan-wand"], Keys(QuestOffer.TakersOf(stone, QuestCatalog.All)));
+        Assert.Equal(["atlan-sword", "atlan-wand"], Keys(QuestOffer.TakersOf(stone, QuestCatalog.All)));
         Assert.Empty(QuestOffer.TakersOf(stone with { Experience = new QuestExperience(100, QuestExperienceKind.Fixed, null, null, "a test") }, QuestCatalog.All)); // run for its own sake
         Assert.All(QuestCatalog.All, q => Assert.Null(QuestCatalog.NoUseFor(q.Key, CharacterRole.WarMage)));
-        Assert.Equal([(Stone, Why)], QuestCatalog.All.Select(q => (q.Key, Why: QuestCatalog.NoUseFor(q.Key, CharacterRole.Fighter))).Where(q => q.Why is not null).Select(q => (q.Key, q.Why!)));
+        Assert.All(QuestCatalog.All, q => Assert.Null(QuestCatalog.NoUseFor(q.Key, CharacterRole.Fighter)));
 
-        foreach (var (first, why) in new[] { (AutopilotSettingsFile.FirstClimber(), (string?)null), (AutopilotSettingsFile.FirstSwordsman(), Why) })
+        var otherWeapon = CharacterRole.Fighter with { SpecializedAtCreation = [FighterTemplate.MeleeDefense] };
+        Assert.Equal([(Stone, Why)], QuestCatalog.All.Select(q => (q.Key, Why: QuestCatalog.NoUseFor(q.Key, otherWeapon))).Where(q => q.Why is not null).Select(q => (q.Key, q.Why!)));
+        foreach (var (role, why) in new[] { (CharacterRole.WarMage, (string?)null), (CharacterRole.Fighter, null), (otherWeapon, Why) })
+        {
+            Assert.Equal((why, null), (AutopilotQuestPicks.OfSelection(LadderQuestSelection.On, role).Refusal(Stone), AutopilotQuestPicks.OfSelection(LadderQuestSelection.Parse(Stone, QuestCatalog.All, out _)!, role).Refusal(Stone)));
+        }
+
+        foreach (var first in new[] { AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.FirstSwordsman() })
         {
             var rules = AutopilotGroundRules.Of("a test's file", first);
             Assert.Equal(AutopilotQuestUse.Auto, rules.QuestUse(Stone, 80));
-            Assert.Equal((why, null), (rules.QuestRefusal(Stone, QuestTaker.Self, 80), rules.QuestRefusal(Stone, QuestTaker.Order, 80)));
-            var role = rules.Policy.Role;
-            Assert.Equal((why, null), (AutopilotQuestPicks.OfSelection(LadderQuestSelection.On, role).Refusal(Stone), AutopilotQuestPicks.OfSelection(LadderQuestSelection.Parse(Stone, QuestCatalog.All, out _)!, role).Refusal(Stone)));
-            Assert.Equal((why is null, why is null), (AutopilotQuestPicks.OfFile(rules, 80).Selects(stone), AutopilotQuestPicks.OfFile(rules, 80).Keeps(Stone)));
+            Assert.Equal((null, null), (rules.QuestRefusal(Stone, QuestTaker.Self, 80), rules.QuestRefusal(Stone, QuestTaker.Order, 80)));
+            Assert.Equal((true, true), (AutopilotQuestPicks.OfFile(rules, 80).Selects(stone), AutopilotQuestPicks.OfFile(rules, 80).Keeps(Stone)));
         }
     }
 

@@ -155,8 +155,8 @@ public sealed class WieldSpendTests(DatSetFixture fixture, ITestOutputHelper out
     /// <summary>The sword a swordsman makes: 325 raw Heavy Weapons (46091, SELECT weenie_properties_int types 158 to 160).</summary>
     private static readonly Quest Sword = Dropped("a-sword", """{ "wcid": 46091, "skill": 44, "base": 325 }""", forWhom: """{ "attack": "swing", "source": "a test" }""");
 
-    /// <summary>The quests of a role once files are dropped in beside the catalog's.</summary>
-    private static List<Quest> Given(CharacterRole role, params Quest[] dropped) => [.. dropped.Concat(QuestCatalog.All).Where(q => QuestOffer.WhyNot(q, role) is null)];
+    /// <summary>The quests of a role once files are dropped in beside the catalog's. The dropped sword stands for the catalog's own, which is left out.</summary>
+    private static List<Quest> Given(CharacterRole role, params Quest[] dropped) => [.. dropped.Concat(QuestCatalog.All.Where(q => q.Key != "atlan-sword")).Where(q => QuestOffer.WhyNot(q, role) is null)];
 
     /// <summary>
     /// One code for each role: from the path's first level the plan is never under the path, and it holds the item's base at the errand's level. By 60 the swordsman's projected shares carry the sword's path alone; asked by 55, the

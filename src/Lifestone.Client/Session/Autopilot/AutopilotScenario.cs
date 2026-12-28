@@ -515,6 +515,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _log = context.Log;
         _ground = context.Dungeon;
         context.Facts.OwnBuffs ??= s => BuffReads(s); // a quest walk's rebuff after a dispel plate is her own cycle's (QuestRun.Traps.cs)
+        context.Facts.LostRoll = LostRoll;
         _manaWatch = new WornManaWatch(_log, LogCategory);
         _manaWatch.Memory.ChargesAtOnce = _options.ManaChargesAtOnce;
         var formulaAccount = JourneyStations.IsHostFactory(factory) ? JourneyStations.AccountNameFor(factory, context.Log) : context.Account; // M6 1 w, 1-R9: the name the server hashes (the host's login name; null, with a warning, when the host gave none: the foci rule), not the account key h1 passed; a scripted factory (a test's) keeps the context's
@@ -3387,6 +3388,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return HealthFloor;
         }
 
+        return LinesDue(session, StoppableFight());
+    }
+
+    /// <summary>The upkeep's second trigger, for the ground's fight and for the fight inside a quest's station: a buff line under its margin, when <paramref name="fight"/> does not keep the lines itself.</summary>
+    private FightStopReason? LinesDue(IGameSessionView session, IStoppableFight? fight)
+    {
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         BuffReads(session, inFight: true); // M6 14 (m6-banes): the fight's upkeep reads the field's lines
         if (_buffCycle.SeedPending)
@@ -3409,7 +3416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         string[] stronger = [.. _buffCycle.StrongerNames];
         var detail = DueInWords(due, stronger, _buffOptions.RebuffMarginSeconds);
-        if (KeepsItsLines(session, StoppableFight()) is { } refresh)
+        if (KeepsItsLines(session, fight) is { } refresh)
         {
             // M5 7 F23: the fight refreshes the lines itself, between kills, when no hostile is in reach; it is never stopped for a buff margin (any ground: only when the buff is cast changes, never what)
             if (!refresh.BuffRefreshAsked && !refresh.BuffsKeptAhead) // M5 7 F25: once armed, the fight keeps the lines itself (the lookahead at each lull): asked once
@@ -3421,7 +3428,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
-        if (RestsFirst(session))
+        if (RestsFirst(session, fight))
         {
             return null;
         }

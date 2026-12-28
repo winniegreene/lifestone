@@ -38,21 +38,39 @@ internal sealed class WeaponWorth
         return PerSession.GetValue(state, static s => new WeaponWorth(s));
     }
 
+    /// <summary>The creatures whose items the errands he may start still hunt. Of his weapons the one that fells one of them soonest is kept for it (<see cref="RoleHands.Keeps"/>), whatever it does on the ground he is on.</summary>
+    public IReadOnlyList<(uint Wcid, string Name)> Quarry { get; set; } = [];
+
+    /// <summary>The tables the figures are worked out from. With them alone one creature and any named ground can be asked for, whether he has fought yet or not; the ground that counts stays.</summary>
+    public void Read(DatSet? dats, SkillTableData? skills) => (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
+
     /// <summary>The ground whose targets count from here on. One the bestiary does not know in full counts for nothing.</summary>
     public void On(HuntingGround ground, DatSet? dats, SkillTableData? skills)
     {
-        (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
+        Read(dats, skills);
         _types = SelfEquipJudge.DamageTypesOf(ground) ?? EveryType;
-        _kinds = [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, skills, []).IsBare)];
+        _kinds = KindsOf(ground);
     }
 
     /// <summary>
     /// The seconds his best swing with <paramref name="weapon"/> takes to fell one of the ground's targets with stamina to spare, on average over their kinds; infinite when it can not fell one of them, null when it is not known.
     /// What the weapon casts once it is in his hand counts, and what the one there now casts does not.
     /// </summary>
-    public double? SecondsAKill(GearCandidate weapon)
+    public double? SecondsAKill(GearCandidate weapon) => Average(weapon, _kinds);
+
+    /// <summary>As <see cref="SecondsAKill(GearCandidate)"/> on another ground: what the hands go by there.</summary>
+    public double? SecondsAKill(GearCandidate weapon, HuntingGround there) => Average(weapon, KindsOf(there));
+
+    /// <summary>The seconds one creature of class <paramref name="wcid"/> takes him, wherever it stands.</summary>
+    public double? SecondsAKill(GearCandidate weapon, uint wcid) => Swings(weapon)?.SecondsAKill(wcid);
+
+    private double? Average(GearCandidate weapon, uint[] kinds) => kinds.Length > 0 && Swings(weapon) is { } swings ? kinds.Average(swings.SecondsAKill) : null;
+
+    private uint[] KindsOf(HuntingGround ground) => [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
+
+    private SwingBook? Swings(GearCandidate weapon)
     {
-        if (_motions is not { } motions || _kinds.Length == 0 || weapon.Appraisal is not { IsNotFound: false } shown)
+        if (_motions is not { } motions || weapon.Appraisal is not { IsNotFound: false } shown)
         {
             return null;
         }
@@ -69,9 +87,7 @@ internal sealed class WeaponWorth
 
         var stance = worn.Exists(p => (p.Location & (uint)EquipMask.Shield) != 0) ? CombatStances.SwordShieldCombat : CombatStances.SwordCombat;
         var held = SwingSheetLive.Read(weapon.Name, shown, stance, weapon.Burden, q.Enchantments);
-        return SwingSheetLive.Of(held, q, on.ToImmutable(), worn, _skills).Sheet is { } him
-            ? _kinds.Average(SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills).SecondsAKill)
-            : null;
+        return SwingSheetLive.Of(held, q, on.ToImmutable(), worn, _skills).Sheet is { } him ? SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills) : null;
     }
 
     /// <summary>

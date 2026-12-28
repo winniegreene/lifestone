@@ -132,6 +132,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         /// <summary>The spell table the view answers with; none unless a test gives one.</summary>
         public Func<uint, Lifestone.Data.Magic.SpellInfo?>? Spells { get; set; }
 
+        /// <summary>The dats and the SkillTable the view answers with; none unless a test gives them.</summary>
+        public Lifestone.Data.Dat.DatSet? Dats { get; set; }
+
+        public SkillTableData? SkillTable { get; set; }
+
         public Lifestone.Data.Magic.SpellInfo? Spell(uint id) => Spells?.Invoke(id);
 
         /// <summary>The window's close, as the game session's (M5 7 P7n: the autopilot's audit closes a vendor left open).</summary>

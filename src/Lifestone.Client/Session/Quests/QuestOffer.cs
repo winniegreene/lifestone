@@ -89,7 +89,7 @@ public static class QuestOffer
         }
 
         bool StopsTo(QuestTrapStop stop) => quest.Steps.Any(s => s.Traps?.Any(t => t.Stop == stop) == true);
-        return quest.Steps.Any(s => s.Kind == QuestStepKind.Recall) ? "one of its steps is a recall by spell, and no spell is cast in the field"
+        return quest.Steps.Any(s => s.Kind == QuestStepKind.Recall && !s.GoesByCommand(role)) ? "one of its steps is a recall by spell, and no spell is cast in the field"
             : StopsTo(QuestTrapStop.Heal) ? "one of its walks stops for a heal by spell, and no spell is cast in the field"
             : StopsTo(QuestTrapStop.Rebuff) ? "one of its walks stops to cast the buffs again, and no spell is cast in the field"
             : null;

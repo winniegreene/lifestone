@@ -270,6 +270,17 @@ public sealed record QuestStep
     /// <summary>Item 5: a recall's spell id (above 0), or null on the other kinds.</summary>
     public uint? Spell { get; init; }
 
+    /// <summary>True for a recall that is only the way home, by Lifestone Recall: a role whose way home is /lifestone sends that in its place (<see cref="Mage.CharacterRole.HomeByCommand"/>).</summary>
+    public bool Home { get; init; }
+
+    /// <summary>True when a character of <paramref name="role"/> makes this recall with /lifestone, so it asks for no spell.</summary>
+    /// <param name="role">The role.</param>
+    public bool GoesByCommand(Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return Home && role.HomeByCommand;
+    }
+
     /// <summary>Item 5: a confirm's answer (true for the file's <c>yes</c>, false for <c>no</c>), or null on the other kinds.</summary>
     public bool? Answer { get; init; }
 
@@ -439,6 +450,9 @@ public sealed record Quest
 
     /// <summary>What a character must be able to do for the quest that its steps and its ladder do not say (the file's optional <c>for</c>), or null (<see cref="QuestOffer"/>).</summary>
     public QuestFor? For { get; init; }
+
+    /// <summary>True when the file takes steps of another quest's file (<c>steps_of</c>).</summary>
+    internal bool SharesSteps { get; init; }
 
     /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
     public QuestDowngrade? Downgrades { get; init; }

@@ -787,6 +787,11 @@ public interface IStationSubFight
 {
     /// <summary>The fight the station steps now, or null between its fights.</summary>
     IStoppableFight? SubFight { get; }
+
+    /// <summary>Asks the fight to stop at its safe point for <paramref name="reason"/>. The station then runs <paramref name="between"/> where the character stands and fights on.</summary>
+    /// <param name="reason">The stop's reason. A fight that ends for another reason is over.</param>
+    /// <param name="between">The station that runs between the two fights.</param>
+    void PauseFight(FightStopReason reason, StationSpec between) => throw new NotSupportedException($"TODO(sub-fight-pause): this station runs no {between?.Name} station between its fights");
 }
 
 /// <summary>

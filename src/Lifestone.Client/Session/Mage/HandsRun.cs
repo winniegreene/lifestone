@@ -26,7 +26,8 @@ public enum HandsStatus
 /// The hands are emptied in peace: in a combat mode ACE changes the mode with each weapon that leaves the hand (<c>TryDequipObjectWithNetworking</c>, Player_Inventory.cs 396-453 @95ef426d). It never takes a piece off by itself: a wand beside a
 /// weapon or a shield is refused (<c>CheckWeaponCollision</c>, 1878-2056). A weapon or shield the server refuses is passed over by name and the next best goes on.
 /// </remarks>
-public sealed class HandsRun
+/// <param name="against">The creature class the weapon is chosen for (<see cref="RoleHands.InPackAgainst"/>), or 0: the creatures of the ground.</param>
+public sealed class HandsRun(uint against = 0)
 {
     /// <summary>The longest the swordsman's half may take: a wield is a second or two on ACE, and it sends at most a handful.</summary>
     public const double MaxSeconds = 60.0;
@@ -196,7 +197,7 @@ public sealed class HandsRun
     private bool Act(IGameSessionView session)
     {
         var state = session.State;
-        var pick = RoleHands.Pick(state, _refused);
+        var pick = RoleHands.Pick(state, _refused, against);
         if (pick.Weapon is not { } weapon)
         {
             return false;
@@ -261,7 +262,7 @@ public sealed class HandsRun
 
     private HandsStatus Judge(GameState state)
     {
-        var pick = RoleHands.Pick(state, _refused);
+        var pick = RoleHands.Pick(state, _refused, against);
         var done = _did.Count == 0 ? "nothing to do" : string.Join(", ", _did);
         var choice = $"weapon: {pick.WeaponWhy}; shield: {pick.ShieldWhy}";
         if (!RoleHands.Armed(state))

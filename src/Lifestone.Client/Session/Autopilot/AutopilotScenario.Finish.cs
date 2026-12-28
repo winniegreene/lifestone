@@ -227,7 +227,7 @@ public sealed partial class AutopilotScenario
             var waits = _options.LadderQuests ? Picks(level).WaitsForLevel(weapon) : null;
             var call = runs || waits is not null ? WeaponCall() : null;
             var due = runs && call is { Runs: true };
-            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, due ? ErrandRoll(weapon)?.Wait : null, due ? AsideWaitsForVitae(session, weapon) : null, due ? ErrandWield(weapon) : null, waits) { Goal = FinishWeapon, Errand = weapon };
+            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, due ? ErrandRoll(weapon)?.Wait : null, due ? AsideWaitsForVitae(session, weapon) : null, due ? ErrandWield(weapon) : null, waits) { WeaponWait = due ? ErrandWeapon(weapon)?.Wait : null, Goal = FinishWeapon, Errand = weapon };
         }
 
         var villa = new FinishVilla(false, null, VillaMinLevel, false);
@@ -358,7 +358,7 @@ public sealed partial class AutopilotScenario
         }
 
         if (asked.HasFlag(FinishWeapon) && FinishErrand?.Key is { } weapon && _options.LadderQuests && Picks(level).Allows(weapon) && !held.Contains(weapon) && FinishOpen(session, FinishWeapon)
-            && WeaponCall() is { Runs: true } call && ErrandRoll(weapon) is null && ErrandWield(weapon) is null && AsideWaitsForVitae(session, weapon) is null)
+            && WeaponCall() is { Runs: true } call && ErrandRoll(weapon) is null && ErrandWield(weapon) is null && ErrandWeapon(weapon) is null && AsideWaitsForVitae(session, weapon) is null)
         {
             return new(FinishWeapon, weapon, $"the ladder errand {weapon} is due ({call.Quest.Ladder}) and its start waits for nothing");
         }

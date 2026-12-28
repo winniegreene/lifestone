@@ -54,6 +54,8 @@ public sealed class QuestFileException : Exception
 /// check's leg list, kept as data.
 /// Optional: the quest's <c>for</c> <c>{attack, skills, source}</c> (<see cref="QuestFor"/>: whom the quest is for; <c>attack</c>, <c>skills</c> or both), and the ladder's <c>wield</c> <c>{wcid, skill, base, level}</c>
 /// (<see cref="QuestWield"/>: <c>skill</c> with <c>base</c>, <c>level</c>, or all of them).
+/// An entry of <c>steps</c> may be <c>{steps_of, from_step, to_step}</c> in place of a step: the steps of another quest's file, both ends in, counted from 0 (<c>atlan-sword.json</c> shares the wand's walks and combines).
+/// Optional: a recall step's <c>home</c> (<c>true</c> alone, <see cref="QuestStep.Home"/>).
 /// </remarks>
 public static class QuestCatalog
 {
@@ -68,6 +70,11 @@ public static class QuestCatalog
     /// Every quest, in key order, whoever it is for. Read it for what the files know of things and places. What a character may run, be told or be shown is <see cref="For"/>.
     /// </summary>
     public static IReadOnlyList<Quest> All => Loaded.Value;
+
+    private static readonly Lazy<IReadOnlyList<Quest>> InCitedOrder = new(() => [.. All.OrderBy(q => q.SharesSteps)]);
+
+    /// <summary><see cref="All"/> for a line that cites a quest file: a file that shares another's steps (<c>steps_of</c>) comes after the rest, so what two files share is cited where it is written.</summary>
+    public static IReadOnlyList<Quest> AllCited => InCitedOrder.Value;
 
     /// <summary>The quests a character of <paramref name="role"/> is given (<see cref="QuestOffer"/>), in <see cref="All"/>'s order.</summary>
     public static IReadOnlyList<Quest> For(CharacterRole role) => ListOf(role).Offered;
@@ -157,7 +164,9 @@ public static class QuestCatalog
     /// <summary>Reads one quest file; throws <see cref="QuestFileException"/> on any error.</summary>
     /// <param name="file">The file name (the key plus <c>.json</c>), for the messages and the key check.</param>
     /// <param name="json">The file's text.</param>
-    internal static Quest Parse(string file, string json)
+    internal static Quest Parse(string file, string json) => Parse(file, json, shared: false);
+
+    private static Quest Parse(string file, string json, bool shared)
     {
         JsonDocument doc;
         try
@@ -171,7 +180,7 @@ public static class QuestCatalog
 
         using (doc)
         {
-            return new Reader(file).Quest(doc.RootElement);
+            return new Reader(file, shared).Quest(doc.RootElement);
         }
     }
 
@@ -287,7 +296,9 @@ public static class QuestCatalog
         public Section? OptionalObject(string name) => IsNull(name) ? null : Object(name);
     }
 
-    private sealed class Reader(string file)
+    /// <param name="file">The file's name, for the messages.</param>
+    /// <param name="shared">True while another file reads this one for its steps.</param>
+    private sealed class Reader(string file, bool shared)
     {
         public QuestFileException Fail(string path, string problem) => new(file, path, problem);
 
@@ -326,13 +337,7 @@ public static class QuestCatalog
                 throw Fail("$.steps", "is not a non-empty array");
             }
 
-            var steps = new List<QuestStep>();
-            var i = 0;
-            foreach (var s in stepsElement.EnumerateArray())
-            {
-                steps.Add(Step(new Section(this, s, $"$.steps[{i}]"), i, stepsElement.GetArrayLength()));
-                i++;
-            }
+            var steps = Steps(stepsElement, out var shares);
 
             var done = Done(q.Object("done"));
             var timer = TimerSeconds(q.Take("timer_seconds"));
@@ -358,8 +363,63 @@ public static class QuestCatalog
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom, SharesSteps = shares,
             };
+        }
+
+        /// <summary>The file's steps in order, each entry that stands for another file's steps (<c>steps_of</c>) read out into them.</summary>
+        private List<QuestStep> Steps(JsonElement array, out bool shares)
+        {
+            var entries = array.EnumerateArray().Select((e, i) => new Section(this, e, string.Create(CultureInfo.InvariantCulture, $"$.steps[{i}]"))).Select(s => (Section: s, Shared: SharedSteps(s))).ToList();
+            shares = entries.Exists(e => e.Shared is not null);
+            var total = entries.Sum(e => e.Shared?.Count ?? 1);
+            var steps = new List<QuestStep>(total);
+            foreach (var (section, shared) in entries)
+            {
+                if (shared is null)
+                {
+                    steps.Add(Step(section, steps.Count, total));
+                    continue;
+                }
+
+                steps.AddRange(shared.Select((step, i) => step with { Index = steps.Count + i }).ToList());
+            }
+
+            return steps;
+        }
+
+        /// <summary>The steps an entry shares with another quest's file, or null for an entry that is a step of its own. One link only: the other file writes its steps itself.</summary>
+        private List<QuestStep>? SharedSteps(Section s)
+        {
+            if (s.TakeOptional("steps_of") is not { } other)
+            {
+                return null;
+            }
+
+            var key = Text(other, s.Path + ".steps_of");
+            Require(!shared, s.Path + ".steps_of", $"is set in a file whose own steps another file shares: {file} writes them itself");
+            var text = ResourceText(key + ".json") ?? throw Fail(s.Path + ".steps_of", $"is '{key}', and no quest file has that key");
+            var theirs = Parse(key + ".json", text, shared: true).Steps;
+            var (from, to) = StepRange(s, theirs.Count);
+            s.End();
+            return [.. theirs.Skip(from).Take(to - from + 1)];
+        }
+
+        /// <summary>An entry's <c>from_step</c> and <c>to_step</c>, both of a file with <paramref name="count"/> steps, counted from 0, the last one in.</summary>
+        private (int From, int To) StepRange(Section s, int count)
+        {
+            var (fromElement, toElement) = (s.Take("from_step"), s.Take("to_step"));
+            if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 0 || from >= count)
+            {
+                throw Fail(s.Path + ".from_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {count - 1})"));
+            }
+
+            if (toElement.ValueKind != JsonValueKind.Number || !toElement.TryGetInt32(out var to) || to < from || to >= count)
+            {
+                throw Fail(s.Path + ".to_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index from {from} (the from_step) to {count - 1}"));
+            }
+
+            return (from, to);
         }
 
         private QuestStep Step(Section s, int index, int stepsTotal)
@@ -392,6 +452,7 @@ public static class QuestCatalog
             Unused(alternate, kind == QuestStepKind.Kill && ground is not null && ground != alternate, word, s.Path + ".alternate_ground", "alternate_ground", "kill with a different primary ground");
             var huntDepth = Count(s.TakeOptional("hunt_depth"), s.Path + ".hunt_depth");
             var spell = Spell(s.TakeOptional("spell"), s.Path + ".spell");
+            var home = s.TakeOptional("home") is { } homeElement ? homeElement.ValueKind == JsonValueKind.True ? true : throw Fail(s.Path + ".home", "is not true: a recall that goes elsewhere names no home") : (bool?)null;
             var answer = Answer(s.TakeOptional("answer"), s.Path + ".answer");
             var armedReply = s.TakeOptional("armed_reply") is { } armedElement ? Text(armedElement, s.Path + ".armed_reply") : null;
             var waitReply = s.TakeOptional("wait_reply") is { } waitElement ? Text(waitElement, s.Path + ".wait_reply") : null;
@@ -413,6 +474,7 @@ public static class QuestCatalog
             Unused(count, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil or QuestStepKind.Buy or QuestStepKind.Combine or QuestStepKind.Apply, word, s.Path + ".count", "count", "kill, hunt-until, buy, combine and apply");
             Unused(ground, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil, word, s.Path + ".ground", "ground", "kill and hunt-until");
             Unused(spell, kind is QuestStepKind.Recall, word, s.Path + ".spell", "spell", "recall");
+            Unused(home, kind is QuestStepKind.Recall, word, s.Path + ".home", "home", "recall");
             Unused(answer, kind is QuestStepKind.Confirm, word, s.Path + ".answer", "answer", "confirm");
             Unused(armedReply, kind is QuestStepKind.Talk, word, s.Path + ".armed_reply", "armed_reply", "talk");
             Unused(waitReply, kind is QuestStepKind.Talk, word, s.Path + ".wait_reply", "wait_reply", "talk");
@@ -480,6 +542,7 @@ public static class QuestCatalog
                     break;
                 case QuestStepKind.Recall:
                     Require(spell is not null, s.Path + ".spell", "is missing: a recall step needs the spell id");
+                    Require(home is null || spell == Fighter.RecallHome.LifestoneRecallSpell, s.Path + ".home", $"is true, and the spell is not Lifestone Recall ({Fighter.RecallHome.LifestoneRecallSpell}): no other goes to the lifestone");
                     Require(place is not null, s.Path + ".place", "is null: a recall step needs the arrival place");
                     Forbid(target, s.Path + ".target", "a recall step acts on no object");
                     Forbid(item, s.Path + ".item", "a recall step carries no item");
@@ -520,7 +583,7 @@ public static class QuestCatalog
             {
                 HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Home = home == true, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }
@@ -693,21 +756,10 @@ public static class QuestCatalog
             }
 
             var section = new Section(this, element, "$.timed_part");
-            var fromElement = section.Take("from_step");
-            var toElement = section.Take("to_step");
+            var (from, to) = StepRange(section, stepCount);
             var seconds = Seconds(section.Take("seconds"), "$.timed_part.seconds");
             var source = section.Text("source");
             section.End();
-            if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 0 || from >= stepCount)
-            {
-                throw Fail("$.timed_part.from_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {stepCount - 1})"));
-            }
-
-            if (toElement.ValueKind != JsonValueKind.Number || !toElement.TryGetInt32(out var to) || to < from || to >= stepCount)
-            {
-                throw Fail("$.timed_part.to_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index from {from} (the from_step) to {stepCount - 1}"));
-            }
-
             return new QuestTimedPart(from, to, seconds, source);
         }
 

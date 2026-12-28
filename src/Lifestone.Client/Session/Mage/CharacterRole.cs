@@ -74,6 +74,7 @@ public sealed record CharacterRole
         CastsInTheField = true,
         AsksAgainWithoutGround = false,
         HomeByCommand = false,
+        RaisesRollsToWorth = false,
         PullRest = null,
         Remedies = null,
         OilCrafts = [OilCraft.Wand],
@@ -114,6 +115,7 @@ public sealed record CharacterRole
         CastsInTheField = false,
         AsksAgainWithoutGround = true,
         HomeByCommand = true,
+        RaisesRollsToWorth = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
         // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 19.0 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina in 5.6 s and 3.23 come back every 5 s, 157 an hour.
         // Both hours are of fight after fight: the report's 1.07 s from a kill to his next swing are added to each time
@@ -208,6 +210,12 @@ public sealed record CharacterRole
     /// True when its way home is the /lifestone command, which asks for no skill, no mana and no component (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d); false when it casts Lifestone Recall.
     /// </summary>
     public required bool HomeByCommand { get; init; }
+
+    /// <summary>
+    /// True when its level-up spend raises the skill of an errand's roll to where the next rank costs more than the lost rolls it saves (<see cref="Quests.RollWorth"/>); false when it stops at the errand's floor
+    /// (<see cref="Quests.RecipeChance.RollFloor"/>). Its settings file may turn it off (<see cref="CharacterPolicy.RaisesRollsToWorth"/>).
+    /// </summary>
+    public required bool RaisesRollsToWorth { get; init; }
 
     /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
     public required RoleRest? PullRest { get; init; }

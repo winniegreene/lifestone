@@ -216,26 +216,51 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     public void The_level_up_job_trains_the_next_skill_of_the_roles_order(bool mage, int level, int credits, uint next, string order)
     {
         var policy = mage ? Policies.Climber() : Policies.Swordsman();
+        var (world, job) = LevelUp(policy, level, credits, policy.Role.CreditOrderWithBot.SkipWhile(id => id != next));
+        var sends = world.Trip.Vendor.H.Net;
+        world.Run(job, until: _ => sends.Of(FakeSendKind.TrainSkill).Any());
+
+        var sent = Assert.Single(sends.Of(FakeSendKind.TrainSkill));
+        Assert.Equal((next, credits), (sent.Guid, sent.Index));
+        Assert.Contains(world.Lines, l => l.Contains("ladder: credits: the creation left ", StringComparison.Ordinal) && l.EndsWith(": " + order, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The last skill of his order is a job's: from 60 the Atlan sword's errand has a roll against Alchemy in it, so 6 of the credits he has banked train it. A level before no job of his asks for it. The gem for his Shield stands before Alchemy in his order, so his file makes no trip for it here. The 28 credits are what the
+    /// simulator's build has free at 60 (<see cref="SwordsmanSheet.At"/>).
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(59, false)]
+    [InlineData(60, true)]
+    public void He_trains_Alchemy_at_60_for_the_swords_roll(int level, bool trains)
+    {
+        var (world, job) = LevelUp(Policies.Swordsman(), level, credits: 28, [MageTemplate.Alchemy], errands: true);
+        world.Trip.Vendor.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\nspecialize_trips = 0\n").Settings);
+        var sends = world.Trip.Vendor.H.Net;
+        world.Run(job, until: a => sends.Of(FakeSendKind.TrainSkill).Any() || a.State == AutopilotState.Fight);
+
+        Assert.Equal(trains ? [(MageTemplate.Alchemy, 6)] : [], sends.Of(FakeSendKind.TrainSkill).Select(s => (s.Guid, s.Index)));
+        Assert.Equal(trains, world.Lines.Any(l => l.Contains($"ladder: job needs at level {level}: a roll needs Alchemy trained (jobs: ", StringComparison.Ordinal) && l.Contains("atlan-sword", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The level up job on its ground of <paramref name="level"/>, with <paramref name="credits"/> free and <paramref name="untrained"/> not trained yet.</summary>
+    private (AutopilotRig.ApWorld World, AutopilotScenario Job) LevelUp(CharacterPolicy policy, int level, int credits, IEnumerable<uint> untrained, bool errands = false)
+    {
         var world = new AutopilotRig.ApWorld(LadderLoader.For(policy.Role).RungFor(level).GroundKey!, output, atHome: false);
         var h = world.Trip.Vendor.H;
         void Tell(PrivateUpdateKind kind, uint key, long value, SkillDesc skill = default) => h.R.Reducer.OnPrivateUpdate(h.R.Context, new PrivateUpdateMsg(kind, 1, key, value, default, default, skill));
         world.Level(level);
         Tell(PrivateUpdateKind.PropertyInt, PlayerQualities.AvailableSkillCreditsProperty, credits);
-        foreach (var later in policy.Role.CreditOrderWithBot.SkipWhile(id => id != next))
+        foreach (var later in untrained)
         {
             Tell(PrivateUpdateKind.Skill, later, 0, new SkillDesc(later, 0, 1, HeadlessCharacter.UntrainedSkill, 0, 0, 0, 0.0));
         }
 
         var c = world.Context();
-        var job = new AutopilotScenario(
-            new AutopilotOptions { Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false, CharacterPolicy = policy },
+        return (world, new AutopilotScenario(
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = errands, CharacterPolicy = policy },
             world.Factory,
-            new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = c.Spells, Dungeon = c.Dungeon, Dats = fixture.Dats });
-        world.Run(job, until: _ => h.Net.Of(FakeSendKind.TrainSkill).Any());
-
-        var sent = Assert.Single(h.Net.Of(FakeSendKind.TrainSkill));
-        Assert.Equal((next, credits), (sent.Guid, sent.Index));
-        Assert.Contains(world.Lines, l => l.Contains("ladder: credits: the creation left ", StringComparison.Ordinal) && l.EndsWith(": " + order, StringComparison.Ordinal));
+            new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = c.Spells, Dungeon = c.Dungeon, Dats = fixture.Dats }));
     }
 
     /// <summary>Every level's total and odd amounts beside it.</summary>

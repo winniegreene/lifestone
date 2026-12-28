@@ -236,9 +236,10 @@ public sealed class FinishRuleTests
         Assert.Equal(FinishRule.WandKey, FinishRule.ErrandOf(FinishGoals.Wand, QuestCatalog.For(mage))!.Key);
         Assert.Null(FinishRule.ErrandOf(FinishGoals.Wand, QuestCatalog.For(man)));
         Assert.Null(FinishRule.ErrandOf(FinishGoals.Sword, QuestCatalog.For(mage)));
+        Assert.Equal("atlan-sword", FinishRule.ErrandOf(FinishGoals.Sword, QuestCatalog.For(man))!.Key);
 
         var sword = SwordErrand(from: 60, before: 126);
-        Assert.Same(sword, FinishRule.ErrandOf(FinishGoals.Sword, [.. QuestCatalog.For(man), sword]));
+        Assert.Same(sword, FinishRule.ErrandOf(FinishGoals.Sword, [.. QuestCatalog.For(mage), sword]));
         Assert.Null(FinishRule.ErrandOf(FinishGoals.Wand, [sword]));
         Assert.Null(FinishRule.ErrandOf(FinishGoals.Sword, [sword with { Ladder = null }])); // a quest on demand is no goal of a climb
 

@@ -193,7 +193,7 @@ public static class PlaceStands
         var names = new Dictionary<uint, string>();
         var direct = new Dictionary<uint, (QuestPlace Place, string Source)>();
         var before = new Dictionary<uint, (QuestPlace Place, string Source)>();
-        foreach (var quest in QuestCatalog.All)
+        foreach (var quest in QuestCatalog.AllCited)
         {
             QuestStep? lastGo = null;
             foreach (var step in quest.Steps)

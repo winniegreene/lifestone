@@ -1390,6 +1390,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return stopped;
             }
 
+            if (HandsForTheGround(session, clock))
+            {
+                return ScenarioStatus.Running;
+            }
+
             if (RoleHands.NoWeaponWhy(session.State) is { } unarmed)
             {
                 return Fail(session, unarmed);
@@ -4704,7 +4709,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 _seekYieldLogged = false;
                 _roomSpent = 0; // M6 14 keep every great cantrip: the drops' seconds are the corpse's own extra
             }
-            else if (_takeUp is null && clock - _corpseStart > CorpseSeconds + RoomSeconds(clock))
+            else if (!owner.Exchange.Runs && clock - _corpseStart > CorpseSeconds + RoomSeconds(clock))
             {
                 Give(session, string.Create(CultureInfo.InvariantCulture, $"the corpse 0x{_corpse:X8} took over {CorpseSeconds:0} s"));
                 return true;
@@ -5147,7 +5152,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     _corpse = _kill.Corpse = found.Guid;
                     _kill.CorpseAt = found.Position ?? _kill.CorpseAt;
                     break;
-                case Stage.Wearing when _takeUp is not null:
+                case Stage.Wearing when owner.Exchange.Runs:
                     return null; // it bounds itself (HandsRun.MaxSeconds)
                 case Stage.Wearing when _swap is { } swap && clock - swap.Start <= SwapSeconds:
                     // M6 14 capacity: a replace in hand finishes before the fight goes first (a piece taken off is never left off): its own steps run on, up to SwapSeconds

@@ -1,7 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
@@ -153,7 +155,35 @@ public sealed partial class AutopilotScenario
 
     /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
-        JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
+        JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current
+            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = LostRoll(session, roll.Quest) }
+            : null;
+
+    /// <summary>
+    /// The experience a lost roll of <paramref name="quest"/> costs: the hours his own weapon takes for its materials again (<see cref="Fighter.SwingHunt"/>), at the experience an hour he measures. What the hunt itself earns is not
+    /// taken off. Null for a character that raises no roll to its worth, and, said once, while one of the two is not known.
+    /// </summary>
+    private double? LostRoll(IGameSessionView session, string quest)
+    {
+        if (!session.State.Policy.RaisesRollsToWorth)
+        {
+            return null;
+        }
+
+        var (rate, why) = MeasuredXpPerHour();
+        if (QuestCatalog.Get(quest).Steps.FirstOrDefault(s => s is { Kind: QuestStepKind.HuntUntil, Carriers.Count: > 0 }) is { Ground: { } key } hunt && GroundCatalog.TryGet(key) is { } ground && rate is { } perHour
+            && Fighter.SwingHunt.Of(session, ground, hunt, hunt.Count ?? 1, out why) is { } price)
+        {
+            return price.Hours * perHour;
+        }
+
+        if (_rollWaitNoted.Add("again: " + quest))
+        {
+            _log.Info(LogCategory, $"xp: {quest}'s roll: what a lost one costs is not known yet ({why}): the ranks go to the errand's floor");
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The level-up spend's read of the wield rules of the ladder errands the run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed), or null. The path starts below the errand's band, so the errand's band
@@ -207,6 +237,94 @@ public sealed partial class AutopilotScenario
         return chance >= RecipeChance.RollFloor
             ? null
             : (skill, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) + MasteryWords(session, skill) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)})"));
+    }
+
+    private readonly HashSet<string> _weaponWaitTold = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or a creature of its stone's cave is one he cannot beat alone with
+    /// the weapon in his hand, by the villa's own rule (<see cref="CaveGuardsBeaten"/>). Only a find ends such a wait, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>). Null for a role that swings
+    /// no weapon.
+    /// </summary>
+    /// <param name="key">The errand's quest key.</param>
+    /// <param name="tell">True to say it in the story, once for each creature.</param>
+    private string? WeaponWait(string key, bool tell)
+    {
+        if (_session is not { } session || session.State.Policy.Role.Attack != RoleAttack.Swing)
+        {
+            return null;
+        }
+
+        string creature, wait, says;
+        if (ErrandWeapon(key) is { } hunt)
+        {
+            (creature, wait) = hunt;
+            says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
+        }
+        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && !CaveGuardsBeaten(session, cave))
+        {
+            creature = Bestiary.Find(_cavesClosedBy[key])?.Identity.Name ?? "creature";
+            (wait, says) = ($"the {creature} of the cave of the {cave.StoneName} is one he cannot beat alone with the weapon in his hand", AutopilotPlain.WaitsForCave(QuestPlain(key), creature));
+        }
+        else
+        {
+            return null;
+        }
+
+        if (tell && _weaponWaitTold.Add(key + ":" + creature))
+        {
+            _story.Add(_clock, says);
+        }
+
+        return wait;
+    }
+
+    /// <summary>
+    /// A role that casts nothing in the field fights on the bot's round, which the town stop renews before the way out. While the latest stop at the bot failed and a line of the round is due, an errand with a fight still to come waits,
+    /// whatever else stands on him.
+    /// </summary>
+    private bool ErrandWaitsForRound(string key)
+    {
+        if (_session is not { } session || session.State.Policy.Role.CastsInTheField || !BuffBotApplies() || !_botUnavailable || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest
+            || !quest.Steps.Any(s => s.Kind == QuestStepKind.Kill || (s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s))))
+        {
+            return false;
+        }
+
+        BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _botReads);
+        if (!BuffBotRule.Due(_botReads))
+        {
+            return false;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: the errand waits for the bot's round: {BuffBotRule.CountWith(_botReads, 1)} of {_botReads.Count} lines of '{BotProfile.Key}' are up, the least {BuffBotRule.MinRemaining(_botReads):0} s left (under {BuffBotRule.RenewUnderSeconds:0}): it is asked again at the next way home"));
+        _story.Add(_clock, AutopilotPlain.WaitsForRound(QuestPlain(key)));
+        return true;
+    }
+
+    private bool StillHunts(IGameSessionView session, Quest quest, QuestStep hunt) =>
+        hunt.Item?.Wcid is not null && QuestCombineChain.HuntHeld(quest, hunt, w => GearInventory.CountOf(session.State, _huntScratch, w)) < hunt.Count;
+
+    /// <summary>
+    /// The creature whose item the ladder errand <paramref name="key"/> still hunts and that no weapon he holds hurts (<see cref="Fighter.SwingHunt.Unhurt"/>), with the wait in words, or null. It logs nothing: the finish rule reads it
+    /// too.
+    /// </summary>
+    private (string Creature, string Wait)? ErrandWeapon(string key)
+    {
+        if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest)
+        {
+            return null;
+        }
+
+        foreach (var hunt in quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s)))
+        {
+            if (Fighter.SwingHunt.Unhurt(session, hunt) is { } creature)
+            {
+                return (creature, $"no weapon he holds hurts the {creature} that carries the {hunt.Item!.Name} it hunts");
+            }
+        }
+
+        return null;
     }
 
     private readonly HashSet<string> _wieldWaitNoted = new(StringComparer.Ordinal);

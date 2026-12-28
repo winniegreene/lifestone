@@ -281,7 +281,7 @@ public sealed partial class AutopilotScenario
     /// True while a role that swings rests before its next pull. A pass in the middle would end the rest, and the fight after it would not take it up again: it asks by the first line, not by the one a rest goes to. The rest is over
     /// long before the line lapses.
     /// </summary>
-    private bool RestsFirst(IGameSessionView session) => !session.State.Policy.Role.CastsInTheField && LootFight() is { PullRestWaiting: true };
+    private static bool RestsFirst(IGameSessionView session, IStoppableFight? fight) => !session.State.Policy.Role.CastsInTheField && fight is FightScenario { PullRestWaiting: true };
 
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
     /// <param name="Name">The station's name.</param>

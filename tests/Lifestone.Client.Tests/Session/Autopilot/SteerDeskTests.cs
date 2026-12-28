@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Bus;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Net.Diagnostics;
 using Xunit.Abstractions;
@@ -600,7 +601,7 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         rig.Turn();
         using var sheet = JsonDocument.Parse(rig.Disk.Files["sheets/quests.json"]);
         Assert.False(sheet.RootElement.GetProperty("timers_known").GetBoolean());
-        Assert.Equal(QuestCatalog.All.Count, sheet.RootElement.GetProperty("quests").GetArrayLength());
+        Assert.Equal(QuestCatalog.For(CharacterRole.WarMage).Count, sheet.RootElement.GetProperty("quests").GetArrayLength());
     }
 
     [Theory]

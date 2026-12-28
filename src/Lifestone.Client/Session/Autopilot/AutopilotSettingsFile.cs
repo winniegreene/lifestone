@@ -239,6 +239,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>found_weapons</c> setting: whether a role that swings takes a better weapon off a corpse for its hands.</summary>
     public bool FoundWeapons { get; set; } = true;
 
+    /// <summary>The <c>rolls_to_worth</c> setting: whether a role that weighs a roll raises its skill to the roll's worth.</summary>
+    public bool RollsToWorth { get; set; } = true;
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 

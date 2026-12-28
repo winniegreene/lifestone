@@ -82,7 +82,9 @@ internal static class SwordsmanSheet
     /// <summary>
     /// His own sheet at a level the simulator grows him to, with nothing cast on him: the base figures of <c>tools/fight-sim.ps1 her --her Hazzard --build &lt;build file&gt; --build-level &lt;level&gt; --build-buffs bot</c>.
     /// </summary>
-    public static PlayerDescriptionMsg At(int level)
+    /// <param name="level">The level.</param>
+    /// <param name="heavyWeapons">Another base of Heavy Weapons, or null for the level's.</param>
+    public static PlayerDescriptionMsg At(int level, uint? heavyWeapons = null)
     {
         // Strength, Endurance, Coordination, Quickness, Focus, Self; the ranks of his health and his stamina; Heavy Weapons, Melee Defense, Shield, Healing, Item Enchantment, Life Magic, Creature Enchantment, Arcane Lore,
         // Magic Defense and Run
@@ -99,7 +101,7 @@ internal static class SwordsmanSheet
         uint Of(uint sum, uint by) => (uint)Math.Round(sum / (double)by, MidpointRounding.AwayFromZero);
         (uint Skill, uint Own, uint Total)[] skills =
         [
-            (FighterTemplate.HeavyWeapons, Of(strength + coordination, 3), s[0]),
+            (FighterTemplate.HeavyWeapons, Of(strength + coordination, 3), heavyWeapons ?? s[0]),
             (FighterTemplate.MeleeDefense, Of(coordination + quickness, 3), s[1]),
             (FighterTemplate.Shield, Of(strength + coordination, 2), s[2]),
             (FighterTemplate.Healing, Of(focus + coordination, 3), s[3]),

@@ -1,0 +1,204 @@
+{
+  "key": "atlan-sword",
+  "name": "The Atlan Sword (16 Pyreal Motes from the Crater Caves, forged at Silencia's tower, set with the Minor Smoldering Stone)",
+  "giver": null,
+  "start": {
+    "cell": "0xA9B40019",
+    "point": [
+      84.0,
+      7.7,
+      94.0
+    ],
+    "name": "Holtburg's lifestone point"
+  },
+  "steps": [
+    {
+      "steps_of": "atlan-wand",
+      "from_step": 0,
+      "to_step": 3
+    },
+    {
+      "kind": "hunt-until",
+      "what": "16 Pyreal Motes in the Crater Caves",
+      "place": null,
+      "target": null,
+      "item": {
+        "wcid": 6353,
+        "name": "Pyreal Mote"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "atlan-wand.json step 4, its creatures and their create-list rows; no kill_rate, which there counts bolts: the hunt's hours come from the swings at the carrier (Fighter.SwingHunt). The Nubilous Golem takes 0.1 of a slash or a thrust, 0.85 of cold, 0.8 of acid, all of lightning and nothing of fire (weenie_properties_float types 64 to 70 of 23082), so the blade's element decides how long a kill takes (docs/hazzard.md, 'His goals')",
+      "todo": null,
+      "count": 16,
+      "ground": "crater-caves",
+      "carriers": [
+        {
+          "wcid": 23082,
+          "shade": 0.04,
+          "row": 46840
+        },
+        {
+          "wcid": 199,
+          "shade": 0.01,
+          "row": 46603
+        }
+      ]
+    },
+    {
+      "steps_of": "atlan-wand",
+      "from_step": 5,
+      "to_step": 17
+    },
+    {
+      "kind": "buy",
+      "what": "a Heavy Weapons Glyph from Silencia",
+      "place": null,
+      "target": {
+        "wcid": 2498,
+        "name": "Silencia the Archmage"
+      },
+      "item": {
+        "wcid": 19409,
+        "name": "Heavy Weapons Glyph"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "weenie_properties_create_list id 71409 (object 2498, weenie 19409, destination 4 Shop, stack -1 unlimited); 7,750 pyreals: its Value of 5,000 (weenie_properties_int type 19) at SellPrice 1.55 (weenie_properties_float type 38 of 2498; ACE Vendor.cs:577-585 @95ef426d); Silencia stands 3.7 m from the roof's last point (atlan-wand.json step 18)",
+      "todo": null,
+      "count": 1
+    },
+    {
+      "kind": "apply",
+      "what": "the Heavy Weapons Glyph on the Quality Pyreal Ingot",
+      "place": null,
+      "target": {
+        "wcid": 6331,
+        "name": "Quality Pyreal Ingot"
+      },
+      "item": {
+        "wcid": 19409,
+        "name": "Heavy Weapons Glyph"
+      },
+      "expect": {
+        "reply": "You strongly imbue the pyreal with the essence of a sword.",
+        "stamp": null,
+        "item": {
+          "wcid": 6345,
+          "name": "Superb Infused Pyreal Ingot"
+        }
+      },
+      "source": "the recipe row 806 and its cook_book pair (source 19409, target 6331): skill 44, difficulty 0, so no roll (ACE RecipeManager.HasDifficulty asks a difficulty above 0); both consumed; 6345 on both branches (QuestCatalogSqlTests)",
+      "todo": null,
+      "fail_item": {
+        "wcid": 6345,
+        "name": "Superb Infused Pyreal Ingot"
+      },
+      "fail_reply": "You strongly imbue the pyreal with the essence of a sword."
+    },
+    {
+      "kind": "give",
+      "what": "the Superb Infused Pyreal Ingot to Silencia's Magma Golem for the Atlan Sword",
+      "place": null,
+      "target": {
+        "wcid": 6356,
+        "name": "Silencia's Magma Golem"
+      },
+      "item": {
+        "wcid": 6345,
+        "name": "Superb Infused Pyreal Ingot"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": {
+          "wcid": 46088,
+          "name": "Atlan Sword"
+        }
+      },
+      "source": "weenie_properties_emote id 40711 (object 6356, category 6 Give, weenie_Class_Id 6345): Motion, TurnToTarget, Give 46088 x1, Motion, no Tell and no quest, so the sword's arrival is the check; the golem stands 4.7 m from the roof's last point (atlan-wand.json step 20)",
+      "todo": null
+    },
+    {
+      "steps_of": "atlan-wand",
+      "from_step": 21,
+      "to_step": 23
+    },
+    {
+      "kind": "apply",
+      "what": "the Minor Smoldering Stone on the Atlan Sword",
+      "place": null,
+      "target": {
+        "wcid": 46088,
+        "name": "Atlan Sword"
+      },
+      "item": {
+        "wcid": 6320,
+        "name": "Minor Smoldering Stone"
+      },
+      "expect": {
+        "reply": "The gem slips into the weapon altering its properties.",
+        "stamp": null,
+        "item": {
+          "wcid": 46094,
+          "name": "Minor Smoldering Atlan Sword"
+        }
+      },
+      "source": "the recipe row 6066 and its cook_book pair (source 6320, target 46088): skill 0, difficulty 0; the stone stays (source destroy chance 0) and the bare sword is consumed; success and fail are one text and one result, so the item that arrives decides (QuestCatalogSqlTests)",
+      "todo": null,
+      "fail_item": {
+        "wcid": 46094,
+        "name": "Minor Smoldering Atlan Sword"
+      },
+      "fail_reply": "The gem slips into the weapon altering its properties."
+    },
+    {
+      "kind": "wear",
+      "what": "the Minor Smoldering Atlan Sword",
+      "place": null,
+      "target": null,
+      "item": {
+        "wcid": 46094,
+        "name": "Minor Smoldering Atlan Sword"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "weenie 46094: ValidLocations MeleeWeapon; its wield rule is weenie_properties_int types 158 to 160: 2 RawSkill, 44 Heavy Weapons, 325, the ladder's wield. Made before the skill is there it waits in the pack, where no sale takes it (ResupplyRun.QuestItemWcids), and his hands take it once the skill is there (Mage.RoleHands)",
+      "todo": null
+    }
+  ],
+  "done": {
+    "stamp": null,
+    "reply": null,
+    "item": {
+      "wcid": 46094,
+      "name": "Minor Smoldering Atlan Sword"
+    }
+  },
+  "timer_seconds": null,
+  "sources": [
+    "the chain: atlan-wand.json with another glyph (19409 for 19410), recipe 806 for 6027, the ingot 6345 for 46141, the bare sword 46088 for the wand 46122 and recipe 6066 for 6068",
+    "giver, timer_seconds, level: none, as the wand's",
+    "ladder: from 60, before 126, once, the wand's band: his build has 28 skill credits free at 60, of which Alchemy costs 6 (docs/hazzard.md, 'What his credits buy'); and with this errand ahead the level-up spend has base Heavy Weapons at 325 by 60 (WieldSpendTests). wield: SELECT type, value FROM weenie_properties_int WHERE object_Id = 46094 AND type IN (158, 159, 160): 2 RawSkill, 44 Heavy Weapons, 325",
+    "46094 is bonded and attuned (weenie_properties_int 33 and 114): no death takes it and no one else can have it; the bare 46088 is bonded alone"
+  ],
+  "ladder": {
+    "from_level": 60,
+    "before_level": 126,
+    "once": true,
+    "wield": {
+      "wcid": 46094,
+      "skill": 44,
+      "base": 325
+    }
+  }
+}

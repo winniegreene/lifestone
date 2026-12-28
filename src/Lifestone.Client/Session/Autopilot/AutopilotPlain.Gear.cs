@@ -31,6 +31,16 @@ public static partial class AutopilotPlain
     /// <param name="ground">The ground's name.</param>
     public static string FoundWeaponTaken(string item, string ground) => $"Took up the {item} she found: she fights better with it at {ground}.";
 
+    /// <summary>On her arrival at a ground she took a weapon or a shield of her packs in hand, because she fights better with it there than with the one she held.</summary>
+    /// <param name="item">Its name.</param>
+    /// <param name="ground">The ground's name.</param>
+    public static string WeaponForGround(string item, string ground) => $"Took the {item} in hand: she fights better with it at {ground}.";
+
+    /// <summary>In a fight she took a weapon of her packs in hand, because the one she held does no harm to the creature.</summary>
+    /// <param name="item">Its name.</param>
+    /// <param name="creature">The creature's name.</param>
+    public static string WeaponForCreature(string item, string creature) => $"Took the {item} in hand: what she held cannot hurt the {creature}.";
+
     /// <summary>The swap to the planned outfit did not hold, and what she wore went back on.</summary>
     /// <param name="ground">The ground's name.</param>
     public static string OutfitUndone(string ground) => $"Could not put on her best gear for {ground}, so what she wore went back on.";
