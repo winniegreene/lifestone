@@ -333,17 +333,17 @@ Each end of a run has one answer:
 **What he sets aside** he does not pick again until it moves a metre or stands in his reach, for 120 s at most. After three
 times without a swing at it only his reach brings it back. The log gives the reason.
 
-**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health and his
-stamina, for as long as he takes to kill them one after another. The kills take stamina by the swings they need, the
-attacks on him take some ("His stamina", below), and his heartbeat gives some back. Once it is gone his defense and his
-power read 0: every attack hits him, and his kills take longer. The race is walked creature by creature as they fall
-(`RaceStamina`), and his health must hold two things to the last one:
-
 **Who counts as on him.** The server names an attacker by its kind alone. Of a kind that strikes only in melee, the race
 that decides whether he stays counts the ones within melee reach or, when that is more, the fewest that make the attacks he
 hears (`KindIncoming.OnHer`), however long the fight has gone on. The ones that sleep in reach are not on him: in the
 Tusker Cave 17 lay within 40 m. For the war mage a kind whose attacks span the ten seconds of the measure still counts
 whole.
+
+**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health and his
+stamina, for as long as he takes to kill them one after another. The kills take stamina by the swings they need, the
+attacks on him take some ("His stamina", below), and his heartbeat gives some back. Once it is gone his defense and his
+power read 0: every attack hits him, and his kills take longer. The race is walked creature by creature as they fall
+(`RaceStamina`), and his health must hold two things to the last one:
 
 - the largest hit, with all of them on him to the end. That is the margin for bad luck;
 - as they fall, what those that still stand deal him over the seconds of the way home. That is a reserve he fights on, and
@@ -351,9 +351,13 @@ whole.
 
 What his pack can heal is in it as a stock (`HealStock`): the uses left in his kits and his health drinks, each at what
 one gives on average. He takes to them at the line he heals at ("What heals him", below). Each use costs him the swings
-of its seconds and some stamina, and none goes that would take the last of that. After the last one he falls as he would
+of its seconds and some stamina, and none goes that would take the last of that. After the last use he falls as he would
 without. At level 12 he takes on 4 Goldenback Tuskers with no kit and 5 with one use or thirty. At 60% of his health he
 takes on 4 Crimsonbacks with no kit, 6 with one use and 7 with thirty (`SwingPackTests`).
+
+A stamina drink costs him the health of its seconds. In the fight he is in, and on the way out of it, the race heals that
+back with the kits before he swings on, as he does it (`RaceStamina.HealsBack`). A fight he can still leave alone counts
+that health as gone: it is its reserve for bad luck.
 
 The hunt asks it before he goes to a creature (`FightScenario.GroupRule`), for that one and those its call wakes, with his
 health and his stamina as they are then. The walks ask it for what stands in their way.
