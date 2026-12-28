@@ -64,7 +64,7 @@ public sealed partial class AutopilotScenario
     private SetAside SetAsideNow(string key, string stop, Func<string, int, string>? plain = null, bool gated = false)
     {
         var aside = gated ? _aside.FailGated(key, stop, _clock) : _aside.Fail(key, stop, _clock);
-        _story.Add(_clock, (plain ?? (gated ? (what, _) => AutopilotPlain.PortalNeedsQuestUnnamed(what) : AutopilotPlain.SetAsideFor))(AsidePlain(key), aside.MinutesLeft(_clock)));
+        _story.Add(_clock, GemGivenUp(key) ?? (plain ?? (gated ? (what, _) => AutopilotPlain.PortalNeedsQuestUnnamed(what) : AutopilotPlain.SetAsideFor))(AsidePlain(key), aside.MinutesLeft(_clock)));
         return aside;
     }
 
@@ -134,6 +134,12 @@ public sealed partial class AutopilotScenario
             _errandWalkFails.Remove(back.Key);
             _killTaskTries.Remove(back.Key);
             _finishWorkHeld.Clear();
+            if (_session is { } session && QuestOf(back.Key)?.Specializes is { } gem && GemPassedOver(session, gem.Skill) is { } passed)
+            {
+                _log.Info(LogCategory, $"autopilot set-aside: key={back.Key}: not weighed again in this run: {passed}");
+                continue;
+            }
+
             if (QuestGated(back.Stop))
             {
                 _log.Info(LogCategory, $"autopilot set-aside: key={back.Key}: the quest its portal asks is held since {back.Stop} (failure {back.Failures} of this run): it is weighed again by its own rules");

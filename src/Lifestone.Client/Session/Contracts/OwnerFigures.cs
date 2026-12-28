@@ -76,6 +76,9 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     /// <summary>The scarab counts.</summary>
     public ScarabFigures Scarabs { get; init; } = ScarabFigures.Defaults;
 
+    /// <summary><c>specialize_trips</c>: how many trips to a skill's warden may fail in a run before the credit plan goes on without that skill specialized.</summary>
+    public int SpecializeTrips { get; init; } = AutopilotSettings.DefaultSpecializeTrips;
+
     /// <summary>The file's defaults, for a run with no settings file.</summary>
     public static OwnerFigures Defaults { get; } = new(AutopilotSettings.DefaultPressWaitsForBest, [], TaperFigures.Defaults);
 
@@ -97,6 +100,7 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
             LoyaltyFromLevel = settings.LoyaltyFromLevel,
             ForgetAlchemy = settings.QuestLevelsOf(AutopilotSettingsFile.AlchemyDowngrade),
             MeleeDefenseFromLevel = settings.MeleeDefenseFromLevel,
+            SpecializeTrips = settings.SpecializeTrips,
             Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
         };
     }

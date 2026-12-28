@@ -2996,6 +2996,11 @@ public sealed partial class AutopilotScenario
             input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities, FinishErrand?.Key);
         }
 
+        if (_session is { } spender)
+        {
+            input = ScheduleSkillGem(input, NextCreditStep(spender));
+        }
+
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
@@ -3147,6 +3152,11 @@ public sealed partial class AutopilotScenario
                 _ladderSpendOwed = true;
                 _ladderSpendOwedWhy = "Alchemy refunded, check Melee Defense";
             }
+
+            if (QuestOf(key)?.Specializes is { } gem)
+            {
+                (_ladderSpendOwed, _ladderSpendOwedWhy) = (true, $"{gem.Name} is specialized, check what the credits and the experience buy next");
+            }
         }
 
         if (done && errand && !villaFetch)
@@ -3199,7 +3209,7 @@ public sealed partial class AutopilotScenario
         var stop = "failed:quest:" + key + ":" + JourneyVerdict.Token(missing ? "not-done" : Token(fields, "fail") is { } fail && fail != "none" ? fail : why ?? "failed");
         var lostRoll = errand && undone && (RecipeRollLost(Token(fields, "fail")) || RecipeRollHeld(Token(fields, "fail"))); // a roll held under its floor keeps the errand callable too
         var huntGained = errand && undone && !lostRoll && HuntHeld(key) is var heldNow && heldNow > _errandHuntHeld;
-        var walkAgain = errand && undone && !lostRoll && !huntGained && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key, stop);
+        var walkAgain = errand && undone && !lostRoll && !huntGained && !IsGemErrand(key) && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key, stop);
         if ((undone || missing) && !lostRoll && !huntGained && !walkAgain && !compiled)
         {
             SetAsideNow(key, stop, QuestGatePlain(key, stop, Token(fields, "fail")), gated: QuestGated(Token(fields, "fail"))); // a portal's quest she lacks sets it aside until the quest is held (GateWatch); never for a compiled errand: nothing calls its key again, and its order ended by name (decision E14)
@@ -3398,6 +3408,10 @@ public sealed partial class AutopilotScenario
         {
             _errandChainAfter = _questKey; // the chain asks the next due errand: the cut one waits (ErrandAgain)
             ErrandCallableAgain(_questKey, "it was cut");
+            if (IsGemErrand(_questKey))
+            {
+                SetAsideNow(_questKey, "failed:quest:" + _questKey + ":cut");
+            }
         }
 
         _questLadderErrand = false;

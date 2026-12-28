@@ -61,8 +61,9 @@ public sealed partial class AutopilotScenario
         return best;
     }
 
-    private static QuestReason LadderReason(Quest quest, bool early = false) =>
-        quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
+    private QuestReason LadderReason(Quest quest, bool early = false) =>
+        quest.Specializes is { } gem && _session is { } session && NextCreditStep(session) is { ByGem: true } step ? new QuestReason(QuestPurpose.Ladder, GemSkill: gem.Name, GemCredits: step.Cost)
+        : quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
 
     /// <summary>The run's story, in a player's words. The host hands each scenario it installs the one story it keeps, so the story outlives a rebuild.</summary>
     public AutopilotStory Story
