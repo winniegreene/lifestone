@@ -21,8 +21,8 @@ public sealed partial class BuffCycle
         // The lines whose mana is kept for them, and for which a pass begins
         public bool First => Blow || Serves(Line);
 
-        // What has run out; a line of a blow that he lacks; one that serves his swings or his rests; what still stands and is renewed; the rest
-        public int Rank => RunOut ? 0 : Active ? 3 : Blow ? 1 : Serves(Line) ? 2 : 4;
+        // Of these, what has run out; a line of a blow that he lacks; one that serves his swings or his rests; what still stands and is renewed; the rest
+        public int Rank => RunOut && First ? 0 : Active ? 3 : Blow ? 1 : Serves(Line) ? 2 : 4;
     }
 
     // The lines that change no blow and pay all the same: his strikes land by the one, and the other cuts his rests short
@@ -56,7 +56,7 @@ public sealed partial class BuffCycle
 
     /// <summary>
     /// The one question before such a pass, whoever would begin it: his hands can hold a caster, a line is due, and the mana is full or pays for every due line of a blow and those of <see cref="BuffProfiles.SwordsmanFirst"/>; for every due line
-    /// where none of these is due. So the lines a pass could not pay for wait until the mana is back, and the weapon is not put away again while it fills. A line that has run out waits for its own price alone: he fights without it until it is cast. <see cref="_dueLines"/> holds the due lines after it.
+    /// where none of these is due. So the lines a pass could not pay for wait until the mana is back, and the weapon is not put away again while it fills. One of these that has run out waits for its own price alone: he fights without it until it is cast. <see cref="_dueLines"/> holds the due lines after it.
     /// </summary>
     private bool PassPays(double now, double margin, out uint mana)
     {
@@ -68,13 +68,13 @@ public sealed partial class BuffCycle
 
         var have = mana;
         var asked = _dueLines.Where(d => d.First).Sum(d => (long)d.Price);
-        return have >= Math.Min(max, asked > 0 ? asked : _dueLines.Sum(d => (long)d.Price)) || _dueLines.Exists(d => d.RunOut && d.Price <= have);
+        return have >= Math.Min(max, asked > 0 ? asked : _dueLines.Sum(d => (long)d.Price)) || _dueLines.Exists(d => d.RunOut && d.First && d.Price <= have);
     }
 
     /// <summary>
     /// The lines a pass has to cast now, the most useful first: wanted, not held back by a failed pass, a level of it can be cast, a piece it lands on carries less than that level or loses it within the margin, and it takes something off a
-    /// blow of his ground's creatures. What has run out goes first and what still stands goes last, and between them the two lines of <see cref="BuffProfiles.SwordsmanFirst"/> follow those of a blow. The other lines that change no blow, and those on
-    /// a piece not examined, come after all of them in the profile's order.
+    /// blow of his ground's creatures. Of the lines of a blow and the two of <see cref="BuffProfiles.SwordsmanFirst"/>, what has run out goes first and what still stands goes last, and between them the two follow those of a blow. The other
+    /// lines that change no blow, and those on a piece not examined, come after all of them in the profile's order, whether they stood before or not.
     /// </summary>
     private void ReadDueLines(double now, double margin)
     {

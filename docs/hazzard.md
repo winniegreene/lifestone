@@ -857,9 +857,10 @@ ledger counts it by the shield's own id (`ArmourBuffLedger`).
 **When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
 hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
 mana is full or pays for every due line that takes something off a blow or comes right after those ("The most useful line
-first", below); for every due line where none of these is due. A line that stood this session and has run out waits for its own price alone: he
-fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
-why, and no fight is stopped for a pass that could not begin. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
+first", below); for every due line where none of these is due. One of these lines that stood this session and has run out
+waits for its own price alone: he fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
+why, and no fight is stopped for a pass that could not begin. A pass casts what the mana at hand pays for, what has run out
+of these lines first, and ends: when the 40 mana of a line on what he
 wears are not there, the 20 of one at the shield may be. It turns no stamina into mana, drinks nothing and rests for
 nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait. The pool fills while he
 fights, and his weapon is not put away for a line that still stands or was never cast while it does.

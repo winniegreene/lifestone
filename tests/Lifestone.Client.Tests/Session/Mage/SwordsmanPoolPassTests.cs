@@ -126,6 +126,23 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         Assert.Equal(Armed, t.Hands.Hands);
     }
 
+    /// <summary>A line that takes nothing off a blow and serves neither his swings nor his rests gets no first place by running out. No pass begins for its price, and it leaves the mana to the line of a blow that he lacks.</summary>
+    [Fact]
+    public void A_line_that_changes_no_blow_waits_its_turn_when_it_has_run_out()
+    {
+        var t = Rig(mana: 100, max: 100, [("Regeneration Self", 2)], ground: Bludgeon);
+        t.Run(t.Pass());
+        var paid = Assert.Single(Casts(t)).Mana;
+        t.Tick(1_800); // a line stands 1,800 s
+        Learn(t, "Bludgeon Protection Self", 3);
+        t.Caster.SetVitals((uint)paid, Stamina(t).Max);
+
+        Assert.False(Due(t));
+        Assert.True(t.While(_ => !Due(t), 300));
+        t.Run(t.Pass());
+        Assert.Equal(["Regeneration Self", "Bludgeon Protection Self"], Casts(t).Select(c => c.Line));
+    }
+
     /// <summary>The mana pays for the cheapest line and the pool is not full: whoever would begin a pass, nothing is cast and his hands keep what they hold.</summary>
     [Theory]
     [InlineData("pass")]
