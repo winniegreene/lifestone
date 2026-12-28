@@ -1,0 +1,608 @@
+{
+  "key": "menhir-research",
+  "name": "Menhir Research",
+  "giver": {
+    "wcid": 42519,
+    "name": "Cara the Apprentice"
+  },
+  "start": {
+    "name": "Cara the Apprentice",
+    "cell": "0x934B012E",
+    "point": [
+      33.52,
+      27.812,
+      17.205
+    ]
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Visit Cara in Xarabydun",
+      "place": {
+        "name": "Cara the Apprentice",
+        "cell": "0x934B012E",
+        "point": [
+          33.52,
+          27.812,
+          17.205
+        ]
+      },
+      "target": {
+        "wcid": 42519,
+        "name": "Cara the Apprentice"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 42519, via Town Network 42832.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Collect the Enchanted Mana Stone",
+      "place": null,
+      "target": {
+        "wcid": 42519,
+        "name": "Cara the Apprentice"
+      },
+      "item": null,
+      "expect": {
+        "reply": "I have created an enchanted mana stone.",
+        "stamp": null,
+        "item": {
+          "wcid": 42490,
+          "name": "Enchanted Mana Stone"
+        }
+      },
+      "source": "ACE World v0.9.296, Cara emotes 60626, 60639 and 60644.",
+      "todo": null,
+      "wait_reply": "You must wait"
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Holtburg",
+      "place": {
+        "name": "Holtburg",
+        "cell": "0xA9B40019",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7A9B404F and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 9 at Holtburg",
+      "place": {
+        "name": "Holtburg",
+        "cell": "0xA9B30007",
+        "point": [
+          11.5,
+          157.581,
+          94.5
+        ]
+      },
+      "target": {
+        "wcid": 80208,
+        "name": "Menhir Ring Nine"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80208, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Mountain Keep",
+      "place": {
+        "name": "Mountain Keep",
+        "cell": "0xABBE0023",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7ABB1003 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 17 at Mountain Keep",
+      "place": {
+        "name": "Mountain Keep",
+        "cell": "0xA8BF0000",
+        "point": [
+          36,
+          156,
+          86.01
+        ]
+      },
+      "target": {
+        "wcid": 80216,
+        "name": "Menhir Ring Seventeen"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80216, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to New Colier",
+      "place": {
+        "name": "New Colier",
+        "cell": "0xA6CB001F",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7ABB1005 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 8 at New Colier",
+      "place": {
+        "name": "New Colier",
+        "cell": "0xAACC0000",
+        "point": [
+          9.95342,
+          100.146,
+          48.005
+        ]
+      },
+      "target": {
+        "wcid": 80207,
+        "name": "Menhir Ring Eight"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80207, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Rithwic Crypt",
+      "place": {
+        "name": "Rithwic Crypt",
+        "cell": "0xC98C0028",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7000707C and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 3 at Rithwic Crypt",
+      "place": {
+        "name": "Rithwic Crypt",
+        "cell": "0xC9900018",
+        "point": [
+          65.3247,
+          180.268,
+          14.875
+        ]
+      },
+      "target": {
+        "wcid": 80202,
+        "name": "Menhir Ring Three"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80202, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Yanshi",
+      "place": {
+        "name": "Yanshi",
+        "cell": "0xB46F001E",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x700070A4 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 6 at Yanshi",
+      "place": {
+        "name": "Yanshi",
+        "cell": "0xB5710000",
+        "point": [
+          184.957,
+          80.0807,
+          61.4501
+        ]
+      },
+      "target": {
+        "wcid": 80205,
+        "name": "Menhir Ring Six"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80205, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Standing Stone Outlook",
+      "place": {
+        "name": "Standing Stone Outlook",
+        "cell": "0x8588002C",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x70007000 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 11 at Standing Stone Outlook",
+      "place": {
+        "name": "Standing Stone Outlook",
+        "cell": "0x86890000",
+        "point": [
+          26.9817,
+          126.69,
+          106.811
+        ]
+      },
+      "target": {
+        "wcid": 80210,
+        "name": "Menhir Ring Eleven"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80210, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Zaikhal",
+      "place": {
+        "name": "Zaikhal",
+        "cell": "0x80900013",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x70007002 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 12 at Zaikhal",
+      "place": {
+        "name": "Zaikhal",
+        "cell": "0x81930000",
+        "point": [
+          123.916,
+          88.3596,
+          124.005
+        ]
+      },
+      "target": {
+        "wcid": 80211,
+        "name": "Menhir Ring Twelve"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80211, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Dagger Vale",
+      "place": {
+        "name": "Dagger Vale",
+        "cell": "0xA3E7001D",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7C9A800C and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 18 at Dagger Vale",
+      "place": {
+        "name": "Dagger Vale",
+        "cell": "0x99E6002F",
+        "point": [
+          128.811,
+          159.962,
+          78.5
+        ]
+      },
+      "target": {
+        "wcid": 80217,
+        "name": "Menhir Ring Eighteen"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80217, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Yukikaze",
+      "place": {
+        "name": "Yukikaze",
+        "cell": "0xBA250026",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7BB17000 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 4 at Yukikaze",
+      "place": {
+        "name": "Yukikaze",
+        "cell": "0xC02D0036",
+        "point": [
+          159.961,
+          129.851,
+          258.005
+        ]
+      },
+      "target": {
+        "wcid": 80203,
+        "name": "Menhir Ring Four"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80203, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Travel to Lake Thrasyl",
+      "place": {
+        "name": "Lake Thrasyl",
+        "cell": "0xB425001C",
+        "point": null
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7BB17008 and its travel route.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Sample field 7 at Lake Thrasyl",
+      "place": {
+        "name": "Lake Thrasyl",
+        "cell": "0xB1280023",
+        "point": [
+          109.907,
+          50.0235,
+          170.71
+        ]
+      },
+      "target": {
+        "wcid": 80206,
+        "name": "Menhir Ring Seven"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "This mana signature is unique.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 80206, local signal UseEnchantedManaStone, PropertyInt 291.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Visit Cara in Xarabydun",
+      "place": {
+        "name": "Cara the Apprentice",
+        "cell": "0x934B012E",
+        "point": [
+          33.52,
+          27.812,
+          17.205
+        ]
+      },
+      "target": {
+        "wcid": 42519,
+        "name": "Cara the Apprentice"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 42519, via Town Network 42832.",
+      "todo": null
+    },
+    {
+      "kind": "give",
+      "what": "Offer the stone for ten fields",
+      "place": null,
+      "target": {
+        "wcid": 42519,
+        "name": "Cara the Apprentice"
+      },
+      "item": {
+        "wcid": 42490,
+        "name": "Enchanted Mana Stone"
+      },
+      "expect": {
+        "reply": "Would you like to complete the quest now for the ten completion reward?",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, Cara emotes 60622 and 60630.",
+      "todo": null
+    },
+    {
+      "kind": "confirm",
+      "what": "Accept the ten-field reward",
+      "place": null,
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": "Would you like to complete the quest now for the ten completion reward?",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, Cara emote 60642.",
+      "todo": null,
+      "answer": "yes"
+    }
+  ],
+  "done": {
+    "reply": "A reward for ten mana fields.",
+    "stamp": null,
+    "item": {
+      "wcid": 39287,
+      "name": "Golden Key"
+    }
+  },
+  "timer_seconds": 72000,
+  "level": {
+    "min": 50,
+    "max": null
+  },
+  "experience": {
+    "amount": null,
+    "kind": "proportional",
+    "max": 60000000,
+    "percent": 0.7,
+    "source": "ACE World emote 60642 action 3, AwardLevelProportionalXP."
+  },
+  "sources": [
+    "ACE World v0.9.296 quest 3819 MehirResearchComplete0310 and Cara 42519. Field triggers 80200 to 80219 use separate bits for the same character."
+  ]
+}

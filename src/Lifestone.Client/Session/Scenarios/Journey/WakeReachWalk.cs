@@ -263,6 +263,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         switch (answer.Call)
         {
             case PullCall.Pull:
+                if (Mode == TravelAggroMode.Pull && group.Members.Any(ResistsTravelSpells))
+                {
+                    return BypassResistant(group);
+                }
+
                 return PullAtSpot(plan, group, her, of: null);
             case PullCall.TooMany:
                 return TooMany(plan, group, answer, her);
@@ -276,6 +281,43 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
                 return null;
         }
+    }
+
+    // Winning the health race doesn't mean the kill fits the walk's fight clock.
+    // A Crystal Golem on the Desert March approach still had over half its health
+    // after three minutes. Only bypass sleeping groups, never a pursuit or quest target.
+    private static bool ResistsTravelSpells(WakeCreature creature) =>
+        Bestiary.Find(creature.Wcid)?.Defence is { HealthDrainResist: <= 0, Resists: { Count: 7 } resists }
+        && resists.All(r => r <= 0.05);
+
+    private string? BypassResistant(WakeGroup group)
+    {
+        var w = group.Waker;
+        if (!RerouteOpen(group, out _))
+        {
+            if (Once("resistant:" + group.Key, $"aggro: no further detour around '{w.Name}': no elective pull, running past"))
+            {
+                _tally.RanPast++;
+            }
+
+            return null;
+        }
+
+        var board = S.State.Objects.WalkAwareness;
+        foreach (var member in group.Members)
+        {
+            _reroutedMembers.Add(member.Guid);
+        }
+
+        board.AvoidHarder(group.Members.Select(m => m.Guid));
+        board.Wall(group.Members.Select(m => (m.Guid, m.Disc(NavCreatures.PlayerRadiusMetres))));
+        _tally.Reroutes++;
+        _tally.Walls++;
+        Stop = WakeStop.Reroute;
+        var words = $"aggro: reroute: '{w.Name}' 0x{w.Guid:X8} group resists all seven elements and health drain, skipping elective pull";
+        host.Say(Autopilot.AutopilotPlain.GoesRoundGroup(w.Name, group.Count, group.Members.All(m => m.Name == w.Name)));
+        _pendingStop = (Stop, words);
+        return words;
     }
 
     /// <summary>Consume only the interruption issued by this walk. Door, rest and quest
@@ -364,13 +406,22 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
         if (pull.Waker != 0)
         {
-            return (skip is null || !skip(pull.Waker)) && At(pull.Waker, her, out guid, out name, out metres);
+            return (skip is null || !skip(pull.Waker)) && !PullHeldByAttacker(pull.Group.Waker, her)
+                && At(pull.Waker, her, out guid, out name, out metres);
         }
 
         var best = double.PositiveInfinity;
         foreach (var m in pull.Group.Members)
         {
-            if ((skip is not null && skip(m.Guid)) || !state.Objects.TryGet(m.Guid, out var o) || !HostileReach.LivingCreature(state, o) || !Chasing(o, self) || !At(m.Guid, her, out var g, out var n, out var d) || d >= best)
+            if ((skip is not null && skip(m.Guid)) || !state.Objects.TryGet(m.Guid, out var o) || !HostileReach.LivingCreature(state, o) ||
+                !At(m.Guid, her, out var g, out var n, out var d) || d >= best)
+            {
+                continue;
+            }
+
+            // Damage can arrive before the chase motion. Keep the wounded
+            // opener in reach until the next shot, even across that gap.
+            if (!Chasing(o, self) && !(m.Guid == pull.Group.Waker.Guid && o.Health is > 0f and < 1f && d <= host.OpeningReach(m.Wcid, out _)))
             {
                 continue;
             }
@@ -553,6 +604,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         if (ahead > SpotArriveMetres)
         {
             return null; // she walks on to the spot
+        }
+
+        if (Mode == TravelAggroMode.Pull && PullHeldByAttacker(group.Waker, her))
+        {
+            return null;
         }
 
         if (spot.Clear && _line is { } line && !line(new WakePoint(her), group.Waker))
@@ -1161,6 +1217,34 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
     /// <summary>True when <paramref name="o"/> chases her: the server's order to move to her (a MoveToObject naming her guid, ACE's <c>Monster_Navigation.StartTurn</c>).</summary>
     internal static bool Chasing(WorldObject o, uint self) => o.Motion is { MovementType: MovementType.MoveToObject, MoveTo: { TargetGuid: { } target } } && target == self;
+
+    // The route forecast leaves out creatures already on her. Re-read the live objects before
+    // committing a pull and again before its opener because a creature can wake between the two.
+    private bool PullHeldByAttacker(WakeCreature waker, Vector2 her)
+    {
+        var state = S.State;
+        var self = state.Self.Guid;
+        foreach (var creature in state.Objects.All)
+        {
+            if (!HostileCreatureFeed.IsHostile(creature, self)
+                || (!HostileReach.Names(creature.Motion, self) && !host.OnHer(creature.Guid))
+                || S.Live.At(creature) is not { } body)
+            {
+                continue;
+            }
+
+            var pos = body.ToGlobal();
+            var distance = Vector2.Distance(her, new Vector2((float)pos.X, (float)pos.Y));
+            if (distance <= HostileReach.DefaultMetres)
+            {
+                Once($"pull-held:{waker.Guid}:{creature.Guid}", string.Create(CultureInfo.InvariantCulture,
+                    $"aggro: holding the pull on '{waker.Name}' 0x{waker.Guid:X8} while '{creature.Name}' 0x{creature.Guid:X8} is on her {distance:0.0} m away"));
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The creature <paramref name="guid"/> where the client draws it, its name and its planar distance from <paramref name="her"/>; false when it is not drawn.</summary>
     private bool At(uint guid, Vector2 her, out uint found, out string name, out double metres)

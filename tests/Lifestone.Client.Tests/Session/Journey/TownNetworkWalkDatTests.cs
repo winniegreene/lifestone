@@ -76,6 +76,32 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
 
     private static TravelRoutes Routes => TravelRoutes.Default;
 
+    [RequiresDatsTheory]
+    [InlineData("holtburg-to-network", "network-to-arwic")]
+    [InlineData("arwic-to-network", "network-to-holtburg")]
+    public void Wren_reaches_her_stipend_portal_while_avoiding_every_other_portal(string entry, string exit)
+    {
+        using var runner = new HeadlessJourneyRunnerHost(Dats, NullLogSink.Instance);
+        var context = WrenStipend.CreateContext(NullLogSink.Instance, runner, null, 1);
+        Assert.NotNull(context.Dats);
+        Assert.Same(Dats, context.Dats);
+        var drop = context.Routes.Edge(entry);
+        var from = new CellFrame(drop.DestCell, new AcFrame(drop.DestOrigin, Quaternion.Identity));
+        using var rig = new FacilityHubWalkDatTests.Rig(Dats, from, runSkill: 215, runByDefault: true);
+        var portal = RungPortal.Of(context.Routes.Edge(exit), context.Routes);
+        var cells = LandblockCellSet.Load(new CellStructureLibrary(context.Dats), LandblockCoord.FromId(portal.Cell));
+        var keep = portal.KeepOffForFront();
+        var (cell, point, _, _) = TravelLeg.HopFront(portal, portal.Cell, rig.Position, keep);
+        var room = TravelLeg.FrontRoomIn(cells, cell, point, portal.Origin);
+        Assert.NotNull(room);
+        Assert.NotEqual(portal.Cell, room.Value.Cell);
+        var end = rig.Run(rig.PointGoal(room.Value.Cell, room.Value.At), exit, keep);
+        Assert.True(end.Arrived, end.Line);
+        Assert.True(end.OwnNearest > PortalKeepOff.TouchMetres, end.Line);
+        var seek = rig.Run(rig.SeekGoal(portal), exit + "-seek", portal.KeepOffTheOthers());
+        Assert.True(seek.Arrived, seek.Line);
+    }
+
     /// <summary>Every (edge, start) case: each portal edge of the file from each start of its From place.</summary>
     public static IEnumerable<object[]> Cases() =>
         Routes.Edges.SelectMany(e => StartsIn(e.From).Select(s => new object[] { e.Key, s.Name }));
@@ -84,8 +110,12 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [Fact]
     public void Every_edge_of_the_travel_file_has_a_start_in_its_from_place()
     {
-        Assert.Equal(64, Routes.Edges.Count); // Resonant Portal from Fort Tethana.  Kryst's two (the daily kill task's giver, Corporal Massein); M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
+        Assert.Equal(78, Routes.Edges.Count); // Arwic return for Wren. Eleven routes for Menhir Research. Resonant Portal from Fort Tethana.  Kryst's two (the daily kill task's giver, Corporal Massein); M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
         Assert.All(Routes.Edges, e => Assert.NotEmpty(StartsIn(e.From)));
+        Assert.Equal("eastham", Routes.Edge("network-to-eastham").To);
+        var midhill = Routes.Edge("eastham-to-temple-guardian");
+        Assert.Equal("eastham", midhill.From);
+        Assert.Equal(0xCC95000Cu, PortalCell(midhill.Cell, midhill.Origin));
         Assert.Contains(StartsIn("holtburg"), s => s.Cell == 0xA9B40019u);
         Assert.Contains(StartsIn("holtburg"), s => s.Name == "lifestone");
         Assert.Contains(StartsIn("town-network"), s => s.Cell == 0x00070143u);

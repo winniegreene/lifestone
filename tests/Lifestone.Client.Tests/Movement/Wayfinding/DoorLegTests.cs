@@ -46,6 +46,24 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
 
     private DatSet Dats => fixture.Dats;
 
+    [RequiresDatsFact]
+    public void The_Arcade_doors_cross_the_corridor_at_the_leaf_even_when_the_sill_is_further_on()
+    {
+        var structures = new CellStructureLibrary(Dats);
+        void Check(uint guid, uint cell, Vector3 point, Quaternion rotation)
+        {
+            var graph = new RoomGraph(LandblockCellSet.Load(structures, new LandblockCoord((byte)(cell >> 24), (byte)(cell >> 16))));
+            var pose = new CellFrame(cell, new AcFrame(point, rotation));
+            var radius = DoorCrossings.SetupExtents(Dats)(0x020005F2)!.Value;
+            var crossing = Assert.Single(DoorCrossings.Map([new NavDoor(guid, pose, radius, false, null)], graph, null));
+            Assert.Equal(point, crossing.Sill);
+            Assert.Equal(cell, crossing.CellId);
+        }
+
+        Check(0x75B4300D, 0x5B430139, new Vector3(60.064f, -341.508f, -23.995f), Quaternion.Identity);
+        Check(0x75B44093, 0x5B44028C, new Vector3(113.756f, -140.019f, -17.995f), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+    }
+
     private static CellFrame LifestoneStart() => new(0xA9B40019, new AcFrame(new Vector3(81.33f, 11.80f, 94.01f), Quaternion.Identity));
 
     private static NavGoal Renald() => NavGoal.ToObject(0x7A9B4021, new NavPoint(0xA9B40000, RenaldAt), 6.5f, needSight: false, RenaldFrontRoomCell);
@@ -165,6 +183,28 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Equal(1, leg.Runner.DoorsFoundOpen);
         Assert.Single(leg.Runner.DoorSteps);
         Assert.Equal(RenaldFrontRoomCell, leg.At.CellId);
+    }
+
+    [RequiresDatsFact]
+    public void A_quest_can_walk_up_to_its_locked_door_without_using_or_crossing_it()
+    {
+        var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
+        var leg = Run("quest-door", doors, Renald(), LifestoneStart(), 60, FrontDoor);
+
+        Assert.Equal(NavRunState.Arrived, leg.Runner.State);
+        Assert.InRange(Vector3.Distance(leg.At.Origin, FrontDoorAt), 0.5f, 2.1f);
+        Assert.Empty(doors.Used);
+        Assert.DoesNotContain(RenaldFrontRoomCell, leg.Visited);
+    }
+
+    [RequiresDatsFact]
+    public void A_quest_going_to_a_different_door_still_stops_at_a_lock_on_the_way()
+    {
+        var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
+        var leg = Run("other-quest-door", doors, Renald(), LifestoneStart(), 60, SideDoor);
+        Assert.Equal(NavRunState.Blocked, leg.Runner.State);
+        Assert.Contains("door-locked", leg.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Empty(doors.Used);
     }
 
     [RequiresDatsFact]
@@ -370,7 +410,7 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
     private sealed record Leg(NavRunner Runner, List<uint> Visited, CellFrame At, RecordingLogSink Log, double Seconds);
 
     /// <summary>The leg's order (JourneyRunLeg): the indoor-outdoor source over Holtburg, a runner with the scripted door feed, the explore-mode walker under the physics.</summary>
-    private Leg Run(string name, ScriptedDoors doors, NavGoal goal, CellFrame start, double seconds)
+    private Leg Run(string name, ScriptedDoors doors, NavGoal goal, CellFrame start, double seconds, uint? targetDoor = null)
     {
         var (world, map, cells) = Holtburg();
         var h = new ActionHarness(offline: true);
@@ -384,6 +424,7 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
         using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
         var log = new RecordingLogSink();
         var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), new IndoorOutdoorPathSource(new PathPlanner(map), cells), confirmer, audit, new NavRunnerOptions { Name = name }, log) { Doors = doors };
+        if (targetDoor is { } id) runner.IsDoorTarget = door => door.Guid == id;
         runner.Start(goal, now);
         var visited = new List<uint> { walker.Position.CellId };
         while (!runner.IsDone && now < seconds)

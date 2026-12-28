@@ -471,22 +471,23 @@ public sealed class GeneratedGroundsTests
         var travel = TravelRoutes.Parse(TravelRoutes.FileName, TravelRoutes.ResourceText()!);
         var first = travel.Edge("holtburg-to-network");
         MapPortal Hop(uint guid, string name, uint cell, uint dest) => new(guid, guid, name, cell, new Vector3(1, 2, 3), dest, new Vector3(4, 5, 6), null, null, null) { Facing = Quaternion.Identity };
+        // BA16 must stay outside the known travel places so the overlay creates a new destination.
         var route = new AutoRoute(
         [
             new AutoHop(0xA9B40019, Hop(first.Guid, first.Name, first.Cell, first.DestCell), 80),
-            new AutoHop(first.DestCell, Hop(0x70070001, "Portal to Somewhere", 0x00070180, 0xBA170039), 70.3),
-            new AutoHop(0xBA170039, Hop(0x7BA17028, "A Dungeon", 0xBA170142, 0x545701C5), 131.8),
+            new AutoHop(first.DestCell, Hop(0x70070001, "Portal to Somewhere", 0x00070180, 0xBA160039), 70.3),
+            new AutoHop(0xBA160039, Hop(0x7BA16028, "A Dungeon", 0xBA160142, 0x545701C5), 131.8),
         ], null, []);
         var refusals = new List<string>();
         var overlay = AutoGround.TravelOverlay(Key, route, travel, exitDestination: 0x2681001D, level: 68, refusals); // Fort Tethana has a way home in the file
         Assert.Empty(refusals);
-        Assert.Equal("auto-ba17", Assert.Single(overlay["places"]!.AsArray())!["key"]!.GetValue<string>());
+        Assert.Equal("auto-ba16", Assert.Single(overlay["places"]!.AsArray())!["key"]!.GetValue<string>());
         var edge = Assert.Single(overlay["edges"]!.AsArray())!;
-        Assert.Equal(("town-network", "auto-ba17", 1), (edge["from"]!.GetValue<string>(), edge["to"]!.GetValue<string>(), edge["bitmask"]!.GetValue<int>()));
+        Assert.Equal(("town-network", "auto-ba16", 1), (edge["from"]!.GetValue<string>(), edge["to"]!.GetValue<string>(), edge["bitmask"]!.GetValue<int>()));
         Assert.Null(GeneratedGrounds.MergeTravel(TravelRoutes.ResourceText()!, Key, overlay.ToJsonString(), out var merged));
         var made = Assert.Single(TravelRoutes.Parse(TravelRoutes.FileName, merged!).RoutesFor(Key));
         Assert.Equal(["holtburg-to-network", edge["key"]!.GetValue<string>()], made.Steps.Select(s => s.Edge.Key));
-        Assert.Equal((0x7BA17028u, 131.8), (made.Run!.EntryGuid, made.Run.Metres));
+        Assert.Equal((0x7BA16028u, 131.8), (made.Run!.EntryGuid, made.Run.Metres));
 
         AutoGround.TravelOverlay(Key, route, travel, exitDestination: 0x0101001D, level: 68, refusals);
         Assert.StartsWith("TODO(auto-ground-way-home)", Assert.Single(refusals), StringComparison.Ordinal);
@@ -505,17 +506,17 @@ public sealed class GeneratedGroundsTests
         // named only between its own places. A first portal outside the start place is refused by name.
         var longWay = new AutoRoute(
         [
-            new AutoHop(0xA9B40019, Hop(0x70000002, "A Portal", 0xA9B40001, 0xBA170039), 60),
-            new AutoHop(0xBA170039, Hop(first.Guid, first.Name, 0xBC170001, 0xC0C00001), 500),
-            new AutoHop(0xC0C00001, Hop(0x7BA17028, "A Dungeon", 0xC0C00002, 0x545701C5), 20),
+            new AutoHop(0xA9B40019, Hop(0x70000002, "A Portal", 0xA9B40001, 0xBA160039), 60),
+            new AutoHop(0xBA160039, Hop(first.Guid, first.Name, 0xBC170001, 0xC0C00001), 500),
+            new AutoHop(0xC0C00001, Hop(0x7BA16028, "A Dungeon", 0xC0C00002, 0x545701C5), 20),
         ], null, []) { Long = true };
         var far = AutoGround.TravelOverlay(Key, longWay, travel, exitDestination: null, level: 68, none);
         Assert.Empty(none);
-        Assert.Equal([(travel.StartPlace, "auto-ba17-bc17"), ("auto-ba17-bc17", "auto-c0c0")], far["edges"]!.AsArray().Select(e => (e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())));
+        Assert.Equal([(travel.StartPlace, "auto-ba16-bc17"), ("auto-ba16-bc17", "auto-c0c0")], far["edges"]!.AsArray().Select(e => (e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())));
         var farWhy = GeneratedGrounds.MergeTravel(TravelRoutes.ResourceText()!, Key, far.ToJsonString(), out var farMerged);
         Assert.True(farWhy is null, farWhy);
         Assert.Contains("TODO(auto-ground-approach)", Assert.Single(TravelRoutes.Parse(TravelRoutes.FileName, farMerged!).RoutesFor(Key)).Note, StringComparison.Ordinal);
-        AutoGround.TravelOverlay(Key, longWay with { Hops = [longWay.Hops[0] with { Portal = Hop(0x70000002, "A Far Portal", 0x10100001, 0xBA170039) }, .. longWay.Hops.Skip(1)] }, travel, exitDestination: null, level: 68, none);
+        AutoGround.TravelOverlay(Key, longWay with { Hops = [longWay.Hops[0] with { Portal = Hop(0x70000002, "A Far Portal", 0x10100001, 0xBA160039) }, .. longWay.Hops.Skip(1)] }, travel, exitDestination: null, level: 68, none);
         Assert.StartsWith("TODO(auto-ground-way-in-start)", Assert.Single(none), StringComparison.Ordinal);
     }
 
@@ -1696,7 +1697,8 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
         var pointer = AutoGroundHost.Pointer((ushort)(arrival >> 16));
         var folder = File.Exists(pointer) ? File.ReadAllText(pointer).Trim() : throw new InvalidOperationException($"no generated ground of landblock 0x{arrival >> 16:X4} under cache/auto-ground: run AutoGroundRunTests first");
         var file = Path.Combine(folder, Path.GetFileName(folder) + ".json");
-        var profile = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        var profileText = File.ReadAllText(file);
+        var profile = JsonNode.Parse(profileText)!.AsObject();
         var closed = new List<string>();
         var lines = new List<string>();
         var failed = 0;
@@ -1726,7 +1728,8 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
         {
             profile["sources"]!["no_go"] = profile["sources"]!["no_go"]!.GetValue<string>() + $"; closed by the walk proof (AutoGroundWalkTests: a body on the dats' collision is stopped there on a way the room graph plans, TODO(maps-way-physics)): {string.Join(", ", closed)}";
             profile["sources"]!["tour"] = profile["sources"]!["tour"]!.GetValue<string>().Replace("no leg is walked by a body until the ground's own layout test runs (TODO(auto-ground-body-run))", $"every leg is run by a body on the dats (AutoGroundWalkTests, Run {RunSkill}; the legs in the .walk.txt beside the profile)", StringComparison.Ordinal);
-            File.WriteAllText(file, profile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            profileText = profile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+            File.WriteAllText(file, profileText);
         }
 
         // The way in, leg by leg, and then the proof: what the generation refused, and whether each walk arrived.
@@ -1744,8 +1747,9 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
             lines.Add($"way in: the body plans round {_closed.Count} closed disc(s) of the creatures near the way in, each a wall of its radius and {WalkAwareness.WallMarginMetres} m as the generator's search plans (WayInWalls), and its path is judged against the discs themselves ({Path.GetFileName(Path.ChangeExtension(file, null) + CreaturesExtension)}, WayInCreatures)");
         }
 
-        var wayIn = failed == 0 ? WayInWalks(key, GroundCatalog.Parse(key + ".json", profile.ToJsonString()), File.ReadAllText(Path.ChangeExtension(file, ".travel.json")), level, lines) : (bool?)null;
-        File.WriteAllText(proofPath, GeneratedGrounds.ProofJson(key, File.ReadAllText(file), standing, failed == 0, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)), AutoGroundHost.MadeBy, _crossed, _recallOnly));
+        var travel = File.ReadAllText(Path.ChangeExtension(file, ".travel.json"));
+        var wayIn = failed == 0 ? WayInWalks(key, GroundCatalog.Parse(key + ".json", profileText), travel, level, lines) : (bool?)null;
+        File.WriteAllText(proofPath, GeneratedGrounds.ProofJson(key, profileText, standing, failed == 0, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)), AutoGroundHost.MadeBy, _crossed, _recallOnly, travelJson: travel));
 
         File.WriteAllLines(Path.ChangeExtension(file, ".walk.txt"), lines);
         foreach (var line in lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)))
@@ -1870,8 +1874,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
     {
         var portalCell = TravelLeg.CellAt(portal.Cell, portal.Origin);
         var from = here();
-        var near = from.CellId >> 16 == portalCell >> 16 && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= TravelLeg.HopNearMetres;
-        if (!near)
+        if (!TravelLeg.NearPortal(from, portalCell, portal.Origin))
         {
             var others = portal.KeepOffTheOthers();
             var own = portal.KeepOffForFront();
@@ -1973,6 +1976,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
     /// </summary>
     private (bool Arrived, int Legs, double WallSeconds) WalkGoals(OfflineWalkRig rig, CellFrame at, IReadOnlyList<WalkGoal> goals, string label, List<string> lines, bool refuses)
     {
+        var planner = new JourneyLegPlanner(dats.Dats) { Land = AutoGroundHost.Land };
         var lastPortal = 0u; // the portal whose drop the walk starts at; 0: the start
         var (legs, wallSeconds) = (0, 0.0);
         WalkGoal? before = null;
@@ -2016,7 +2020,14 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
                         ? _ => new AuthoredWaySource(w)
                         : goal.Rooms && InDungeon(start.CellId, cell) is { } rooms
                             ? _ => new RoomPathSource(rooms)
-                            : map => new JourneyLegPlanner(dats.Dats) { Land = AutoGroundHost.Land }.SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(navGoal), map),
+                            : map =>
+                            {
+                                var to = JourneyLegPlanner.GoalCellOf(navGoal);
+                                var source = planner.SourceFor(start.CellId, to, map);
+                                // Match JourneyRunLeg and the skills of the body OfflineWalkRig actually moves.
+                                planner.GiveDungeonLegs(source, start.CellId, to, () => (RunSkill, OfflinePlayerWeenie.PlaceholderJumpSkill), NullLogSink.Instance, "way-in");
+                                return source;
+                            },
                     JourneyKeepOff = true,
                     KeepOff = keep,
                     TouchAt = touch,

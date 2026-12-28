@@ -34,7 +34,7 @@ internal static class AutoGroundReprove
     }
 
     /// <summary>
-    /// Re-proves one ground's folder. It is walked again only when its proof is stale (made by other walk code), its profile's text is the one the proof was made for and this build loads it, its overlay stands beside it, and the run has a land
+    /// Re-proves one ground's folder. A stale walk code or unmatched travel hash requires a walk. The profile must match its proof and load on this build, with its overlay present. The run needs a land
     /// graph exactly when the proof's walks went by one. Then the proof is written again with this build's walk code, the generation's refusals, what the walks did now and the command that made the ground.
     /// </summary>
     /// <param name="folder">The ground's folder.</param>
@@ -48,7 +48,10 @@ internal static class AutoGroundReprove
         var proofPath = Path.Combine(folder, key + ".proof.json");
         var proof = JsonNode.Parse(File.ReadAllText(proofPath))!;
         var again = proof[GeneratedGrounds.MadeByField]?.GetValue<string>() ?? "pwsh -File tools\\auto-ground.ps1 -Her <character> -Dungeon <its landblock> -Kit <the ground whose kit she carries>";
-        var stale = GeneratedGrounds.WalkCodeRefusal(proof, key, place: false) is not null;
+        var overlayPath = Path.Combine(folder, key + ".travel.json");
+        var travel = File.Exists(overlayPath) ? File.ReadAllText(overlayPath) : null;
+        var stale = GeneratedGrounds.WalkCodeRefusal(proof, key, place: false) is not null ||
+            travel is null || proof["travel_sha256"]?.GetValue<string>() != GeneratedGrounds.Sha256(travel);
         Outcome Left(string says)
         {
             var (refusal, needs) = Judge(key, profile, File.ReadAllText(proofPath), landTileVersion);
@@ -75,8 +78,7 @@ internal static class AutoGroundReprove
             return Left($"not re-proved: this build does not load the profile ({e.Message}); make it again: {again}");
         }
 
-        var overlayPath = Path.Combine(folder, key + ".travel.json");
-        if (!File.Exists(overlayPath))
+        if (travel is null)
         {
             return Left($"not re-proved: no travel overlay stands beside the profile; make it again: {again}");
         }
@@ -95,9 +97,9 @@ internal static class AutoGroundReprove
         var lines = new List<string>();
         var crossed = new HashSet<string>(StringComparer.Ordinal);
         var recallOnly = new HashSet<string>(StringComparer.Ordinal);
-        var (walk, wayIn) = walks(key, profile, File.ReadAllText(overlayPath), level, parts, lines, crossed, recallOnly);
+        var (walk, wayIn) = walks(key, profile, travel, level, parts, lines, crossed, recallOnly);
         var written = GeneratedGrounds.ProofJson(key, profile, standing, walk, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)),
-            proof[GeneratedGrounds.MadeByField]?.GetValue<string>(), crossed, recallOnly);
+            proof[GeneratedGrounds.MadeByField]?.GetValue<string>(), crossed, recallOnly, travelJson: travel);
         File.WriteAllText(proofPath, written);
         var (refusal, needs) = Judge(key, profile, written, landTileVersion);
         return new(key, stale, true, refusal, refusal is null ? "re-proved: it stands" + needs : $"re-proved: refused: {refusal}", clock.Elapsed.TotalSeconds);

@@ -57,7 +57,7 @@
     },
     {
       "kind": "kill",
-      "what": "Hunt 100 Crystalline Wisps on the plateau",
+      "what": "Hunt 100 Crystalline Wisps inside the level 70 Crystalline Portal",
       "place": null,
       "target": {
         "wcid": 40127,
@@ -69,10 +69,10 @@
         "stamp": null,
         "item": null
       },
-      "source": "ACE World v0.9.296 quest 3506 KillTaskCrystallineWisps10109 has max_Solves 100. Each roaming wisp of generator 73173 has that KillQuest in weenie_properties_string type 45.",
+      "source": "ACE World v0.9.296 quest 3506 KillTaskCrystallineWisps10109 has max_Solves 100. The ordinary wisps in 0x00C7 and on the plateau share KillQuest string 45. Use the entrance floor and its surface exit.",
       "todo": null,
       "count": 100,
-      "ground": "crystalline-crag",
+      "ground": "crystalline-portal-70",
       "counts": [
         {
           "wcid": 40128,
@@ -158,6 +158,6 @@
   },
   "sources": [
     "ACE World v0.9.296 quests 3506 and 3507. KillTaskCrystallineWisps10109Wait has min_Delta 72000 seconds.",
-    "The travel gate is level 50 (emote 77651). The automatic window starts at 80. The saved mage at 81 passed all 21 pair matchups in RatedSpotHer, the one at 73 passed 10. Only hunt the roaming wisps."
+    "The travel gate is level 50 (emote 77651). The automatic window starts at 80. The saved mage at 81 passed all 21 pair matchups in RatedSpotHer, the one at 73 passed 10. Hunt only ordinary wisps. Avoid crystal activations and the drops to lower floors."
   ]
 }

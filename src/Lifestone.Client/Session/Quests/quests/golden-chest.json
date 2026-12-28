@@ -1,0 +1,70 @@
+{
+  "key": "golden-chest",
+  "name": "Monty's Golden Chest",
+  "giver": null,
+  "start": {
+    "name": "Monty's Golden Chest",
+    "cell": "0xA9B20117",
+    "point": [
+      84,
+      83,
+      97.505
+    ]
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Visit Monty in Holtburg",
+      "place": {
+        "name": "Monty's Golden Chest",
+        "cell": "0xA9B20117",
+        "point": [
+          84,
+          83,
+          97.505
+        ]
+      },
+      "target": {
+        "wcid": 9460,
+        "name": "Monty's Golden Chest"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, landblock_instance 0x7A9B200A.",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Spend one Golden Key use and collect the contents",
+      "place": null,
+      "target": {
+        "wcid": 9460,
+        "name": "Monty's Golden Chest"
+      },
+      "item": {
+        "wcid": 39287,
+        "name": "Golden Key"
+      },
+      "expect": {
+        "reply": "The Monty's Golden Chest has been unlocked.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296, Golden Key 39287, lock keygambler and chest generator 349.",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "The Monty's Golden Chest has been unlocked.",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": 0,
+  "sources": [
+    "ACE World v0.9.296, chest 9460 and key 39287. ACE Lock.cs ConsumeUnlocker confirms the unlock."
+  ]
+}

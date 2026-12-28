@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
@@ -41,8 +44,282 @@ public sealed class WrenWorkshopTests : IDisposable
     public void Dispose() => WrenOffice.Supply(null);
 
     private static readonly WrenGreen Order = new(1, 2, 101, 31823, 6, 4, 201, 202, 0.99899, 0.99737);
+
+    private static VendorRig PairedMage()
+    {
+        var rig = new VendorRig();
+        rig.State.Self.Name = "Qwinnie";
+        rig.State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 106;
+        return rig;
+    }
+
+    private static uint FireBaton(VendorRig rig, int bonus, bool imbued = false, bool blunt = false)
+    {
+        var id = rig.NextGuid();
+        rig.Arrive(id, blunt ? "Blunt Baton" : "Fire Baton", blunt ? 31821u : 31823u, SelfEquipJudge.CasterType, 1);
+        rig.Put(id);
+        rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id, new AceAppraisal
+        {
+            Success = true,
+            Ints = new Dictionary<uint, int> { [45] = blunt ? 4 : 16, [105] = 4, [179] = imbued ? (blunt ? 32 : 512) : 0 },
+            Floats = new Dictionary<uint, double> { [AppraisalIds.ElementalDamageMod] = 1 + bonus / 100.0 }
+        }));
+        rig.Tick();
+        return id;
+    }
+
+    [Fact]
+    public void A_short_roster_does_not_protect_every_caster_in_the_sale()
+    {
+        var rig = PairedMage();
+        var state = rig.State;
+        var stored = WrenCasters.Rate(101, 31823, 16, 1, 9, 8, 7, 0)!;
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { stored }));
+        var held = Enumerable.Range(1, 45).Select(i => FireBaton(rig, i < 44 ? 4 : 6)).ToArray();
+        var book = SaleDesk.For(state).BookOn(GroundCatalog.Get("tusker-armory"));
+        Assert.Equal(held[^2..], held.Where(id => state.Objects.TryGet(id, out var item) && book.FireReserve(item)).ToArray());
+        var find = WrenCasters.Rate(102, 31823, 16, 2, 7, 0, 0, 0)!;
+        Assert.Equal(new[] { stored.Id, find.Id, held[^2] }, WrenCasters.Shortlist(state, [find]).Select(c => c.Id));
+        _desk.Publish(WrenCasters.Attempt(VendorRig.Player, find.Id), "started");
+        Assert.DoesNotContain(WrenCasters.Shortlist(state, [find]), c => c.Id == find.Id);
+    }
+
+    [Fact]
+    public void A_workshop_only_pick_can_lose_its_place_at_sale()
+    {
+        MageLootItem Pick(uint id, string why) => new(id, "Baton", SelfEquipJudge.CasterType, 100, 1, KeepAside: why);
+        var plan = new MageLootRules().Plan("Corpse of Tusker", "Qwinnie",
+            [Pick(1, MageLootRules.FireReserve), Pick(2, MageLootRules.BludgeonReserve), Pick(3, "cantrip")],
+            burden: 0, capacity: 20000, freeSlots: 50);
+        Assert.Equal(3, plan.Kept.Count);
+        Assert.Equal(3u, Assert.Single(plan.KeptAsideGuids));
+    }
+
+    [Fact]
+    public void Obsolete_casters_stay_registered_until_each_return_is_confirmed()
+    {
+        var rig = PairedMage();
+        var old = new WrenCasters.Candidate(101, 31823, 8, 2, 9, 8, 0, 2000);
+        var other = old with { Id = 102, Work = 5 };
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { old, other }));
+        _desk.Publish("caster-pack", "2");
+        using var visit = WrenCasters.Deposit(new J3aView(rig.R), 2, GroundCatalog.Get("tusker-armory")).GetEnumerator();
+        Assert.True(visit.MoveNext());
+        Assert.Equal($"{VendorRig.Player} 101 return", _desk.Read("job"));
+        Assert.Equal(2, WrenCasters.Roster().Count);
+        rig.Arrive(101, "Fire Baton", 31823, SelfEquipJudge.CasterType, 1);
+        rig.Put(101);
+        rig.Tick();
+        Assert.True(visit.MoveNext());
+        Assert.Equal($"{VendorRig.Player} 102 return", _desk.Read("job"));
+        rig.Tick(11);
+        Assert.False(visit.MoveNext());
+        Assert.Equal(other, Assert.Single(WrenCasters.Roster()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Peridot_beats_a_duplicate_rend_but_leaves_first_coverage_first(bool alreadyRends)
+    {
+        var rig = PairedMage();
+        FireBaton(rig, 6, alreadyRends);
+        var next = WrenCasters.Rate(101, 31823, 16, 4, 7, 9, 7, 0)!;
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { next }));
+        _desk.Publish("fire-next", "101");
+        var id = rig.NextGuid();
+        rig.Own(id, "Bracers", VendorRig.ArmorType, 1);
+        rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id,
+            new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.ArmorLevel] = 20, [AppraisalIds.Workmanship] = 5 } }));
+        rig.Tick();
+        var piece = new OwnedArmour(new GearCandidate(id, "Bracers", VendorRig.ArmorType, 1, 1, 1, null), ArmourPlace.Pack);
+        GearKeepMemory.For(rig.State).Plan = new GearKeepPlan(
+            [new GearKeepPiece(piece, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare") { Peridot = new("now", 2, 5) }], "", [], report: false);
+        _desk.Publish("offer", "spare 369 7.05");
+        using var visit = WrenWorkshop.Service(new J3aView(rig.R), VendorRig.Thelnoth, true).GetEnumerator();
+        Assert.True(visit.MoveNext());
+        Assert.Equal(alreadyRends ? $"{VendorRig.Player} {id} spare" : $"{VendorRig.Player} 101 fire", _desk.Read("job"));
+    }
+
+    [Fact]
+    public void A_new_white_sapphire_delivery_can_get_its_offer_before_a_fire_job_wins_the_visit()
+    {
+        var rig = new VendorRig();
+        var session = new J3aView(rig.R);
+        var blunt = WrenCasters.Rate(101, 29260, 4, 3, 4, 9, 7, 0)!;
+        var fire = WrenCasters.Rate(102, 31823, 16, 4, 7, 9, 7, 0)!;
+        _desk.Publish("casters", System.Text.Json.JsonSerializer.Serialize(new[] { blunt, fire }));
+        _desk.Publish("fire-next", "102");
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true));
+        foreach (var (wcid, element) in new[] { (31821u, 4), (31823u, 16) })
+        {
+            var id = rig.NextGuid();
+            rig.Arrive(id, "Backup", wcid, SelfEquipJudge.CasterType, 1);
+            rig.Put(id);
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id, new AceAppraisal
+            {
+                Success = true, Ints = new Dictionary<uint, int> { [45] = element }
+            }));
+            rig.Tick();
+        }
+
+        Assert.Equal(fire, WrenCasters.Requested(rig.State));
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: false));
+        using var wait = WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true).GetEnumerator();
+        Assert.True(wait.MoveNext());
+        _desk.Publish("bludgeon-next", "101");
+        rig.Tick(0.2);
+        Assert.False(wait.MoveNext());
+        Assert.Equal(blunt, WrenCasters.Requested(rig.State));
+        Assert.Null(_desk.Read("job"));
+
+        _desk.Publish("bludgeon-next", "0");
+        _desk.Publish("bags", WrenWorkshop.Manifest([Bag(301, "White Sapphire")]));
+        using var timeout = WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: false).GetEnumerator();
+        Assert.True(timeout.MoveNext());
+        rig.Tick(2.1);
+        Assert.False(timeout.MoveNext());
+        _desk.Publish("job", "1 102 fire");
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true));
+    }
+
+    [Fact]
+    public void Blunt_offers_need_a_blunt_backup_and_never_hijack_a_fire_job()
+    {
+        var rig = new VendorRig();
+        var blunt = WrenCasters.Rate(101, 31821, 4, 5, 4, 6, 7, 0)!;
+        var fire = WrenCasters.Rate(102, 31823, 16, 5, 6, 8, 6, 1)!;
+        _desk.Publish("casters", System.Text.Json.JsonSerializer.Serialize(new[] { blunt, fire }));
+        _desk.Publish("bludgeon-next", "101");
+        _desk.Publish("fire-next", "102");
+        Assert.Null(WrenCasters.Requested(rig.State));
+        void Backup(uint wcid, int element)
+        {
+            var id = rig.NextGuid();
+            rig.Arrive(id, "Spare", wcid, SelfEquipJudge.CasterType, 1);
+            rig.Put(id);
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id, new AceAppraisal
+            {
+                Success = true, Ints = new Dictionary<uint, int> { [45] = element }
+            }));
+            rig.Tick();
+        }
+        Backup(31823, 16);
+        Assert.Equal(fire, WrenCasters.Requested(rig.State));
+        Backup(31821, 4);
+        Assert.Equal(blunt, WrenCasters.Requested(rig.State));
+        _desk.Publish("bludgeon-next", "102");
+        _desk.Publish("fire-next", "101");
+        Assert.Null(WrenCasters.Requested(rig.State));
+        var face = SelfEquipTests.Appraised(101, new() { [45] = 4 });
+        Assert.True(WrenCasters.Matches(blunt, 4, face));
+        Assert.False(WrenCasters.Matches(blunt, 16, face));
+        Assert.False(WrenCasters.Matches(fire, 16, face));
+    }
+
+    [Fact]
+    public void White_sapphire_needs_bludgeon_rending_and_green_then_verifies_bludgeon_damage()
+    {
+        static Appraisal Face(int slot, int effect, double mod) => SelfEquipTests.Appraised(101,
+            new() { [45] = 4, [105] = 5, [171] = slot, [179] = effect }, new() { [152] = mod });
+        var first = new WrenHistory.Roll(DateTimeOffset.UnixEpoch, 101, "Blunt Baton", 5, "White Sapphire",
+            7, 420, 0.32, "unconfirmed", AutoWcid: 31821);
+        Assert.True(WrenHistory.Begin(1, first));
+        WrenHistory.Resolve(1, 101, false, Face(1, 512, 1.04));
+        Assert.Equal("unconfirmed", WrenHistory.Read(1)![0].Outcome);
+        WrenHistory.Resolve(1, 101, false, Face(1, 32, 1.04));
+        Assert.Equal("success", WrenHistory.Read(1)![0].Outcome);
+        Assert.False(WrenHistory.CanFollow(1, 101, 5, 2));
+        var green = first with { Slot = 2, Material = "Green Garnet", Chance = 0.999, ExpectedBludgeon = 5 };
+        Assert.False(WrenHistory.Begin(1, green with { ExpectedBludgeon = null, ExpectedFire = 5 }));
+        Assert.True(WrenHistory.Begin(1, green));
+        WrenHistory.Resolve(1, 101, false, Face(2, 512, 1.05));
+        WrenHistory.Resolve(1, 101, false, Face(2, 32, 1.04));
+        Assert.Equal("unconfirmed", WrenHistory.Read(1)![1].Outcome);
+        WrenHistory.Resolve(1, 101, false, Face(2, 32, 1.05));
+        Assert.Equal("success", WrenHistory.Read(1)![1].Outcome);
+    }
     private static WrenStorage.Bag Bag(uint id, string name, float work = 8) =>
         new(id, SalvageMaterials.ByName(name)!, work);
+
+    private static WrenCasterReview Preview(WrenCasters.Candidate c, int skill, WrenStorage.Bag[] bags,
+        WrenFollowups.Casting? terms = null, int level = 1, params uint[] others)
+    {
+        var face = SelfEquipTests.Appraised(c.Id,
+            new() { [45] = (int)c.Element, [105] = c.Work, [158] = 7, [160] = level },
+            new() { [152] = 1 + c.Bonus / 100.0, [144] = c.Mana / 100.0 });
+        terms ??= new WrenFollowups.Casting(VendorRig.Player, c.Id, 250, 30, 250, 1.4, 0.05) { Review = Guid.NewGuid() };
+        return WrenCasterReview.Create(terms, c, face, skill, bags, others);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Duplicate_rend_must_beat_the_best_usable_caster_for_its_element_after_safe_tinks(bool blunt)
+    {
+        var rig = PairedMage();
+        var ground = GroundCatalog.Get("tusker-armory");
+        var spare = WrenCasters.Rate(101, blunt ? 31821u : 31823u, blunt ? 4 : 16, 4, 6, 0, 0, 0)!;
+        WrenStorage.Bag[] two = [Bag(201, "Green Garnet", 5), Bag(202, "Green Garnet")];
+        var bare = Preview(spare, 414, []);
+        Assert.False(bare.Approve(rig.State, spare, ground, out _)); // still needs a backup
+        FireBaton(rig, 10, true, !blunt);
+        FireBaton(rig, 7, false, blunt);
+        Assert.True(bare.Approve(rig.State, spare, ground, out _)); // missing rend bypasses the score
+        FireBaton(rig, 5, true, blunt);
+        FireBaton(rig, 7, true, blunt);
+        Assert.False(bare.Approve(rig.State, spare, ground, out _));
+        Assert.False(Preview(spare, 100, two).Approve(rig.State, spare, ground, out _));
+        Assert.False(Preview(spare, 414, [two[0]]).Approve(rig.State, spare, ground, out _)); // tie
+        var ready = Preview(spare, 414, two);
+        Assert.Equal(2, ready.Green);
+        Assert.True(ready.Survival >= 0.95);
+        Assert.True(WarFactor.Rends(ready.Project(spare.Element), spare.Element));
+        Assert.False(Preview(spare, 414, two, level: 120).Approve(rig.State, spare, ground, out _));
+        Assert.True(ready.Approve(rig.State, spare, ground, out var reason), reason);
+    }
+
+    [Fact]
+    public void Preview_counts_one_worthwhile_opal_and_excludes_reserved_green_bags()
+    {
+        var c = WrenCasters.Rate(102, 31823, 16, 4, 6, 0, 7, 0)!;
+        var available = WrenFollowups.Available([Bag(201, "Green Garnet"), Bag(202, "Green Garnet"),
+            Bag(203, "Opal"), Bag(204, "Opal"), Bag(205, "Green Garnet")], Order, [], c.Id);
+        var preview = Preview(c, 414, available.ToArray());
+        var projected = preview.Project(c.Element);
+        Assert.Equal(3, projected.Int(171));
+        Assert.Equal(7, WrenGreen.Bonus(projected, CasterFold.None));
+        Assert.Equal(8, WrenFollowups.ManaBonus(projected));
+    }
+
+    [Fact]
+    public void Visit_rejects_a_duplicate_then_authorizes_only_the_fresh_runner_up_preview()
+    {
+        var rig = PairedMage();
+        FireBaton(rig, 8, true);
+        var first = WrenCasters.Rate(101, 31823, 16, 4, 7, 9, 0, 0)!;
+        var second = WrenCasters.Rate(102, 31823, 16, 4, 9, 0, 0, 0)!;
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { first, second }));
+        _desk.Publish("fire-next", "101");
+        using var visit = WrenWorkshop.Service(new J3aView(rig.R), VendorRig.Thelnoth, true,
+            ground: GroundCatalog.Get("tusker-armory")).GetEnumerator();
+        Assert.True(visit.MoveNext());
+        var terms = WrenFollowups.ReadCasting(VendorRig.Player, first.Id, first.Element)!;
+        var skip = Preview(first, 414, [], terms, 1, second.Id);
+        _desk.Publish(WrenCasterReview.Proposal, JsonSerializer.Serialize(skip));
+        Assert.Null(WrenCasterReview.Read(Guid.NewGuid(), first.Id));
+        Assert.Null(WrenCasterReview.Read(terms.Review, second.Id));
+        rig.Tick(2);
+        Assert.True(visit.MoveNext());
+        Assert.Null(_desk.Read(WrenCasterReview.Approval));
+        Assert.Null(_desk.Read(WrenCasters.Attempt(VendorRig.Player, first.Id)));
+        Assert.Equal($"{VendorRig.Player} 102 fire", _desk.Read("job"));
+        var accept = Preview(second, 414, [], WrenFollowups.ReadCasting(VendorRig.Player, second.Id, second.Element)!);
+        _desk.Publish(WrenCasterReview.Proposal, JsonSerializer.Serialize(accept));
+        rig.Tick(2);
+        Assert.True(visit.MoveNext());
+        Assert.Equal(accept.Ticket.ToString(), _desk.Read(WrenCasterReview.Approval));
+    }
 
     [Theory]
     [InlineData(1, 9)]
@@ -56,7 +333,20 @@ public sealed class WrenWorkshopTests : IDisposable
         var bags = Enumerable.Range(1, 12).Select(i => Bag((uint)i, "Green Garnet"));
         var plan = WrenFollowups.Choose(bags, 411, work, 1, 1, null, 4, 7, null);
         Assert.Equal(depth, plan?.Count ?? 0);
-        if (plan != null) Assert.True(plan.Survival >= 0.99 && plan.Expected > 1);
+        if (plan != null) Assert.True(plan.Survival >= 0.95 && plan.Expected > 1);
+    }
+
+    [Fact]
+    public void Five_percent_is_the_total_loss_budget_and_steel_can_justify_more_risk_than_a_damage_point()
+    {
+        var bags = Enumerable.Range(1, 9).Select(i => Bag((uint)i, "Steel"));
+        var steel = WrenFollowups.Choose(bags, 411, 6, 1, 1, 200, null, 0, null)!;
+        Assert.Equal(3, steel.Count);
+        Assert.InRange(steel.Survival, 0.95, 0.99);
+        var chance = WrenFollowups.Chance(411, 6, 8, 3, "Steel");
+        var threshold = 0.95 / chance;
+        Assert.NotNull(WrenFollowups.Choose(bags, 411, 6, 2, threshold + 1e-8, 220, null, 0, null));
+        Assert.Null(WrenFollowups.Choose(bags, 411, 6, 2, threshold - 1e-8, 220, null, 0, null));
     }
 
     [Fact]
@@ -64,18 +354,59 @@ public sealed class WrenWorkshopTests : IDisposable
     {
         var first = Bag(201, "Green Garnet", 170f / 21);
         var second = Bag(202, "Green Garnet", 8.25f);
-        var plan = WrenFollowups.Choose([second, first, first, Bag(203, "Steel"), Bag(204, "Green Garnet", 7.99f)],
+        var plan = WrenFollowups.Choose([second, first, first, Bag(203, "Steel"), Bag(204, "Green Garnet", 3.99f)],
             411, 6, 1, 1, null, 4, 7, null)!;
         Assert.Equal(2, plan.Count);
         Assert.Equal(first, plan.First);
         var last = WrenFollowups.Choose([second], 411, 6, 2, plan.Chance, null, 5, 7, null)!;
         Assert.Equal(1, last.Count);
         Assert.Equal(plan.Survival, last.Survival, 10);
-        Assert.Null(WrenFollowups.Choose([second], 411, 6, 2, 0.991, null, 5, 7, null));
+        Assert.NotNull(WrenFollowups.Choose([second], 411, 6, 2, 0.991, null, 5, 7, null));
+        Assert.Null(WrenFollowups.Choose([second], 411, 6, 2, 0.951, null, 5, 7, null));
         Assert.Null(WrenFollowups.Choose([second], 411, 6, 1, 1, null, null, 7, null));
         Assert.Null(WrenFollowups.Choose([second], 411, 6, 10, 1, null, 4, 7, null));
         // The risk cap alone is insufficient when the marginal gain is small.
         Assert.Null(WrenFollowups.Choose([first], 335, 6, 1, 1, null, 8, 7, null));
+    }
+
+    [Fact]
+    public void Paired_collection_reopens_only_the_tier_Wren_consumed()
+    {
+        var rig = new VendorRig();
+        rig.State.Self.Name = "Qwinnie";
+        var goals = SalvageGoals.For(rig.State);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [23] = new(8, 1, 1), [47] = new(4, 9) });
+        var high = Bag(101, "Green Garnet", 8.01f);
+        var low = Bag(102, "Green Garnet", 6.9f);
+        _desk.Publish("bags", WrenWorkshop.Manifest([high, low]));
+        Assert.False(goals.Open(rig.State, 23));
+        Assert.True(goals.Takes(rig.State, 47, 4));
+        Assert.False(goals.Takes(rig.State, 47, 3));
+        _desk.Publish("bags", WrenWorkshop.Manifest([high]));
+        Assert.True(goals.Takes(rig.State, 23, 4));
+        Assert.False(goals.Takes(rig.State, 23, 8));
+        _desk.Publish("bags", WrenWorkshop.Manifest([low]));
+        Assert.False(goals.Takes(rig.State, 23, 7));
+        Assert.True(goals.Takes(rig.State, 23, 8));
+    }
+
+    [Fact]
+    public void Easy_roll_saves_the_premium_bag_but_a_harder_roll_spends_it()
+    {
+        var lower = Bag(1, "Green Garnet", 4);
+        var higher = Bag(2, "Green Garnet", 8);
+        var spare = Bag(3, "Green Garnet", 8);
+        var plan = WrenFollowups.Choose([higher, spare, lower], 412, 6, 1, 1, null, 4, 0, null)!;
+        Assert.Equal(2, plan.Count);
+        Assert.Equal(lower, plan.First);
+        Assert.InRange(plan.Survival, 0.9947, 0.9949);
+        var last = WrenFollowups.Choose([lower, higher], 412, 6, 2, plan.Chance, null, 5, 0, null)!;
+        Assert.Equal(higher, last.First);
+        Assert.Equal(plan.Survival, last.Survival, 10);
+        Assert.Null(WrenFollowups.Choose([lower], 412, 6, 2, 0.955, null, 5, 0, null));
+        Assert.Equal(lower, WrenFollowups.Choose([lower], 412, 6, 1, 1, null, 4, 0, null)?.First);
+        Assert.Equal(1u, WrenFollowups.Choose([Bag(1, "Steel", 6.5f), Bag(2, "Steel", 9)],
+            450, 5, 1, 1, 200, null, 0, null)?.First.Guid);
     }
 
     [Fact]
@@ -95,6 +426,7 @@ public sealed class WrenWorkshopTests : IDisposable
         var spell = new WrenFollowups.Casting(1, 101, 250, 30, 250, 1.4, 0.05);
         WrenStorage.Bag[] bags = [Bag(1, "Opal"), Bag(2, "Opal"), Bag(3, "Steel")];
         Assert.True(spell.OpalFactor(7) > 1);
+        Assert.Null(WrenFollowups.Choose([Bag(4, "Opal", 7)], 500, 4, 1, 1, null, null, 7, spell));
         Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, null));
         Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell with { Skill = 0 }));
         var plan = WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell)!;
@@ -126,8 +458,8 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Equal("unconfirmed", WrenHistory.Read(1)![1].Outcome);
         WrenHistory.Resolve(1, 101, false, Armor(220, 2));
         Assert.Equal("success", WrenHistory.Read(1)![1].Outcome);
-        Assert.False(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.994 }));
-        Assert.True(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.999 }));
+        Assert.False(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.954 }));
+        Assert.True(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.955 }));
         WrenHistory.Resolve(1, 101, true);
         Assert.False(WrenHistory.Begin(1, steel with { Slot = 4, ExpectedArmor = 260, Chance = 0.999 }));
     }
@@ -178,6 +510,7 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.False(Order.Supplied("23 202", 2));
         Assert.True(Order.Supplied("23 202\n23 201", 2));
         Assert.True(Order.Supplied("23 202", 3));
+        Assert.True(Order.Supplied("23 201 8.1\n23 202 8.25", 2));
         Assert.False(Order.Supplied("23 202", 4));
     }
 
@@ -322,6 +655,127 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Equal("{", _desk.Read("tinkers-1"));
     }
 
+    [Theory]
+    [InlineData("bank wins")]
+    [InlineData("pack wins")]
+    [InlineData("no receipt")]
+    [InlineData("wrong item")]
+    [InlineData("changed stats")]
+    [InlineData("attempted")]
+    [InlineData("job changed")]
+    [InlineData("released")]
+    [InlineData("reach only")]
+    [InlineData("high work")]
+    [InlineData("dark")]
+    public void Only_the_winning_verified_bank_spare_goes_to_Wren(string scenario)
+    {
+        var rig = PairedMage();
+        var state = rig.State;
+        state.Policy = Policies.Climber();
+        state.Allegiance = Profile(new AllegianceProfileMsg(2, 0, Hierarchy("",
+            new AllegianceNodeRecord(0, Record(MonarchId, TestAccounts.WrenCharacter)),
+            new AllegianceNodeRecord(MonarchId, Record(VendorRig.Player, "Qwinnie")))));
+        rig.Place(MonarchId, TestAccounts.WrenCharacter, 12, 20);
+        _desk.Publish("ready", $"{MonarchId}");
+        _desk.Publish("offer", "spare 409 7.41");
+        OutfitScoreDesk.For(state).Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, GearJudgeMode.On, GearJudgeMode.On);
+        var id = rig.NextGuid();
+        var local = rig.NextGuid();
+        void Receive(uint guid, uint wcid)
+        {
+            rig.Arrive(guid, "Bracers", wcid, VendorRig.ArmorType, 1, validLocations: 1, priority: 1);
+            rig.Put(guid);
+            rig.Tick();
+        }
+        void Identify(uint guid, int armor)
+        {
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, guid, new AceAppraisal
+            {
+                Success = true,
+                Ints = new Dictionary<uint, int>
+                {
+                    [AppraisalIds.ArmorLevel] = armor,
+                    [AppraisalIds.Workmanship] = guid == id && scenario == "high work" ? 9 : 4,
+                    [AppraisalIds.ArcaneLore] = guid == id && scenario == "dark" ? 320 : 0,
+                    [AppraisalIds.ManaCurrent] = 100,
+                    [AppraisalIds.ManaMax] = 100
+                },
+                SpellBook = guid == id && scenario == "dark" ? [2525u] : []
+            }));
+            rig.Tick();
+        }
+        Receive(id, 123);
+        Identify(id, 100);
+        var bank = BankBook.Record(state, id, 37, BankedKind.Kept)!;
+        rig.Remove(id);
+        rig.Tick();
+        Receive(local, 124);
+        Identify(local, 100);
+        Assert.True(state.Objects.TryGet(local, out var carried));
+        static GearKeepPiece Spare(OwnedArmour item, int gain) =>
+            new(item, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare") { Peridot = new("now", gain, 4) };
+        var stored = Spare(new(bank.Candidate(), ArmourPlace.Koji, bank.Number), 5);
+        if (scenario == "reach only") stored = stored with { Peridot = new("reach", 50, 4) };
+        if (scenario == "high work") stored = stored with { Peridot = new("now", 50, 9) };
+        var packed = Spare(new(SelfEquipJudge.CandidateOf(state, carried), ArmourPlace.Pack), scenario == "pack wins" ? 6 : 2);
+        var plan = new GearKeepPlan([stored, packed], "", [], report: false);
+        GearKeepMemory.For(state).Plan = plan;
+        GearKeepMemory.For(state).Weighed.Add(id);
+        if (scenario == "released") GearKeepMemory.For(state).Released.Add(stored.Guid);
+        var calls = 0;
+        IEnumerable<ActionHandle?> Retrieve(int number, Action<uint> received)
+        {
+            calls++;
+            Assert.Equal(bank.Number, number);
+            Assert.Null(_desk.Read("job"));
+            if (scenario == "no receipt") yield break;
+            BankBook.Shared.Remove(number);
+            Receive(id, scenario == "wrong item" ? 125u : 123u);
+            received(id);
+        }
+
+        BankBook.Shared.Add(bank);
+        try
+        {
+            var unavailable = scenario is "released" or "reach only" or "high work" or "dark";
+            Assert.Equal(!unavailable, WrenWorkshop.BankUpgradeDue(state, plan));
+            using var visit = WrenWorkshop.Service(new J3aView(rig.R), MonarchId, true, retrieve: Retrieve).GetEnumerator();
+            var active = visit.MoveNext();
+            if (scenario == "pack wins" || unavailable)
+            {
+                Assert.Equal(0, calls);
+                Assert.True(active);
+                Assert.Equal(ActionKind.Give, visit.Current?.Kind);
+                Assert.Equal($"{VendorRig.Player} {local} spare", _desk.Read("job"));
+                return;
+            }
+            Assert.Equal(1, calls);
+            if (scenario != "no receipt")
+            {
+                Assert.True(active);
+                Assert.Equal(ActionKind.Identify, visit.Current?.Kind);
+                rig.Tick();
+                Assert.NotNull(GearKeepMemory.For(state).Unweighed(id));
+                Identify(id, scenario == "changed stats" ? 90 : 100);
+                if (scenario == "attempted") _desk.Publish(WrenCasters.Attempt(VendorRig.Player, id), "started");
+                if (scenario == "job changed") _desk.Publish("job", "another job");
+                active = visit.MoveNext();
+            }
+            if (scenario == "bank wins")
+            {
+                Assert.True(active);
+                Assert.Equal(ActionKind.Give, visit.Current?.Kind);
+                Assert.Equal($"{VendorRig.Player} {id} spare", _desk.Read("job"));
+            }
+            else
+            {
+                Assert.False(active);
+                Assert.Equal(scenario == "job changed" ? "another job" : null, _desk.Read("job"));
+            }
+        }
+        finally { BankBook.Shared.Remove(bank.Number); }
+    }
+
     [Fact]
     public void Armor_orders_use_expected_improvement_and_skip_unavailable_targets()
     {
@@ -329,14 +783,18 @@ public sealed class WrenWorkshopTests : IDisposable
             new OwnedArmour(new GearCandidate(id, "helm", VendorRig.ArmorType, 1, 1, 1, null), ArmourPlace.Pack),
             true, GearKeepReason.Spare, id, "", GearLetGo.Spare, 1, "spare") { Peridot = new("now", gain, work) };
         var easy = Spare(1, 4, 5);
-        var hard = Spare(2, 10, 10);
+        var hard = Spare(2, 5, 6);
         GearKeepPiece[] pool = [hard, easy, Spare(3, 2, 100) with { Peridot = null }, Spare(4, 1, 0)];
-        Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 369 7.05", _ => true, null));
+        Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 220 7.05", _ => true, null));
+        Assert.Equal(0u, WrenWorkshop.BestSpare([Spare(5, 6, 100), Spare(6, 9, 100),
+            Spare(7, 4, 100) with { Peridot = new("reach", 100, 4) }], "spare 550 10", _ => true, null));
         Assert.Equal(2u, WrenWorkshop.BestSpare(pool, "spare 550 7.05", _ => true, null));
         Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 550 7.05", p => p.Guid != 2, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 0", _ => true, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare", _ => true, null));
-        Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 7", _ => false, null));
+        var notes = new List<string>();
+        Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 7", _ => false, notes.Add));
+        Assert.Contains("4 kept spares, 2 projected outfit upgrades", Assert.Single(notes));
     }
 
     [Fact]
@@ -436,6 +894,7 @@ public sealed class WrenWorkshopTests : IDisposable
     [Theory]
     [InlineData("spare")]
     [InlineData("fire")]
+    [InlineData("bludgeon")]
     [InlineData("green")]
     [InlineData("green-worn")]
     public void A_missing_item_never_restarts_the_wait_or_replays_the_attempt(string kind)

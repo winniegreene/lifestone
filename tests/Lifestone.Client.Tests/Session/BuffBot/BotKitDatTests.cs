@@ -94,6 +94,7 @@ public sealed class BotKitDatTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(plan.Spells.Count, plan.Spells.Distinct().Count());
         Assert.All(ScrollSpells.Default.Ids, id => Assert.Contains(id, plan.Spells));
         Assert.All(BuffBotWire.AllSpells, id => Assert.Contains(id, plan.Spells));
+        Assert.Contains(2270u, plan.Spells);
         Assert.Contains(3512u, plan.Spells);
         Assert.Contains(4499u, plan.Spells);
         Assert.Contains(4500u, plan.Spells);

@@ -16,6 +16,8 @@ public sealed class BuffPasses
     private static readonly ConditionalWeakTable<GameState, BuffPasses> PerSession = new();
     private BuffCycle? _reading;
 
+    internal void Retune(Autopilot.AutopilotTuning tuning) => _reading?.Retune(tuning);
+
     private BuffPasses()
     {
     }

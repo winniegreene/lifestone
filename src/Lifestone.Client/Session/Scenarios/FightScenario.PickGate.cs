@@ -191,7 +191,8 @@ internal static class CombatAttack
 
             var info = levels[i].Info;
             var level = FightScenario.DrainLevelOf(info.Id);
-            if (refused?.Contains(info.Id) != true && GearCasts.Chance((uint)s.LifeSkill, info.Power) >= chance)
+            if (refused?.Contains(info.Id) != true && GearCasts.Chance((uint)s.LifeSkill, info.Power) >= chance &&
+                HealPick.ReliableDrain(LifeThroughRule.LandChance((uint)s.LifeSkill, info.Power, (uint)Math.Max(0, s.TargetMagicDefense))))
             {
                 picker.OfferDrain(ref s, level, info.Id);
             }

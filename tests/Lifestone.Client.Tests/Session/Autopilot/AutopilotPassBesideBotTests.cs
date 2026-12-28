@@ -90,6 +90,7 @@ public sealed class AutopilotPassBesideBotTests(ITestOutputHelper output)
         // The station the catalog makes from that spec leaves the round's lines to it.
         var options = JourneyStations.BesideBotOptions(spec, new BuffOptions());
         Assert.Equal(profile.Lines.Select(l => l.Line).ToHashSet(StringComparer.Ordinal), options.LeftToBot);
+        Assert.Contains("Fealty Self", JourneyStations.BesideBotOptions(spec, new BuffOptions(), "Qwinnie").LeftToBot!);
         Assert.Null(JourneyStations.BesideBotOptions(AutopilotScenario.BuffSpec, new BuffOptions()).LeftToBot);
         Assert.Throws<ArgumentException>(() => JourneyStations.BesideBotOptions(spec with { BesideBot = "nonsense" }, new BuffOptions()));
 

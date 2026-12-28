@@ -49,7 +49,7 @@ public sealed class WieldSpendTests(DatSetFixture fixture, ITestOutputHelper out
         var rungQuests = LadderLoader.WarMage.Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).ToHashSet(StringComparer.Ordinal);
         var errands = QuestCatalog.All.Where(q => q.Ladder is not null).Select(q => q.Key).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(
-            ["atlan-wand", "burun-history", "diamond-heart-trade", "lubziklan-stolen-goods", "minor-smoldering-stone", "nen-ai-pet-drudge", "worcer-heirlooms"],
+            ["atlan-wand", "burun-history", "diamond-heart-trade", "lubziklan-stolen-goods", "minor-smoldering-stone", "monroe-stipend", "nen-ai-pet-drudge", "worcer-heirlooms"],
             errands);
         Assert.All(errands, key =>
         {

@@ -281,11 +281,19 @@ internal sealed partial class Skirmish
         result.Failure = null;
         var until = session.Clock.Now + maxSeconds;
         // Live 2026-12-23 16:10:47–16:10:53 UTC: two plans for lines to Sewer Rats hit occupied lanes and each waited before Harm Other took the cast.
-        using var leg = travel.GoTo(session, new TravelRequest(to, TravelPurpose.Cell) { SkipNpcLaneWait = result.CanHarm }, session.Clock.Now);
+        using var leg = travel.GoTo(session, new TravelRequest(to, TravelPurpose.Cell) { SkipNpcLaneWait = result.CanHarm, WalkOnly = true }, session.Clock.Now);
         log($"step for a line: {why}: a walk to {to.Name}");
         TravelStatus status;
         while ((status = leg.Step(session, session.Clock.Now)) == TravelStatus.Running)
         {
+            // A shot through a shaft can open at the brink. Disposing the leg
+            // there cancels its keys, stranding her above the landing room.
+            if (leg.JumpCommitted)
+            {
+                yield return null;
+                continue;
+            }
+
             if (doneWhen?.Invoke() == true)
             {
                 yield break; // the walk's own goal is met before its point: the leg is disposed here, which stops her

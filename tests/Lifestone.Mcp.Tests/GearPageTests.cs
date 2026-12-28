@@ -518,6 +518,28 @@ public sealed partial class GearPageTests : IDisposable
         Assert.Contains("bad-gear-config", note.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task An_explicit_backend_supplies_the_access_settings_across_checkouts()
+    {
+        var checkout = Path.Combine(_dir, "client");
+        var runtime = Directory.CreateDirectory(Path.Combine(_dir, "backend", "server", "runtime")).FullName;
+        var config = Path.Combine(runtime, GearPageConfig.FileName);
+        File.WriteAllText(config, """{"tailnet_host":"gear.example.ts.net","allowed_login":"owner@example.org"}""");
+        using var run = new RunFolder(Path.Combine(_dir, "run"));
+        var note = new StringWriter();
+        await using var page = GearPage.Start(0, new McpTools(run, null, new Redactor(), McpRole.Owner).All, null, note,
+            checkout, Path.Combine(_dir, "no-dats"), serverRuntime: runtime);
+        Assert.NotNull(page);
+        Assert.Equal(IPAddress.Loopback, page.Endpoint.Address);
+        Assert.Contains("through tailscale serve", note.ToString(), StringComparison.Ordinal);
+
+        File.WriteAllText(config, """{"tailnet_host":"gear.example.ts.net"}""");
+        Assert.Null(GearPage.Start(0, [], null, note, checkout, serverRuntime: runtime));
+        Assert.Contains("bad-gear-config", note.ToString(), StringComparison.Ordinal);
+        Assert.Null(GearPage.Start(0, [], null, note, checkout, serverRuntime: "relative"));
+        Assert.Contains("LIFESTONE_SERVER_RUNTIME", note.ToString(), StringComparison.Ordinal);
+    }
+
     // ---- the PNG encoder ----
 
     [Fact]

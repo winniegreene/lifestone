@@ -171,6 +171,12 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// <summary>His stamina and what the attackers cost it, for a role that swings; null for one that casts its attack.</summary>
     public RaceStamina? Stamina { get; init; }
 
+    /// <summary>Expected immediate health from a reliable, selected Heal Self with the recall mana left over.</summary>
+    public double RecoverableHealth { get; init; }
+
+    /// <summary>A reliable self heal remains affordable with recall reserved even when a drain is the current pick.</summary>
+    public bool SelfHealAvailable { get; init; }
+
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
 
@@ -197,6 +203,9 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// once sent (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d).
     /// </summary>
     public double BusySeconds { get; init; }
+
+    /// <summary>Target of an already sent tracking bolt while the magic lane is occupied. No damage is credited here.</summary>
+    public uint CommittedBoltTarget { get; init; }
 
     /// <summary>The cast in flight and where its seconds came from, for the words; null with none.</summary>
     public string? BusyWhy { get; init; }
@@ -292,6 +301,12 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>He stays, for he lives through it: his heals hold, or he lives to the last kill. Read only for a way out that binds the hands.</summary>
     public bool LivesThrough { get; init; }
 
+    /// <summary>Recheck a possible finishing hit while recall cannot start. This grants no extra cast.</summary>
+    public bool AwaitingBolt { get; init; }
+
+    /// <summary>Spend this decision on the affordable direct heal, never a fresh attack.</summary>
+    public bool HealFirst { get; init; }
+
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 
@@ -337,8 +352,58 @@ public static class LosingRace
     {
         var a = Forecast(in i);
         var loss = Loss(double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond, i.TrendPerSecond);
-        return i.WayOutBinds ? ByCommand(in i, in a, loss)
-            : !a.Lost || RecallWayOut.MayMatter(i.Health, loss, i.BiggestHit, i.BusySeconds, i.WayOutAlone) ? a : NotYet(in a);
+        if (i.WayOutBinds)
+        {
+            return ByCommand(in i, in a, loss);
+        }
+
+        // ACE cannot start recall until the current cast releases her hands. A finisher's
+        // damage can be unknown and its target may already have vanished from Each.
+        // Keep reevaluating while locked, without assuming a hit or queuing another bolt.
+        // Leave immediately if the remaining lock itself threatens survival.
+        var pressure = Loss(i.IncomingPerSecond, i.TrendPerSecond);
+        if (a.Lost && i.CommittedBoltTarget != 0 && i.BusySeconds > 0 && i.HealPaid &&
+            i.WayOutSeconds >= RecallWayOut.Seconds + i.BusySeconds && i.HealInFlight == 0 &&
+            (i.RecoverableHealth > 0 || i.SelfHealAvailable) &&
+            i.Health > i.BiggestHit + pressure * (i.BusySeconds + RecallWayOut.SpreadSeconds))
+        {
+            return a with { Lost = false, NotYet = true, AwaitingBolt = true, BoltFits = false };
+        }
+        // At the Crag a Pillar died before the cast even freed her hands. Do not latch a recall
+        // during that interval if even a miss leaves the full escape, largest hit and a second
+        // of incoming covered. Check afresh every tick. Never advance the speculative forecast.
+        if (a.Lost && i.CommittedBoltTarget != 0 && i.BusySeconds > 0 && i.WayOutSeconds >= RecallWayOut.Seconds + i.BusySeconds
+            && i.HealInFlight == 0 && i.HealPaid && a.LiveSeconds > 1)
+        {
+            foreach (var attacker in i.Each.Span)
+            {
+                if (attacker.Guid == i.CommittedBoltTarget && attacker.IncomingPerSecond > 0
+                    && attacker.HealthLeft > 0 && attacker.HealthLeft <= attacker.PerCast && attacker.InFlight == 0)
+                {
+                    return a with { Lost = false, NotYet = true, AwaitingBolt = true };
+                }
+            }
+        }
+
+        // Two almost simultaneous hits can open the short-interval gate while most of the
+        // forecast is still inferred. If a direct heal beats the full loss over its cast and
+        // leaves the entire escape margin, take that heal and measure again before a recall.
+        // At 165/291 the Crag's two Wisps were already beatable at the net loss.
+        // A heal queued behind recoil was still one frame short of showing as in flight.
+        // When we know the remaining kill time, budget this cast as well as those kills.
+        var canFinish = double.IsFinite(a.KillSeconds) && a.NetSeconds > a.KillSeconds + i.NextCastSeconds &&
+            i.Health > i.BiggestHit + pressure * (i.BusySeconds + i.NextCastSeconds + RecallWayOut.SpreadSeconds);
+        if (a.Lost && i.HealPaid && i.RecoverableHealth > 0 && i.HealInFlight == 0 && i.NextCastSeconds > 0 &&
+            i.IncomingAllPerSecond > 0 && i.TrendPerSecond.HasValue &&
+            (Loss(i.IncomingAllPerSecond, i.TrendPerSecond) < i.HealPerSecond || canFinish) &&
+            i.IncomingPerSecond > i.HealPerSecond && a.LiveSeconds > RecallWayOut.SpreadSeconds &&
+            i.RecoverableHealth > pressure * i.NextCastSeconds &&
+            i.Health + i.RecoverableHealth > a.LeaveLine)
+        {
+            return a with { Lost = false, NotYet = true, Held = true, BoltFits = false, HealFirst = true };
+        }
+
+        return !a.Lost || RecallWayOut.MayMatter(i.Health, loss, i.BiggestHit, i.BusySeconds, i.WayOutAlone) ? a : NotYet(in a);
     }
 
     private static LosingRaceAnswer NotYet(in LosingRaceAnswer a) => a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
@@ -574,7 +639,7 @@ public static class LosingRace
     /// (the race is held: the heal goes first), <c>losing</c> or <c>lost</c>.
     /// </summary>
     /// <param name="a">The answer.</param>
-    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.NoWayOut ? "no-way-out" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
+    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.NoWayOut ? "no-way-out" : a.AwaitingBolt ? "awaiting-bolt" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
 
     /// <summary>The race in words with both sides' numbers, for the guard's and the retreat's lines.</summary>
     /// <param name="i">The inputs.</param>

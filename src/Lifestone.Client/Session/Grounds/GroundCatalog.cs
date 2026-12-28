@@ -44,10 +44,11 @@ public static class GroundCatalog
     /// <summary>The logical-name prefix of the embedded profiles (Lifestone.Client.csproj).</summary>
     internal const string ResourcePrefix = "Lifestone.Client.Session.Grounds.profiles.";
 
-    private static readonly Lazy<IReadOnlyList<HuntingGround>> Loaded = new(LoadAll);
+    private static readonly Lazy<IReadOnlyList<HuntingGround>> Loaded = new(LoadEmbedded);
+    internal static IReadOnlyList<HuntingGround> Embedded => Loaded.Value;
 
     /// <summary>Every profile, in key order.</summary>
-    public static IReadOnlyList<HuntingGround> All => Loaded.Value;
+    public static IReadOnlyList<HuntingGround> All => GeneratedGrounds.Library.Active.Grounds;
 
     /// <summary>The profile of <paramref name="key"/>.</summary>
     /// <param name="key">The profile's key (its file name without <c>.json</c>).</param>
@@ -109,7 +110,7 @@ public static class GroundCatalog
     internal static IReadOnlySet<string> EmbeddedKeys() =>
         typeof(GroundCatalog).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(ResourcePrefix, StringComparison.Ordinal)).Select(n => Path.GetFileNameWithoutExtension(n[ResourcePrefix.Length..])).ToHashSet(StringComparer.Ordinal);
 
-    private static IReadOnlyList<HuntingGround> LoadAll()
+    private static IReadOnlyList<HuntingGround> LoadEmbedded()
     {
         var assembly = typeof(GroundCatalog).Assembly;
         var grounds = new List<HuntingGround>();
@@ -119,8 +120,6 @@ public static class GroundCatalog
             grounds.Add(Parse(file, ResourceText(file)!));
         }
 
-        // The generated grounds whose proof stands (GeneratedGrounds): a hand profile of the same key was already taken, and wins.
-        grounds.AddRange(GeneratedGrounds.Current.Grounds);
         grounds.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
 
         if (grounds.Count == 0)
@@ -652,10 +651,10 @@ public static class GroundCatalog
             }
 
 
-            // An outdoor circuit can share a mage's entire town plan. Read the same six fields
+            // A ground can share a mage's entire town plan. Read the same six fields
             // through the normal validators. No chained imports or partial local overrides.
             var provisions = top;
-            if (kind == GroundKind.Outdoor && top.Has("town_kit_from"))
+            if (top.Has("town_kit_from"))
             {
                 var source = top.Text("town_kit_from");
                 if (source == key || ResourceText(source + ".json") is not { } profile)
