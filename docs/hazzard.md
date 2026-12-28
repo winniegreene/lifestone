@@ -1024,18 +1024,25 @@ file). The floor of a rung is half the kills an hour he makes on its ground, wit
 them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
 since no errand of his fetches a better pair.
 
-**His kills an hour live,** his walks, his looting and his rests in them, beside what the rating has on the figures he had as
-each stretch began (`climb/step3-levelup.log` of the run; `The_rating_is_held_to_the_hours_he_gave`):
+**His kills an hour live,** his walks, his looting and his rests in them, beside the rating's round on the figures he had as
+each stretch began (`climb/step3-levelup.log` of the run; `The_rating_is_held_to_the_hours_he_gave`). He was under the lines
+of his own pass alone, and `d06-b` is a double of him.
 
 | Ground, run | Level, in his hands | Kills | An hour | The rating |
 |---|---|---|---|---|
-| the Redoubt, `h06-a` | 8 to 10, the Academy Dirk | 52 in 823 s | 227 | 210 |
+| the Redoubt, `d06-b` | 6 to 9, the Academy Dirk | 38 in 733 s | 187 | 210 on his sheet at 8 |
 | Tusker Lodge, `h14-own` | 26 to 30, the Flaming Cestus | 951 in 9,937 s | 344, 1.26 M | 322, 1.17 M |
 | Tusker Cave, `h16-own` | 30 to 32, the Flaming Cestus | 227 in 2,678 s | 305, 1.59 M | 310, 1.61 M |
 | Tusker Cave, `h19-own` | 32 to 34, the Flaming Cestus | 536 in 6,273 s | 308, 1.60 M | 318, 1.66 M |
 
-He was under the lines of his own pass alone. The Redoubt's floor is half of an earlier count, 187: a double of him made 38
-kills in 733 s there from level 6 to 9 (run `d06-b`).
+- **His pace was measured in the last three,** so they test the map's walks and his rests, and not how long he stands.
+- **The Redoubt is rated too high.** The rating has one standing for every ground, 2.85 s a kill. A kill of `d06-b` took
+  19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating has 17.1: 5.6 of swinging, his 2.85 and
+  8.7 of walks and rests.
+- **It is his looting that is missing there.** With hands that kill at one blow he made 227 kills an hour of the Redoubt from
+  level 8 to 10 (`h06-a`) and 215 from 13 to 15 (`h09-a`). The rating has 270 and 280, and 206 and 210 with the 7.7 and 8.0 s he
+  stood a kill (`At_the_Redoubt_it_is_his_standing_that_is_missing`). His `[Loot]` line keeps 1.6 to 1.7 pieces of a corpse
+  there and 0.3 to 0.4 in the Lodge and the Cave, at 2.1 to 3.1 s a piece (`TODO(dungeon-fit-pace-derived)`).
 
 **The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
 his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
@@ -1061,9 +1068,9 @@ sword is not worked out.
 
 - **At 20 the dirk has no hunt of the Abode.** Two stops of it are safe for him, with four together at most, so the Cave he
   comes from pays more until his hands are better.
-- **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
+- **His own line on the shield does two thirds of what the sword does.** The sheets hold no line of his own pass. With his
   own Impenetrability II on the Round Shield (50 armour on its 20) the dirk makes 150 kills an hour of the Abode at 20 in
-  place of 60.
+  place of 60, and the sword 195.
 - **His first settings file keeps him to his ladder's grounds.** Its `[Grounds]` gives the rating the ladder's ground of
   each level, its alternate and the grounds of his lower levels, and every other ground by order only. The first line of a
   level is its main ground, so a lower ground stands below those of the later levels.

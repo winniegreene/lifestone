@@ -2403,8 +2403,11 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
   0.65 s, then three quarters of his run speed. The legs of his round are walked at the same pace, and 2.85 s go by where
   he stands at each kill. All three were measured of him in the Tusker Lodge and the Tusker Cave
   (`SpotPace.MeasuredSwinging`, which has the counts); a mage has her own (`SpotPace.MeasuredLive`).
+- **His standing is the same for every ground** (`TODO(dungeon-fit-pace-derived)`), and it goes with what his `[Loot]` line
+  keeps of a corpse. At the Redoubt he keeps 1.6 to 1.7 pieces in place of 0.3 to 0.4, and the rating has 13 to 30 percent
+  too many kills ([hazzard.md](hazzard.md), "Where he climbs").
 - **What it misses of an hour in the Cave at 32** (run `h19-own`), in seconds a kill: his walks are 2.6 in the rating and
-  were 2.1, for he drops one when a creature comes into a clear line; his rests are 0.3 and were 0.9, for the rating counts the
+  were 2.05, for he drops one when a creature comes into a clear line; his rests are 0.3 and were 0.9, for the rating counts the
   attacks of one creature at a time on his stamina and more were on him.
 - **Every figure of mana is his stamina.** It comes back six times as fast while he rests as in a fight: he rests lying down
   (`RestPolicy.NoCaster`), at 3 of `GetStanceMod` to a combat stance's 0.5.
