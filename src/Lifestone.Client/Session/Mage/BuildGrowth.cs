@@ -103,7 +103,7 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 /// <param name="Level">The level.</param>
 /// <param name="TotalXp">The XpTable's total experience for the level.</param>
 /// <param name="Plan">The spend: each stat's target ranks, the experience they cost and what is left.</param>
-/// <param name="Credits">The skill credits she has by the level: what the creation left and the levels' (2 up to it).</param>
+/// <param name="Credits">The skill credits she has by the level: what the creation left and the levels' (2 up to it), less those of the gems used.</param>
 /// <param name="Trained">The skills the credits train by the level, in the climber's order.</param>
 /// <param name="Untrained">The climber's later skills the credits do not reach by the level.</param>
 /// <param name="Health">The health floor as bought on her way to the level.</param>
@@ -111,6 +111,9 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 /// <param name="Pushes">The buff pushes the plan raised first.</param>
 public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int Credits, IReadOnlyList<uint> Trained, IReadOnlyList<uint> Untrained, HealthBuy Health, int StrengthFloorRanks, IReadOnlyList<SkillPush> Pushes)
 {
+    /// <summary>The creation it stands on, with each gem it has used by the level (<see cref="MageTemplate.ClimberCreationPlan.AfterGem"/>).</summary>
+    public required MageTemplate.ClimberCreationPlan Creation { get; init; }
+
     /// <summary>What the plan leaves out for a build of this kind, by name, for the report that prints it; null: nothing.</summary>
     public string? Open { get; init; }
 
@@ -146,7 +149,8 @@ public static class BuildGrowth
     /// <param name="creditNeeded">Whether a skill the creation's last lines hold is needed (the ladder's own test); null: none of them.</param>
     /// <param name="bot">The buff bot's profile that covers its lines, for a role that buys its own buffs' ranks. Null: no bot.</param>
     /// <param name="prices">What its casts cost in mana, for a role that buys its own buffs' ranks (<see cref="SpendSplit.OwnBuffs"/>). Null: that is not known, the experience alone decides, and each push says so.</param>
-    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, BuffBotProfile? bot = null, CastPrices? prices = null)
+    /// <param name="gemUsed">Whether it uses the gem of a skill (<see cref="MageTemplate.ClimberCreationPlan.ByGem"/>) once the credits cover it. Null: none, and the credits are kept for the errand.</param>
+    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, BuffBotProfile? bot = null, CastPrices? prices = null, Func<uint, bool>? gemUsed = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -158,19 +162,29 @@ public static class BuildGrowth
         var split = SpendSplit.At(role, level, ladder.StatCap is not null, MageBuild.Traditional);
 
         // The credits: what the creation left and each level's from 2 up (ACE adds the XpTable's entry at each level a gain crosses, Player_Xp.cs:295-296 @95ef426d), spent on the order while they cover its next line.
-        var credits = creation.Left + (int)table.SkillCreditsThroughLevel(level, 1);
-        var left = credits;
+        var earned = (int)table.SkillCreditsThroughLevel(level, 1);
+        var left = creation.Left + earned;
         var trained = new List<uint>();
-        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded, role))
+        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded, role, gems: static _ => true))
         {
             if (line.Cost > left)
             {
                 break; // the live spend waits for the credits to cover the next line
             }
 
-            trained.Add(line.Skill);
             left -= line.Cost;
+            if (line is not GemLine gem)
+            {
+                trained.Add(line.Skill);
+            }
+            else if (gemUsed?.Invoke(gem.Skill) == true)
+            {
+                trained.Remove(gem.Skill);
+                creation = creation.AfterGem(gem);
+            }
         }
+
+        split = split.PricedFor(id => creation.ClassOf(id) == HeadlessCharacter.SpecializedSkill);
 
         // The offline credit order has no Temple respec, so a defense no creation gives stays out; the live spend reads the classes she has.
         var untrained = split.OutWhileUntrained.Where(id => creation.ClassOf(id) is null && !MageTemplate.CreationTrained.Contains(id) && !trained.Contains(id)).ToArray();
@@ -212,8 +226,9 @@ public static class BuildGrowth
             plan = pushes.Count == 0 ? plan : Plan(pushes, []);
         }
 
-        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes)
+        return new GrownBuild(level, total, plan, creation.Left + earned, trained, untrained, health, floor, pushes)
         {
+            Creation = creation,
             Open = floors ? null : "TODO(dungeon-fit-build-floors): the plan counts neither the ranks a creation gives for nothing nor the floors of every attribute and every skill",
         };
     }

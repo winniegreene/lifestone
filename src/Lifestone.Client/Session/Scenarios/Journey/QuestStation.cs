@@ -665,6 +665,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
             foreach (var h in Guarded(SkillNeedReady())) { yield return h; } // the file's needs_skill, before any walk (QuestRun.Lock.cs)
             foreach (var h in Guarded(DowngradeReady())) { yield return h; } // a downgrade quest's checks, before any walk (QuestRun.Downgrade.cs)
+            foreach (var h in Guarded(SpecializeReady())) { yield return h; } // a specialize quest's (QuestRun.Specialize.cs)
 
             for (var i = _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
             {
@@ -743,7 +744,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             if (Failure is null && (RangeIsWhole || _turnedInAtArm))
             {
                 Stage = "done-check";
-                foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                foreach (var h in Guarded(_quest.Downgrades is not null ? DowngradeDone() : _quest.Specializes is not null ? SpecializeDone() : DoneCheck())) { yield return h; }
                 if (QuestDone && Failure is null && _quest.Key == CrystallineCrag.Quest)
                 {
                     foreach (var h in Guarded(RedeemCrystallineShards())) { yield return h; }
@@ -915,7 +916,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
         QuestStepKind.Give => GiveStep(step),
         QuestStepKind.Use when step.Opens is not null => LeverStep(step, mark),
-        QuestStepKind.Use when _quest.Downgrades?.Gem.Wcid == step.Target?.Wcid => GemUse(step, mark),
+        QuestStepKind.Use when _quest.SkillGem is { } change && change.Gem.Wcid == step.Target?.Wcid => GemUse(change, mark),
         QuestStepKind.Use => UseStep(step, mark),
         QuestStepKind.Unlock => UnlockStep(step),
         QuestStepKind.PickUp => PickUpStep(step),

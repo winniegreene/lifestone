@@ -68,6 +68,7 @@
     <EmbeddedResource Include="Session\Quests\quests\*.json" LogicalName="Lifestone.Client.Session.Quests.quests.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Session\Quests\lockpicks.json" LogicalName="Lifestone.Client.Session.Quests.lockpicks.json" />
     <EmbeddedResource Include="Session\Quests\downgrade-skills.json" LogicalName="Lifestone.Client.Session.Quests.downgrade-skills.json" />
+    <EmbeddedResource Include="Session\Quests\specialize-skills.json" LogicalName="Lifestone.Client.Session.Quests.specialize-skills.json" />
   </ItemGroup>
 
   <!--

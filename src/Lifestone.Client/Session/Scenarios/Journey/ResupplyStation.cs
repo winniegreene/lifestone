@@ -1986,7 +1986,7 @@ public sealed partial class ResupplyRun : ShopLeg
     internal static IReadOnlySet<uint> QuestItemWcids => QuestItems.Value;
 
     // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
-    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
+    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.Concat(SpecializeSkills.Quests).SelectMany(QuestItemsOf)
         .Concat(Quests.CrystallineCrag.Shards)
         .Concat(Quests.MageMilestones.Reserves)
         .Concat(MageResearch.Reserves)

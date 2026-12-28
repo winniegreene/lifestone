@@ -611,6 +611,15 @@ public sealed class AutopilotSettings
     /// </summary>
     public int TriesBeforeMovingOn { get; set; } = DefaultTriesBeforeMovingOn;
 
+    /// <summary>The default of <see cref="SpecializeTrips"/>: Lifestone's own figure.</summary>
+    public const int DefaultSpecializeTrips = 2;
+
+    /// <summary>
+    /// The <c>specialize_trips</c> setting: how many trips to a skill's warden (<see cref="SpecializeSkills"/>) may fail in a run before the credit plan goes on without that skill specialized; 0 to <see cref="MaxTriesBeforeMovingOn"/>,
+    /// where 0 makes none.
+    /// </summary>
+    public int SpecializeTrips { get; set; } = DefaultSpecializeTrips;
+
     /// <summary>The <c>[QuestCash]</c> lines: a quest's key and what its hold waits for in coin. A quest with no line has no cash hold.</summary>
     public Dictionary<string, QuestCashWant> QuestCash { get; } = new(StringComparer.Ordinal);
 

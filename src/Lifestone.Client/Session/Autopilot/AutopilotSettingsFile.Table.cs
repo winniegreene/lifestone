@@ -78,6 +78,9 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>found_weapons</c> key: <c>on</c> or <c>off</c>, whether a role that swings takes a better weapon off a corpse for its hands (<see cref="Fighter.SwingFigures.TakesFoundWeapons"/>).</summary>
     public const string FoundWeaponsKey = "found_weapons";
 
+    /// <summary>The <c>specialize_trips</c> key: a count, 0 to <see cref="AutopilotSettings.MaxTriesBeforeMovingOn"/> (<see cref="AutopilotSettings.SpecializeTrips"/>).</summary>
+    public const string SpecializeTripsKey = "specialize_trips";
+
     /// <summary>The word for the role's own round, and its own figure.</summary>
     public const string OwnWord = "own";
 
@@ -444,6 +447,7 @@ public static partial class AutopilotSettingsFile
 
     private const string StaminaFromHealthHelp = "; stamina_from_health: on | off. For a character that fights with a weapon and knows Health to Stamina Self. on, or no such line = when its stamina is low and nothing is near, it takes the wand, turns health into stamina, takes sword and shield again and heals itself, where that is quicker than a rest, and keeps half a healing kit for its fights; in a fight it does so only where it would not live through the fight without; off = it rests and drinks. Read when the game starts.\r\n";
     private const string FoundWeaponsHelp = "; found_weapons: on | off. For a character that fights with a weapon. on, or no such line = it takes a sword of its skill off a corpse whatever it sells for, when it may wield it and holds no sword yet, or fells the creatures of its ground faster with it than with the sword it holds, and takes it in hand between two fights; off = a weapon on a corpse is loot like any other. Read when the game starts.\r\n";
+    private const string SpecializeTripsHelp = "; specialize_trips: 0 to 10. When the character has the skill credits to specialize a skill of its plan, it goes to that skill's warden for the gem; this is how many of those trips may fail before the climb goes on without it and the credits go to what the plan buys next. 0 = it never goes. No such line = 2.\r\n";
     private const string PickHelp = "; Automatic hunting always rates the allowed grounds. The legacy pick setting is ignored for level-up hunts.\r\n";
     private const string PotionsHelp = "; potions_max_level: the highest level at which she carries Mana Potions (1 to 275); over it she buys, keeps and drinks none and sells those held. potions_to_carry: how many she carries up to that level; running low calls no trip, she tops up at the visits she makes anyway.\r\n";
     private const string RecallDanceHelp = "; recall_dance: off | report | on. When she must leave by Lifestone Recall with her mana under its cost and no mana drink held: on = she leaves and presses Lifestone Recall again, 3 to 4 times a second, until a cast starts; report = the press is only logged.\r\n";
@@ -557,6 +561,7 @@ public static partial class AutopilotSettingsFile
         FightGroupRuleHelp +
         StaminaFromHealthHelp +
         FoundWeaponsHelp +
+        SpecializeTripsHelp +
         PickHelp +
         PotionsHelp +
         RecallDanceHelp +
@@ -826,6 +831,7 @@ public static partial class AutopilotSettingsFile
         new(FightGroupRuleKey, OnOff(s => s.FightGroupRule, (s, v) => s.FightGroupRule = v), FightGroupRuleHelp) { AtStart = true },
         new(StaminaFromHealthKey, OnOff(s => s.StaminaFromHealth, (s, v) => s.StaminaFromHealth = v), StaminaFromHealthHelp) { AtStart = true },
         new(FoundWeaponsKey, OnOff(s => s.FoundWeapons, (s, v) => s.FoundWeapons = v), FoundWeaponsHelp) { AtStart = true },
+        new(SpecializeTripsKey, Count(0, AutopilotSettings.MaxTriesBeforeMovingOn, "a count of trips", s => s.SpecializeTrips, (s, v) => s.SpecializeTrips = v), SpecializeTripsHelp),
     ];
 
     private static readonly AutopilotSettings Defaults = new();

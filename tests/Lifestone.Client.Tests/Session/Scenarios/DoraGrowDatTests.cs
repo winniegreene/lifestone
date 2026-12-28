@@ -363,6 +363,36 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         }
     }
 
+    /// <summary>
+    /// A file whose Shield a warden's gem specialized grows with it: the class, the gem's credits spent, the share of the experience on the specialized list, and everything spent and unspent still the experience earned with the creation's
+    /// free ranks. A copy of the grown file uses the gem. A level whose credits do not pay for the gem is refused by name.
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_file_with_a_gem_used_grows_with_the_skill_specialized()
+    {
+        var file = SourceFile(Policies.Swordsman(), CreationSpells).Replace("\"id\":48,\"class\":2,\"init\":0", "\"id\":48,\"class\":3,\"init\":10", StringComparison.Ordinal);
+        DoraGrow Used(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(file), level);
+        long Everything(DoraCopySheet s) => s.AvailableXp + s.Attributes.Concat(s.Vitals).Concat(s.Skills).Sum(x => (long)x.Spent);
+        foreach (var level in new[] { 32, 40, 60 })
+        {
+            var (plain, grown) = (Grown(level).Sheet, Used(level));
+            var used = grown.Sheet;
+            Assert.All(grown.Growth.Plan.Targets.Where(t => t.Kind == MageStatKind.Skill), t => Assert.Equal(grown.Growth.Creation.ClassOf(t.Id) == HeadlessCharacter.SpecializedSkill, t.Specialized));
+            var (before, after) = (plain.Skills.Single(s => s.Id == FighterTemplate.Shield), used.Skills.Single(s => s.Id == FighterTemplate.Shield));
+            output.WriteLine($"level {level}: Shield {before.Ranks} ranks for {before.Spent:N0} trained, {after.Ranks} for {after.Spent:N0} specialized; credits {plain.SkillCredits} -> {used.SkillCredits}");
+            Assert.Equal((HeadlessCharacter.TrainedSkill, 0u, HeadlessCharacter.SpecializedSkill, 10u), (before.Class, before.Init, after.Class, after.Init));
+            Assert.True(after.Ranks > before.Ranks);
+            Assert.Equal(XpTableData.Load(fixture.Dats).SpecializedSkillXpList[after.Ranks], after.Spent);
+            Assert.Equal(plain.SkillCredits - 2, used.SkillCredits);
+            Assert.Equal((Everything(plain), true), (Everything(used), used.AvailableXp >= 0));
+        }
+
+        var order = DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 40, copy: Used(40).Sheet with { CreatedWithBuffBot = true });
+        Assert.Equal([new GemLine(FighterTemplate.Shield, 2)], order.Plan.Gems);
+        Assert.Contains(order.Lines(fixture.Dats), l => l.EndsWith("; specialises Shield by its warden's gem (2 credits)", StringComparison.Ordinal));
+        Assert.Equal("level 31 is under Source's specialised Shield: the swordsman's credits pay its gem from level 32 on", Assert.Throws<ArgumentException>(() => Used(31)).Message);
+    }
+
     /// <summary>What a growth is refused for, by name.</summary>
     [RequiresDatsFact]
     public void A_growth_is_refused_by_name()

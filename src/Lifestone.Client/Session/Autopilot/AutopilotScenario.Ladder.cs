@@ -1038,9 +1038,13 @@ public sealed partial class AutopilotScenario
     private int _ladderSpentLevel;
     private bool _ladderOrderRead;
     private IReadOnlyList<CreditLine>? _ladderCreditOrder;
-    private MageTemplate.ClimberCreationPlan? _ladderCreation; // M6 14 D136: the creation's plan, so each spend's order carries the jobs' needs
+    private MageTemplate.ClimberCreationPlan? _ladderCreation; // read once (LadderCreation)
     private readonly List<uint> _ladderTrainedCycle = [];
     private readonly List<uint> _ladderTrainedRun = [];
+
+    /// <summary>The creation's plan for her role, its costs read from the dats at the first call: the credit order of each spend and the plan's next step come from it. Null while the journey has no dats.</summary>
+    private MageTemplate.ClimberCreationPlan? LadderCreation(IGameSessionView session) =>
+        _ladderCreation ??= _context.Dats is { } dats ? ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot) : null; // the order is the buff bot's option's: a character keeps what she trained, and the plan skips it
 
     /// <summary>The <c>trained=</c> stop of a train that failed: <c>failed:rung-train:&lt;skill&gt;</c> (a ladder stop before any station: no recall first).</summary>
     /// <param name="skill">The skill whose train failed.</param>
@@ -1064,7 +1068,7 @@ public sealed partial class AutopilotScenario
             return active.DuringFight ? ScenarioStatus.Running : AdvanceSpend(session, active, level);
         }
 
-        if (level <= 0 || (level <= _ladderSpentLevel && (!_ladderSpendOwed || (_ladderSpendOwedWhy is null && AsideNow(LevelUpSpendKey)))))
+        if (level <= 0 || (level <= _ladderSpentLevel && (!_ladderSpendOwed || (_ladderSpendOwedBy is null && AsideNow(LevelUpSpendKey)))))
         {
             return null; // nothing new, or the owed spend a refusal set aside waits for its buff cycle (a level-up spends at once)
         }
@@ -1072,8 +1076,8 @@ public sealed partial class AutopilotScenario
         var from = _ladderSpentLevel;
         var owed = _ladderSpendOwed && level <= _ladderSpentLevel;
         _ladderSpentLevel = level; // one spend a level, whatever its end (a refusal is set aside for one buff cycle and owed again)
-        var cause = owed && _ladderSpendOwedWhy is not null ? SpendCause.Finish : SpendCause.Cycle;
-        var owedWhy = _ladderSpendOwedWhy ?? (_aside.Last(LevelUpSpendKey) is { } refused && !refused.Stands(_clock) ? $"owed again after {refused.Stop} was set aside" : "owed by the mid-run spend");
+        var cause = owed && _ladderSpendOwedBy is { } by ? by.Cause : SpendCause.Cycle;
+        var owedWhy = _ladderSpendOwedBy?.Why ?? (_aside.Last(LevelUpSpendKey) is { } refused && !refused.Stands(_clock) ? $"owed again after {refused.Stop} was set aside" : "owed by the mid-run spend");
         var why = owed ? owedWhy : from == 0 ? "the run's first check" : string.Create(CultureInfo.InvariantCulture, $"up from {from}");
         if (!BeginLadderSpend(session, level, why, cause))
         {
@@ -1111,13 +1115,11 @@ public sealed partial class AutopilotScenario
         {
             _ladderOrderRead = true;
             _log.Info(LogCategory, "ladder: " + MageTemplate.OrderLine(session.State.Policy.Role, _options.BuffBot)); // M6 item 14 S3: once, at the run's first check: which order is in force and why
-            if (_context.Dats is { } dats)
+            if (LadderCreation(session) is { } creation)
             {
-                var creation = ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot); // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
-                _ladderCreation = creation;
                 _ladderCreditOrder = ClimberCreditOrder(creation, session);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}"));
-                foreach (var line in _ladderCreditOrder.Where(l => session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => l.Words()))}"));
+                foreach (var line in _ladderCreditOrder.Where(l => l is not GemLine && session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
                 {
                     _log.Info(LogCategory, $"ladder: credits: {MageTemplate.SkillName(line.Skill)} is trained already (a character keeps what she trained): the order skips it");
                 }
@@ -1128,12 +1130,12 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        if (_ladderCreation is { } plan)
+        if (LadderCreation(session) is { } plan)
         {
             var order = ClimberCreditOrder(plan, session);
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
-                _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
+                _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => l.Words()))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
             }
 
             _ladderCreditOrder = order;
@@ -1194,7 +1196,7 @@ public sealed partial class AutopilotScenario
 
         _ladderSpend = null;
         _ladderSpendOwed = false;
-        _ladderSpendOwedWhy = null;
+        _ladderSpendOwedBy = null;
         _tally.SpentXp += spend.SpentXp;
         _ladderTrainedCycle.AddRange(spend.Trained);
         _ladderTrainedRun.AddRange(spend.Trained);
@@ -1304,7 +1306,7 @@ public sealed partial class AutopilotScenario
     private int _ladderMoveOnWait; // the level whose ask the lull is waiting for, logged once
 
     private bool _ladderSpendOwed; // a spend failed or was cut: the next cycle's start spends again (after a refusal's set-aside)
-    private string? _ladderSpendOwedWhy; // who else owed the spend (the level stop's hold, for the wand's roll); null: the mid-run spend
+    private (string Why, SpendCause Cause)? _ladderSpendOwedBy; // what else owed the spend, and whose spend it is when the server refuses it: Finish is the level stop's hold's alone; null: the mid-run spend
     private double _ladderSpendSeen = double.NaN; // when the fight first saw a level above the last spent
     private int _ladderCapAsked; // the bolt cap a mid-run spend raised, waiting for a lull; 0: none
 
@@ -2825,7 +2827,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        return StartErrand(then, forced, errand.Quest.Key, errand.From!, ladder: true, LadderReason(errand.Quest), $"{why}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118)");
+        return StartErrand(then, forced, errand.Quest.Key, errand.From!, ladder: true, ErrandReason(errand.Quest), $"{why}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118)");
     }
 
     private TrophyQuestCall? NextTrophy(IEnumerable<TrophyQuestCall> allowed, string? preferred = null) =>
@@ -2903,7 +2905,7 @@ public sealed partial class AutopilotScenario
             _story.Add(_clock, AutopilotPlain.QuestBeforeWalkOut(QuestPlain(errand.Quest.Key), _ground.Name, errand.Quest.Ladder!.FromLevel));
         }
 
-        return StartErrand(QuestThen.Home, forced: false, errand.Quest.Key, errand.From!, ladder: true, LadderReason(errand.Quest, errand.Early), string.Create(CultureInfo.InvariantCulture, $"the cycle's check at level {level}{(after is null ? string.Empty : ", after the errand " + after)}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118; m6-errand-at-cycle{(after is null ? string.Empty : "; m6-errand-chain")})"));
+        return StartErrand(QuestThen.Home, forced: false, errand.Quest.Key, errand.From!, ladder: true, ErrandReason(errand.Quest, errand.Early), string.Create(CultureInfo.InvariantCulture, $"the cycle's check at level {level}{(after is null ? string.Empty : ", after the errand " + after)}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118; m6-errand-at-cycle{(after is null ? string.Empty : "; m6-errand-chain")})"));
     }
 
     /// <summary>The cycle's check passed its guards: it has asked for this cycle, and the chain it opened, if any, is named.</summary>
@@ -3006,6 +3008,11 @@ public sealed partial class AutopilotScenario
             input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities, FinishErrand?.Key);
             input = ScheduleMenhir(input, _options.GroundRules!.Settings);
             input = WhisperingBlade.Schedule(input, _options.GroundRules.Settings, new SilveranSkills(climber));
+        }
+
+        if (_session is { } spender)
+        {
+            input = ScheduleSkillGem(input, NextCreditStep(spender));
         }
 
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
@@ -3156,8 +3163,12 @@ public sealed partial class AutopilotScenario
                 && owner.State.OwnerFigures.MeleeDefenseFromLevel is { } train && owner.State.Self.Qualities.Level >= train)
             {
                 // A late or manually ordered swap can refund the credits after this level's normal spend.
-                _ladderSpendOwed = true;
-                _ladderSpendOwedWhy = "Alchemy refunded, check Melee Defense";
+                (_ladderSpendOwed, _ladderSpendOwedBy) = (true, ("Alchemy refunded, check Melee Defense", SpendCause.Cycle));
+            }
+
+            if (QuestOf(key)?.Specializes is { } gem)
+            {
+                (_ladderSpendOwed, _ladderSpendOwedBy) = (true, ($"{gem.Name} is specialized, check what the credits and the experience buy next", SpendCause.Cycle));
             }
         }
 
@@ -3211,7 +3222,7 @@ public sealed partial class AutopilotScenario
         var stop = "failed:quest:" + key + ":" + JourneyVerdict.Token(missing ? "not-done" : Token(fields, "fail") is { } fail && fail != "none" ? fail : why ?? "failed");
         var lostRoll = errand && undone && (RecipeRollLost(Token(fields, "fail")) || RecipeRollHeld(Token(fields, "fail"))); // a roll held under its floor keeps the errand callable too
         var huntGained = errand && undone && !lostRoll && HuntHeld(key) is var heldNow && heldNow > _errandHuntHeld;
-        var walkAgain = errand && undone && !lostRoll && !huntGained && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key, stop);
+        var walkAgain = errand && undone && !lostRoll && !huntGained && !IsGemErrand(key) && ErrandWalkFailed(Token(fields, "fail")) && ErrandWalkTry(key, stop);
         if ((undone || missing) && !lostRoll && !huntGained && !walkAgain && !compiled)
         {
             SetAsideNow(key, stop, QuestGatePlain(key, stop, Token(fields, "fail")), gated: QuestGated(Token(fields, "fail"))); // a portal's quest she lacks sets it aside until the quest is held (GateWatch); never for a compiled errand: nothing calls its key again, and its order ended by name (decision E14)
@@ -3410,6 +3421,7 @@ public sealed partial class AutopilotScenario
         {
             _errandChainAfter = _questKey; // the chain asks the next due errand: the cut one waits (ErrandAgain)
             ErrandCallableAgain(_questKey, "it was cut");
+            GemTripCut(_questKey);
         }
 
         _questLadderErrand = false;

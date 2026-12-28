@@ -264,6 +264,18 @@ public sealed class XpSpendRuleTests
             _h.ServerMessage($"{name} trained.");
         }
 
+        /// <summary>ACE's <c>SpecializeSkill</c> at a warden's gem: the experience spent stays, the ranks are counted again on the specialised list, ten points come over the formula and the credits go (Player_Skills.cs:206-232 @95ef426d).</summary>
+        public void Specialize(uint skill, int credits)
+        {
+            var (_, spent, _) = _stats[(MageStatKind.Skill, skill)];
+            var ranks = (uint)(ListOf(MageStatKind.Skill, 3).Count(xp => xp <= spent) - 1);
+            _stats[(MageStatKind.Skill, skill)] = (ranks, spent, 3);
+            _init[skill] = 10;
+            Credits -= credits;
+            Update(PrivateUpdateKind.Skill, skill, skill: new SkillDesc(skill, (ushort)ranks, 1, 3, spent, 10, 0, 0.0));
+            Update(PrivateUpdateKind.PropertyInt, PlayerQualities.AvailableSkillCreditsProperty, Credits);
+        }
+
         private IReadOnlyList<uint> ListOf(MageStatKind kind, uint cls) => kind switch
         {
             MageStatKind.Attribute => _table.AttributeXpList,

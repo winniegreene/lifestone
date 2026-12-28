@@ -123,4 +123,38 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
         var schedule = SkillCreditPlan.Schedule(XpTableData.Load(fixture.Dats), SkillCreditPlan.OrderOf(plan), plan.Left, 126);
         Assert.Equal([(FighterTemplate.LifeMagic, 9), (FighterTemplate.CreatureEnchantment, 26)], schedule.Select(s => (s.Skill, s.Level)));
     }
+
+    /// <summary>What the plan asks with the credits of <paramref name="level"/> (<c>XpTable</c>) less what Life Magic and Creature Enchantment took.</summary>
+    [RequiresDatsTheory]
+    [InlineData(31, false, false, "wait for 1 credits: Shield specialized costs 2, the character has 1")]
+    [InlineData(32, false, false, "specialize Shield by its warden's gem for 2 of 2 credits")]
+    [InlineData(33, false, false, "specialize Shield by its warden's gem for 2 of 2 credits")] // the errand has not been run: the credits are kept
+    [InlineData(33, true, false, "wait for 6 credits: Alchemy costs 6, the character has 0")] // the gem took its two
+    [InlineData(33, false, true, "wait for 4 credits: Alchemy costs 6, the character has 2")] // the errand was given up: the two go to what follows
+    public void The_credits_of_32_are_kept_for_the_shields_gem_before_anything_a_job_needs(int level, bool specialized, bool givenUp, string says)
+    {
+        var plan = ClimberCreateScenario.PlanOf(CharacterRole.Fighter, fixture.Dats, buffBot: true);
+        Assert.Equal([new GemLine(FighterTemplate.Shield, 2)], plan.ByGem);
+
+        CreditStep Step(Func<uint, bool>? needed) => SkillCreditPlan.Next(
+            SkillCreditPlan.OrderOf(plan, needed, CharacterRole.Fighter, gems: _ => !givenUp),
+            SkillCreditPlan.EarnedThrough(XpTableData.Load(fixture.Dats), plan.Left, level) - 12 - 8 - (specialized ? 2 : 0),
+            id => id != MageTemplate.Alchemy, CharacterRole.Fighter, specialized: id => specialized && id == FighterTemplate.Shield);
+        Assert.Equal(says, Step(static id => id == MageTemplate.Alchemy).ToString());
+        Assert.Equal(specialized || givenUp ? CreditStepKind.Done : says.StartsWith("wait", StringComparison.Ordinal) ? CreditStepKind.Wait : CreditStepKind.Specialize, Step(null).Kind); // with no job's need they bank
+    }
+
+    [Fact]
+    public void Every_gem_a_plan_names_is_for_a_skill_the_role_trains_and_no_plan_of_a_mages_names_one()
+    {
+        Assert.Empty(CharacterRole.WarMage.SpecializedByGem);
+        Assert.Empty(MageTemplate.PlanClimberCreation(52, _ => 8, _ => 16).ByGem);
+        Assert.All(CharacterRole.Fighter.SpecializedByGem, s => Assert.Contains(s, CharacterRole.Fighter.TrainedAtCreation.Concat(CharacterRole.Fighter.CreditOrder)));
+
+        // The gem's line stands behind the trained lines, the cost is the gem's own, and it says which of the two a line is.
+        var order = SkillCreditPlan.OrderOf(Creation(52), static _ => true, CharacterRole.Fighter, gems: static _ => true);
+        Assert.Equal(["Life Magic 12", "Creature Enchantment 8", "Shield specialized 2", "Alchemy 6"], order.Select(l => l.Words()));
+        Assert.Contains("Creature Enchantment, Shield specialized by its warden's gem, then the credits bank", MageTemplate.OrderLine(CharacterRole.Fighter, buffBot: true), StringComparison.Ordinal);
+        Assert.DoesNotContain("gem", MageTemplate.ClimberOrderLine(buffBot: true), StringComparison.Ordinal);
+    }
 }

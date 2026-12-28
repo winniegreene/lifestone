@@ -36,7 +36,7 @@ public sealed class TravelRoutesSqlTests
     private static readonly uint[] StoneGuids = [0x7A66C000, 0x7BDB4001, 0x7BA60011, 0x7DD34002];
 
     /// <summary>M6 8 B2c: Nen Ai (Shoushi's 0xD853) and Lubziklan al-Luq (Yaraq's 0x7D63) stand in landblocks no portal row holds.</summary>
-    private static readonly uint[] QuestGiverGuids = [0x7D853001, 0x77D6300C, 0x7E922029, 0x74031005, 0x7EB7C001, 0x77FEE000]; // 0x77FEE000 is the Temple Guardian (22754). 0x7EB7C001 is Kleeoh (22461) on Tusker Island. 0x7E922029: Corporal Massein (35606), the daily kill task's giver beside Kryst; 0x74031005: the Black Hill Trophy Smith (24216), the Diamond Heart trade's
+    private static readonly uint[] QuestGiverGuids = [0x7D853001, 0x77D6300C, 0x7E922029, 0x74031005, 0x7EB7C001, 0x77FEE000, 0x7D599041, 0x7D699003]; // 0x7D599041 (45393) and 0x7D699003 (32453) are Wardens of Enlightenment at Asheron's Castle. 0x77FEE000 is the Temple Guardian (22754). 0x7EB7C001 is Kleeoh (22461) on Tusker Island. 0x7E922029: Corporal Massein (35606), the daily kill task's giver beside Kryst; 0x74031005: the Black Hill Trophy Smith (24216), the Diamond Heart trade's
 
     private static (double X, double Y) Global(uint cell, System.Numerics.Vector3 p) => (((cell >> 24) & 0xFF) * 192.0 + p.X, ((cell >> 16) & 0xFF) * 192.0 + p.Y);
 
@@ -52,7 +52,7 @@ public sealed class TravelRoutesSqlTests
     /// (<c>weenie_properties_generator</c>, PropertyInt 25, PropertyFloat 31 and 43; ACE's default awareness 18 for a creature without the property).
     /// </summary>
     /// <summary>
-    /// M6 7 AI: every portal the travel data knows has the physics <see cref="Lifestone.Client.Movement.Wayfinding.PortalKeepOff"/> reads: a Setup of the five the dat test measures, a scale of at most 1 (PropertyFloat 39), and Ethereal with ReportCollisions (PropertyInt 93), so the touch is
+    /// M6 7 AI: every portal the travel data knows has the physics <see cref="Lifestone.Client.Movement.Wayfinding.PortalKeepOff"/> reads: a Setup of those the dat test measures, a scale of at most 1 (PropertyFloat 39), and Ethereal with ReportCollisions (PropertyInt 93), so the touch is
     /// the sphere's: the body passes through and the server moves it.
     /// </summary>
     [RequiresPinnedWorldSqlFact]

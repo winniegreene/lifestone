@@ -386,7 +386,7 @@ public static class DoraCopy
 
     /// <summary>
     /// The plan of a copy of <paramref name="sheet"/>. Throws by name for a source no build of hers can copy: an attribute ACE would not create, an augmentation or luminance (no verb grants one:
-    /// TODO(dora-copy-augmentations)), or a skill's class her creation cannot match (a specialisation is bought only at creation, and her creation is the source's role's).
+    /// TODO(dora-copy-augmentations)), or a skill's class the source's role cannot give her: a specialisation is bought at creation, or later by the gems the role names (<see cref="DoraBuildPlan.Gems"/>).
     /// </summary>
     /// <param name="sheet">The source's sheet as last saved.</param>
     /// <param name="creation">Her creation: the one of the source's role (<see cref="DoraBuild.Intent"/> creates her with it).</param>
@@ -418,12 +418,14 @@ public static class DoraCopy
 
         // The kind decides the creation, so a file that names none may only have been read as the wrong kind's.
         var unnamed = sheet.PlaysAs.Length > 0 ? string.Empty : $"; the file does not say what kind of character {sheet.Name} is (source.{DoraGrow.PlaysAs}), and it is read as {(role ?? CharacterRole.WarMage).Title}'s";
+        var gems = creation.ByGem.Where(g => creation.ClassOf(g.Skill) != HeadlessCharacter.SpecializedSkill && sheet.Skills.Any(s => s.Id == g.Skill && s.Class == HeadlessCharacter.SpecializedSkill)).ToArray();
         foreach (var skill in sheet.Skills)
         {
             var created = creation.ClassOf(skill.Id);
-            if (skill.Class == HeadlessCharacter.SpecializedSkill && created != HeadlessCharacter.SpecializedSkill)
+            if (skill.Class == HeadlessCharacter.SpecializedSkill && created != HeadlessCharacter.SpecializedSkill && gems.All(g => g.Skill != skill.Id))
             {
-                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation){unnamed}");
+                var byGem = creation.ByGem.Count == 0 ? string.Empty : $", but {string.Join(", ", creation.ByGem.Select(g => SkillName(g.Skill)))} by a warden's gem";
+                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation{byGem}){unnamed}");
             }
 
             if (created is { } cls && skill.Class < cls)
@@ -480,6 +482,7 @@ public static class DoraCopy
             Spells = [.. sheet.Spells.Distinct()],
             Copy = sheet,
             Spent = spent,
+            Gems = gems,
         };
     }
 

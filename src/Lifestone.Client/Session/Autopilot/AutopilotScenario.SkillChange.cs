@@ -32,7 +32,7 @@ public sealed partial class AutopilotScenario
     private IReadOnlyList<CreditLine> ClimberCreditOrder(MageTemplate.ClimberCreationPlan creation, IGameSessionView session)
     {
         var state = session.State;
-        return ScheduledCredits(SkillCreditPlan.OrderOf(creation, JobNeedsSkill, state.Policy.Role), state.OwnerFigures, state.Self.Qualities.Level, session.SkillTable);
+        return ScheduledCredits(SkillCreditPlan.OrderOf(creation, JobNeedsSkill, state.Policy.Role, skill => !PassesOverGem(session, skill)), state.OwnerFigures, state.Self.Qualities.Level, session.SkillTable);
     }
 
     internal static IReadOnlyList<CreditLine> ScheduledCredits(IReadOnlyList<CreditLine> order, OwnerFigures figures, int level, SkillTableData? skills)

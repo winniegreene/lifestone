@@ -303,8 +303,7 @@ public sealed partial class AutopilotScenario
         }
 
         _finishRollSpendCycle = _cycle;
-        _ladderSpendOwed = true;
-        _ladderSpendOwedWhy = $"owed by the level stop's hold: the {FinishRule.Name(FinishWeapon)}'s start waits for its {what}";
+        (_ladderSpendOwed, _ladderSpendOwedBy) = (true, ($"owed by the level stop's hold: the {FinishRule.Name(FinishWeapon)}'s start waits for its {what}", SpendCause.Finish));
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the {FinishRule.Name(FinishWeapon)}'s start waits for its {what} ({wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
     }
 
@@ -444,7 +443,7 @@ public sealed partial class AutopilotScenario
                 started = KillTaskErrand(QuestThen.Home, why);
                 break;
             case FinishGoals.Wand or FinishGoals.Sword when WeaponCall() is { Runs: true } call:
-                started = StartErrand(QuestThen.Home, forced: false, call.Quest.Key, call.From!, ladder: true, LadderReason(call.Quest), $"{why}: the quest station from={call.From} first");
+                started = StartErrand(QuestThen.Home, forced: false, call.Quest.Key, call.From!, ladder: true, ErrandReason(call.Quest), $"{why}: the quest station from={call.From} first");
                 break;
             case FinishGoals.Villa:
                 // One boundary a step for the hold: the schedule chains the steps that follow it (a fetch's hand-in, the lockpick's purchase), and the same step is the hold's again only after a town trip.

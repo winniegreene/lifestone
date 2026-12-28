@@ -443,6 +443,12 @@ public sealed record Quest
     /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
     public QuestDowngrade? Downgrades { get; init; }
 
+    /// <summary>A specialize quest's skill (<see cref="SpecializeSkills"/>), or null: no file sets it; the template does.</summary>
+    public QuestSpecialize? Specializes { get; init; }
+
+    /// <summary>The skill a warden's gem changes in this quest, down or up, or null.</summary>
+    public QuestSkillGem? SkillGem => (QuestSkillGem?)Downgrades ?? Specializes;
+
     /// <summary>A run of steps that must end within a time (the file's optional <c>timed_part</c>), or null.</summary>
     public QuestTimedPart? TimedPart { get; init; }
 

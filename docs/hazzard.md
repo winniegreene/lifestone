@@ -57,14 +57,17 @@ are the SkillTable's. `CharacterRoleTests` works the table out from the dats.
 | | Shield, Healing, Item Enchantment trained | 2, 6, 8 | 48 of 52 |
 | 9 | Life Magic trained | 12 | 60 of 60 |
 | 26 | Creature Enchantment trained | 8 | 68 of 68 |
+| 32 | Shield specialised by a warden's gem | 2 | 70 of 70 |
 
 - **Shield and Healing come first** because their gear is given once, with the creation: the starter pack of each trained
   skill is `starterGear.json`'s (ACE `PlayerFactory.cs` 225-300). Shield gives the Round Shield (93), Healing the Handy
   Healing Kit (628), Item Enchantment the Training Wand (12748) and the Foci of Artifice (15269), and Heavy Weapons, for
   an Aluvian, the Training Dirk (12739).
 - **Item Enchantment** casts the armour and shield lines the buff bot leaves to the character.
-- **The level up job trains the last two** in this order (`SkillCreditPlan`). What the credits hold after level 26 banks:
-  Alchemy is trained only when a job needs it, as a mage's is.
+- **The level up job trains the next two** in this order (`SkillCreditPlan`).
+- **Shield is specialised at 32:** he goes to the Shield Warden at Asheron's Castle for the gem, and nothing is bought before
+  it unless two trips there fail ([session.md](session.md) section 80, "Specializing a skill").
+- **What the credits hold after that banks:** Alchemy is trained only when a job needs it, as a mage's is.
 - **A creation that buys anything else is refused** before the old character is deleted (`CharacterRole.CreationRefusal`,
   asked by `ClimberCreateScenario`): a character is re-made only by deleting it.
 

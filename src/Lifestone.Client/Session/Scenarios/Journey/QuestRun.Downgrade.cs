@@ -23,6 +23,17 @@ public sealed partial class QuestRun
     /// <summary>WeenieError YouFailToAlterSkill.</summary>
     public const uint GemFailedCode = 0x04D0;
 
+    /// <summary>WeenieErrorWithString Your_SkillMustBeTrained.</summary>
+    public const uint GemNotTrainedCode = 0x04D1;
+
+    /// <summary>WeenieErrorWithString NotEnoughSkillCreditsToSpecialize.</summary>
+    public const uint GemCreditsCode = 0x04D2;
+
+    /// <summary>WeenieErrorWithString TooManyCreditsInSpecializedSkills.</summary>
+    public const uint GemTooManyCode = 0x04DA;
+
+    private static readonly uint[] GemRefusalCodes = [GemUntrainedCode, GemWieldingCode, GemFailedCode, GemNotTrainedCode, GemCreditsCode, GemTooManyCode];
+
     /// <summary>ACE's WieldRequirement Skill, RawSkill and Training: the kinds <c>SkillAlterationDevice.CheckWieldRequirement</c> blocks a lowering for.</summary>
     private static readonly int[] SkillWieldKinds = [1, 2, 8];
 
@@ -290,40 +301,53 @@ public sealed partial class QuestRun
         && (now.CellId == drop.Cell || (drop.Point is { } p && now.CellId >> 16 == drop.Cell >> 16 && Vector3.Distance(now.Frame.Origin, p) <= DropArrivalMetres));
 
     /// <summary>
-    /// The gem's use: check (the gem held), act (its Use), check (the gem's question, or ACE's answer to a gem it will not use: already untrained, a wielded item that needs the skill, a failure; <c>SkillAlterationDevice.VerifyRequirements</c>).
-    /// The confirm step after it answers the question.
+    /// The gem's use, of a downgrade or of a specialize quest: check (the gem held), act (its Use), check (the gem's question, or ACE's answer to a gem it will not use; <c>SkillAlterationDevice.VerifyRequirements</c>). The confirm step
+    /// after it answers the question. A refusal ends the quest by its name, and the gem stays in the pack.
     /// </summary>
-    private IEnumerable<ActionHandle?> GemUse(QuestStep step, long stepMark)
+    private IEnumerable<ActionHandle?> GemUse(QuestSkillGem change, long stepMark)
     {
-        var down = _quest.Downgrades!;
-        var gem = InPack(down.Gem.Wcid!.Value).FirstOrDefault();
-        Require(Verify(gem != 0, $"downgrade: the pack holds no {down.Gem.Name}"), "downgrade: no gem");
+        var word = change.Word;
+        var gem = InPack(change.Gem.Wcid!.Value).FirstOrDefault();
+        Require(Verify(gem != 0, $"{word}: the pack holds no {change.Gem.Name}"), $"{word}: no gem");
+        if (_specializeBefore is { } start)
+        {
+            _specializeBefore = start with { Credits = S.State.Self.Qualities.AvailableSkillCredits }; // read again: a level gained on the way there gives credits of its own
+        }
+
         var mark = S.State.Chat.Total;
-        var question = DowngradeSkills.Question(down.Name);
-        bool Asked() => S.State.PendingConfirmations.Any(c => c.Text.Contains(question, StringComparison.Ordinal));
-        uint Refused() => LinesSince(mark).Where(l => l.Kind == ChatKind.WeenieError).Select(l => l.ChatType).FirstOrDefault(c => c is GemUntrainedCode or GemWieldingCode or GemFailedCode);
+        bool Asked() => S.State.PendingConfirmations.Any(c => c.Text.Contains(change.Question, StringComparison.Ordinal));
+        uint Refused() => LinesSince(mark).Where(l => l.Kind == ChatKind.WeenieError).Select(l => l.ChatType).FirstOrDefault(c => GemRefusalCodes.Contains(c));
         var use = S.Actions.Use(gem, ActSource);
         yield return use;
         foreach (var h in Until(() => Asked() || Refused() != 0 || use.Outcome is { Kind: ActionOutcomeKind.ServerError }, AfterSeconds)) { yield return h; }
 
         var code = Refused() is var said and not 0 ? said : use.Outcome is { Kind: ActionOutcomeKind.ServerError } e ? e.Code : 0;
-        Log(string.Create(CultureInfo.InvariantCulture, $"downgrade: act: use {down.Gem.Name} (0x{gem:X8}): {Describe(use)}; check after: question={Yes(Asked())} error=0x{code:X4}{Said(mark)}"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"{word}: act: use {change.Gem.Name} (0x{gem:X8}): {Describe(use)}; check after: question={Yes(Asked())} error=0x{code:X4}{Said(mark)}"));
         switch (code)
         {
             case GemUntrainedCode:
-                Refuse("downgrade:untrained", AutopilotPlain.SkillNotTrained(down.Name), "the server says it is untrained already");
+                Refuse($"{word}:untrained", AutopilotPlain.SkillNotTrained(change.Name), "the server says it is untrained already");
+                yield break;
+            case GemNotTrainedCode:
+                Refuse($"{word}:untrained", AutopilotPlain.SkillNotTrained(change.Name), "the server says it must be trained (Your_SkillMustBeTrained)");
                 yield break;
             case GemWieldingCode:
-                Refuse("downgrade:wielding", AutopilotPlain.WieldsSomethingNeeding(down.Name), "the server says a wielded item needs it (CannotLowerSkillWhileWieldingItem)");
+                Refuse($"{word}:wielding", AutopilotPlain.WieldsSomethingNeeding(change.Name), "the server says a wielded item needs it (CannotLowerSkillWhileWieldingItem)");
+                yield break;
+            case GemCreditsCode:
+                Refuse($"{word}:credits", AutopilotPlain.SpecializingRefusedCredits(change.Name), "the server says the credits are too few (NotEnoughSkillCreditsToSpecialize)");
+                yield break;
+            case GemTooManyCode:
+                Refuse($"{word}:too-many", AutopilotPlain.TooManySpecialized(change.Name), "the server says the specialized skills hold too many credits (TooManyCreditsInSpecializedSkills)");
                 yield break;
             case GemFailedCode:
-                Stop("downgrade:failed", $"the server failed to alter {down.Name} (YouFailToAlterSkill)");
+                Stop($"{word}:failed", $"the server failed to alter {change.Name} (YouFailToAlterSkill)");
                 yield break;
         }
 
         if (!Asked())
         {
-            Stop("downgrade:no-question", $"no question came {AfterSeconds:0} s after the use of {down.Gem.Name}{Said(stepMark)}");
+            Stop($"{word}:no-question", $"no question came {AfterSeconds:0} s after the use of {change.Gem.Name}{Said(stepMark)}");
         }
 
         _read = "gem=used question=yes";

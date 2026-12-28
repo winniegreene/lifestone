@@ -83,6 +83,18 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.DoesNotContain(order.Plan.Spells, ScrivenerLearnPlan.TravelLines.SelectMany(ScrivenerCatalog.Default.LineSpells).Select(s => s.SpellId).Contains);
     }
 
+    /// <summary>A build raises each skill on the list of the class her creation gives it. A raise of another class would have her created again at every start (<see cref="DoraBuildSteps.Differs"/>).</summary>
+    [RequiresDatsFact]
+    public void Every_raise_of_a_build_is_of_the_class_she_is_created_with()
+    {
+        foreach (var (policy, level) in new[] { Policies.TestClimber(), Policies.Swordsman() }.SelectMany(p => Levels.Where(l => l >= 6).Select(l => (p, l))))
+        {
+            var order = DoraOrder.Of(fixture.Dats, policy, level);
+            var other = order.Plan.Raises.Where(r => r.Kind == MageStatKind.Skill && r.Specialized != (order.Creation.ClassOf(r.Id) == HeadlessCharacter.SpecializedSkill)).Select(r => r.Name).ToArray();
+            Assert.True(other.Length == 0, $"{policy.Role.Title} at {level}: {string.Join(", ", other)}");
+        }
+    }
+
     /// <summary>A hop is judged with the order, before login, for a build of her own and for a file's character; the verdict of a role that ties nothing says so in the word the launcher takes (<c>Get-DoraBindVerdict</c>).</summary>
     [RequiresDatsFact]
     public void A_swordsmans_hop_needs_no_tie_and_a_mages_file_is_refused_one()

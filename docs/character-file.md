@@ -60,7 +60,7 @@ Loading can set only what the mod's verbs and the game's own actions set, so the
 | quest flags | the mod's `quest stamp` adds a completion at the current time and cannot set a row's count or time (the file's `notCarried` says how many the source held) |
 | titles, house, allegiance, friends, options | no verb sets any |
 | palettes, textures, animation parts, emotes, generators | tables an item takes from its weenie; a rebuilt item gets its weenie's |
-| augmentations and luminance beyond the heritage's innate Jack of All Trades | kept in `sheet.augmentations`; no verb grants one, so a file that holds one is refused by the load (`TODO(dora-copy-augmentations)`); a specialisation her creation does not buy is refused too (`TODO(dora-copy-specialise)`) |
+| augmentations and luminance beyond the heritage's innate Jack of All Trades | kept in `sheet.augmentations`; no verb grants one, so a file that holds one is refused by the load (`TODO(dora-copy-augmentations)`); a specialisation that neither her creation nor a gem of her role's credit plan buys is refused too (`TODO(dora-copy-specialise)`) |
 
 ## The load
 
@@ -73,7 +73,7 @@ Loading can set only what the mod's verbs and the game's own actions set, so the
    `banks_with_buff_bot = off` are hers, each change logged. She plays as the source does: the build takes her creation, her credits and her ladder from the role `plays_as` names there, or `source.playsAs` where
    there is no such file ([hazzard.md](hazzard.md)).
 4. Runs the headless build, `--scenario=dora-build --dora-file=<run copy> [--dora-character=<name>]` ([session.md](session.md) section 219): created with the file's innate
-   attributes; given its experience; each stat raised to the experience the source spent on it; the skills it trained; its spellbook and none more; then **everything her creation
+   attributes; given its experience; the skills it trained, and those a warden's gem specialized, by the same gem; each stat raised to the experience the source spent on it; its spellbook and none more; then **everything her creation
    gave her** goes: worn pieces back to the pack, then the pack clear drops them (an attuned item, which ACE refuses a player's drop of, and the side pack and foci her creation gave her, which take her seven pack slots, are taken out by the mod's `item remove`). This comes **before**
    the items, because a main pack holds 102 items (`Container.cs:527` @95ef426d) and a climber's file can hold 99 of them. Then **each item is built from its rows** by the mod's `item build`, in the file's order, in the container and place the file had it, worn or wielded in
    its slot. A load runs **no buff pass of its own**: the pass would burn components the file carries, and enchantments are not carried; her buffs come from her play, as the source's do (`buff_bot`).
@@ -89,7 +89,7 @@ alone (`TODO(character-file-play)`).
 ### Growing a file
 
 `character-file.ps1 grow` writes a new file of the same character at another level with no backend: the built headless host (`--dora-grow`, `DoraGrow`) gives it the sheet and the spells of its kind's growth plan
-(`BuildGrowth.Grow`), keeps what it holds, puts on the items `-Item` names from the world's rows, and refuses by name what no build could make. The `grown` block says what it was grown from, and the sheet is the plan's,
+(`BuildGrowth.Grow`), keeps what it holds, puts on the items `-Item` names from the world's rows, and refuses by name what no build could make. A skill a warden's gem specialized for the source stays specialized with its credits spent, and a level whose credits do not pay for the gem is refused. The `grown` block says what it was grown from, and the sheet is the plan's,
 not the one a climb reaches: a climb's spend caps each stat's part of a level and banks the rest, and a war mage's play also raises Arcane Lore, Magic Defense, Run and Jump and learns more spells than the plan.
 
 ### The wire: `item build`

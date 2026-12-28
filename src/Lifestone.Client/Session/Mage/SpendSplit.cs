@@ -214,6 +214,18 @@ public sealed record SpendSplit
         return role.Split.Shares is null ? role.Split : Of(MageTemplate.SharesFor(level, capped), build);
     }
 
+    /// <summary>The split with each skill the character holds specialized priced by the specialized list: a warden's gem specializes one that the split has as trained.</summary>
+    /// <param name="specialized">Whether the character holds a skill specialized.</param>
+    public SpendSplit PricedFor(Func<uint, bool> specialized)
+    {
+        ArgumentNullException.ThrowIfNull(specialized);
+        bool Changed(StatTarget t) => t is { Kind: MageStatKind.Skill, Specialized: false } && specialized(t.Id);
+        StatTarget Priced(StatTarget t) => Changed(t) ? t with { Specialized = true } : t;
+        return Groups.SelectMany(g => g.Stats).Concat(Pool.Select(p => p.Stat)).Any(Changed)
+            ? this with { Groups = [.. Groups.Select(g => g with { Stats = [.. g.Stats.Select(Priced)] })], Pool = [.. Pool.Select(p => (Priced(p.Stat), p.Weight))] }
+            : this;
+    }
+
     /// <summary>The war mage's on the ladder: <see cref="MageShares.Climber"/> for the traditional build.</summary>
     public static SpendSplit Climber { get; } = Of(MageShares.Climber, MageBuild.Traditional);
 
