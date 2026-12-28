@@ -1075,7 +1075,8 @@ holds decides where he goes on after a death, a restart or a trip, and the doors
 - **Only under the bot's round.** Each walk in the cave and the Halls asks for as much of it as twice the walks and the fights
   up to the Guardian's death: 1,800 s before the cave, 600 s before the Guardian (`round_seconds`). With less he goes home
   for it and on from the keys he holds. A run that does not visit the bot leaves the quest alone. On his own buffs and kits he
-  dies in 100, 78.31, 29.40, 3.40 and 0.80 percent of the halls at 40, 45, 50, 55 and 60.
+  dies in 100, 78.31 and 29.40 percent of the halls at 40, 45 and 50, and in 3.40, 2.80, 1.10, 1.25, 1.00 and 0.80 percent at
+  55 to 60. So 60 is the first level under one percent without the round.
 - **Five of the six keys ask for no round.** On his own buffs at 22 he loses none of 2,000 fights against each of the largest
   packs there: seven drudges, eleven rats, three Hunter Shreths and three Shrethlets.
 - **The Rithwic Crypt asks for 300 s of it,** for its eight Mire Phyntos Wasps. On his own buffs and kits at 22 he dies in 0,
