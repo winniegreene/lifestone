@@ -37,7 +37,7 @@ public sealed partial class AutopilotScenario
         {
             var (worth, level) = (Fighter.WeaponWorth.For(session.State), session.State.Self.Qualities.Level);
             worth.Read(session.Dats, session.SkillTable);
-            worth.Quarry = [.. HerQuests.Where(q => q.Ladder is { } band && band.Fits(level) && Picks(level).Allows(q.Key) && QuestMaterials.StillToRun(q, _context.QuestTimersInUse))
+            worth.Quarry = [.. HerQuests.Where(q => q.Ladder is { } band && level < band.BeforeLevel && Picks(level).Allows(q.Key) && QuestMaterials.StillToRun(q, _context.QuestTimersInUse))
                 .SelectMany(q => q.Steps).Where(s => s.Kind == QuestStepKind.HuntUntil).SelectMany(s => s.Carriers ?? []).Select(c => (c.Wcid, c.Name)).Distinct()];
         }
 

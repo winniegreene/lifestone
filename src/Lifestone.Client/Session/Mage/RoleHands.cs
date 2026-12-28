@@ -222,6 +222,12 @@ public static class RoleHands
         return Pick(state, NoneRefused, wcid).Weapon is { } weapon && !InHand(state, weapon.Guid) && worth.SecondsAKill(weapon, wcid) is < double.PositiveInfinity ? weapon : null;
     }
 
+    /// <summary>True when nothing in the hand hurts a creature of class <paramref name="wcid"/> and a weapon of the packs does (<see cref="InPackAgainst"/>).</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="wcid">The creature's class.</param>
+    internal static bool OnlyPackHurts(IGameSessionView session, uint wcid) =>
+        InPackAgainst(session, wcid) is not null && Candidates(session.State).Find(c => IsWeapon(c) && InHand(session.State, c.Guid)) is { } held && WeaponWorth.For(session.State).SecondsAKill(held, wcid) is double.PositiveInfinity;
+
     private static bool TakesFound(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing && state.Policy.Swings.TakesFoundWeapons;
 
     /// <summary>

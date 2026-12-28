@@ -27,6 +27,7 @@ internal sealed class WeaponWorth
     private DatSet? _dats;
     private IReadOnlyList<uint> _types = EveryType;
     private uint[] _kinds = [];
+    private HuntingGround? _ground;
     private SwingMotions? _motions;
     private SkillTableData? _skills;
     private (HuntingGround? Ground, DatSet? Dats, SkillTableData? Skills) _expects;
@@ -56,6 +57,28 @@ internal sealed class WeaponWorth
         Read(dats, skills);
         _types = SelfEquipJudge.DamageTypesOf(ground) ?? EveryType;
         _kinds = KindsOf(ground);
+        _ground = ground;
+    }
+
+    /// <summary>
+    /// The creatures of a place that is no hunting ground, a quest's cave, count until <see cref="Back"/>: the hands are judged on them on the way there and in it. What a shield is worth stays as the last ground has it.
+    /// </summary>
+    public void OnCreatures(IReadOnlyList<uint> creatures, DatSet? dats, SkillTableData? skills)
+    {
+        if (Swings)
+        {
+            Read(dats, skills);
+            _kinds = Known(creatures);
+        }
+    }
+
+    /// <summary>The ground of the run counts again (<see cref="Expect"/>), or, with none, the one stated last.</summary>
+    public void Back()
+    {
+        if ((_expects.Ground ?? _ground) is { } ground)
+        {
+            On(ground, _dats, _skills);
+        }
     }
 
     /// <summary>
@@ -106,7 +129,9 @@ internal sealed class WeaponWorth
 
     private double? Average(GearCandidate weapon, uint[] kinds) => kinds.Length > 0 && BookOf(weapon) is { } swings ? kinds.Average(swings.SecondsAKill) : null;
 
-    private uint[] KindsOf(HuntingGround ground) => [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
+    private uint[] KindsOf(HuntingGround ground) => Known(ground.TargetWcids());
+
+    private uint[] Known(IEnumerable<uint> creatures) => [.. creatures.Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
 
     private SwingBook? BookOf(GearCandidate weapon)
     {

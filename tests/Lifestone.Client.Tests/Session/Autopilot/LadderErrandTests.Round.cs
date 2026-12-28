@@ -78,6 +78,7 @@ public sealed partial class LadderErrandTests
 
         Assert.Contains($"the walk to the second key asks for {RoundAsked} s of the buff bot's round, ", Assert.Single(waits), StringComparison.Ordinal);
         Assert.Contains(why, waits[0], StringComparison.Ordinal);
+        Assert.Equal(AutopilotPlain.WaitsForWalkBuffs("the quest A test errand", visits), autopilot.Story.Back(0).Text);
     }
 
     /// <summary>

@@ -3026,7 +3026,7 @@ public sealed partial class AutopilotScenario
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
-        string? Waits(LadderErrandCall c, bool tell = false) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? WeaponWait(c.Quest.Key, tell) ?? RoundWait(c.Quest) : null;
+        string? Waits(LadderErrandCall c, bool tell = false) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? WeaponWait(c.Quest.Key, tell) ?? RoundWait(c.Quest, tell) ?? GemFirst(c.Quest) : null;
         if (!log)
         {
             return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);
@@ -3142,6 +3142,11 @@ public sealed partial class AutopilotScenario
         _questKey = key;
         _questReason = reason;
         _questLadderErrand = ladder;
+        if (string.Equals(_subQuestOwed, key, StringComparison.Ordinal))
+        {
+            _subQuestOwed = null; // whoever begins it pays what a leave of its fight owed, or the next way out would begin it once more
+        }
+
         var started = BeginRun(AutopilotState.Trip, ladder ? ReadyErrandSpec(key, from, steps) : QuestSpec(key, from, steps), why, resume: then == QuestThen.Final);
         if (then == QuestThen.Trip)
         {

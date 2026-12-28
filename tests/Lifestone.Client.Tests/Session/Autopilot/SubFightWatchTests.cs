@@ -672,6 +672,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         Assert.True(x.Autopilot.State == AutopilotState.Trip && !ReferenceEquals(x.Run, first), $"state {x.Autopilot.State}, stop {x.Autopilot.StopName}: {string.Join(" | ", arrows.Skip(left - 1).Select(a => $"{a.From}->{a.To}: {a.Why}"))}");
         Assert.True(Array.IndexOf(after, "logistics") >= 0 && Array.IndexOf(after, "logistics") < Array.LastIndexOf(after, "quest"), string.Join(",", after)); // the trip, then the quest again
         Assert.Equal(2, Kinds(x.W).Count(k => k == "quest"));
+        Assert.Null(x.Autopilot.SubQuestOwed); // the cycle's check began it, so the way out does not begin it a third time
         Assert.Equal(5, Held(x, 6353)); // what the hunt gained is still hers
         Assert.Null(x.Autopilot.StopName);
         Assert.DoesNotContain(x.W.Lines, l => l.Contains("is set aside for one buff cycle, as a ground that fails her is", StringComparison.Ordinal));

@@ -91,6 +91,69 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
     }
 
+    /// <summary>
+    /// The sword's own errand ends with the walk to its stone, so it asks the same of that cave. A Gout takes nothing from fire (weenie_properties_float 67 of 21164 is 0): with a sword of fire alone he stays away, and with a sword of
+    /// cold in the pack too he goes, for the walk takes that one in hand first.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    public void The_swords_errand_waits_for_the_cave_of_its_stone_unless_a_weapon_of_his_packs_hurts_the_guard(bool cold)
+    {
+        const string Key = "atlan-sword";
+        const uint Gout = 21164;
+        using var dats = DatSet.Open();
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [QuestCatalog.Get("minor-smoldering-stone").Steps.Single(s => s.Kind == QuestStepKind.PickUp)] };
+        var (w, hands) = AfterHisFirstJourney();
+        (w.Trip.View.Dats, w.Trip.View.SkillTable) = (dats, SkillTableData.Load(dats));
+        w.Prime = c => c.Facts.WallDeath = (_, wcid) => wcid == Gout ? 1 : 0;
+        hands.Lose(w.Trip.Vendor.State.Objects.All.Single(o => o.Weenie.WeenieClassId == HandItem.AcademyDirk.Wcid).Guid);
+        hands.Wear(Sword("Flaming Broad Sword", 0x10, 20));
+        if (cold)
+        {
+            hands.Give(Sword("Frost Broad Sword", 0x8, 19)); // no better on his own ground
+        }
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(cold ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(cold ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
+
+        static HandItem Sword(string name, uint type, uint damage) =>
+            new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, damage, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+    }
+
+    /// <summary>A weapon is kept for the hunt of an errand still ahead of him too: what he finds before the errand's first level is what he hunts with then. One whose last level is behind him keeps none.</summary>
+    [Theory]
+    [InlineData(5, 10, true)]
+    [InlineData(-3, 0, false)]
+    public void A_hunt_ahead_of_him_counts_for_what_he_keeps(int from, int before, bool counts)
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var state = w.Trip.Vendor.State;
+        var level = state.Self.Qualities.Level;
+        var hunt = QuestCatalog.Get("atlan-sword").Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
+        var errand = LadderErrandTests.Errand(from: level + from, before: level + before, key: "atlan-sword") with { Steps = [hunt] };
+
+        _ = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(level, state.Self.Qualities.Level);
+        Assert.Equal(counts, Lifestone.Client.Session.Fighter.WeaponWorth.For(state).Quarry.Any(q => q.Name == "Nubilous Golem"));
+    }
+
+    /// <summary>An errand whose roll his skill is too low for is put off, and the story names the skill once.</summary>
+    [Fact]
+    public void An_errand_that_waits_for_its_roll_says_which_skill_is_too_low()
+    {
+        const string Key = "atlan-sword";
+        var roll = QuestCatalog.Get(Key).Steps.First(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null);
+        var (w, hands) = AfterHisFirstJourney();
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [roll] });
+
+        Assert.DoesNotContain(Key, started);
+        Assert.Equal([AutopilotPlain.WaitsForRoll("the quest A test errand", "Alchemy")], putOff);
+    }
+
     private const string AnotherErrand = "nen-ai-pet-drudge";
 
     // the errands he starts from home before his next fight, and what the story says of the ones he puts off: the one given, and one with no fight in it that is due after it

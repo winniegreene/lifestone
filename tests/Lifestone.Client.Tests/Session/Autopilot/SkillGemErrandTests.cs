@@ -69,7 +69,7 @@ public sealed class SkillGemErrandTests(DatSetFixture fixture, ITestOutputHelper
 
     /// <summary>His last cycles at one level: the quest station's answer to each call, the calls made and the log.</summary>
     private (ApWorld World, List<string> Told, int Calls) Climb(
-        int level, int credits, Func<int, (bool Done, string Fail)> answer, Func<ApWorld, int, bool> until, Action<ApWorld>? made = null, AutopilotSeed? seed = null, Func<AutopilotOptions, AutopilotOptions>? options = null, params string[] settings)
+        int level, int credits, Func<int, (bool Done, string Fail)> answer, Func<ApWorld, int, bool> until, Action<ApWorld>? made = null, AutopilotSeed? seed = null, Func<AutopilotOptions, AutopilotOptions>? options = null, Quest[]? errands = null, params string[] settings)
     {
         var policy = Policies.Swordsman();
         var world = new ApWorld(LadderLoader.For(policy.Role).RungFor(level).GroundKey!, output, atHome: false);
@@ -154,7 +154,7 @@ public sealed class SkillGemErrandTests(DatSetFixture fixture, ITestOutputHelper
             host: new Host(world, Sheet),
             seed: seed)
         {
-            TrophyQuests = [], // no errand but the plan's own
+            TrophyQuests = errands ?? [], // the plan's own errand is not among them
         };
         var told = new List<string>();
         job.Story.Changed += () => told.Add(job.Story.Back(0).Text);
@@ -176,6 +176,18 @@ public sealed class SkillGemErrandTests(DatSetFixture fixture, ITestOutputHelper
         Assert.Contains(w.Lines, l => l.StartsWith("ladder: level-up spend: ", StringComparison.Ordinal) && l.Contains("Shield is specialized", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("is passed over in this run", StringComparison.Ordinal));
         Assert.Empty(w.Trip.Vendor.H.Net.Of(FakeSendKind.TrainSkill));
+    }
+
+    /// <summary>The credits train no Alchemy while the gem's errand is open, so an errand of his level that rolls Alchemy, and that is asked before the gem's, holds the gem's back no longer.</summary>
+    [RequiresDatsFact]
+    public void An_errand_whose_roll_waits_for_the_gem_lets_the_gems_errand_go_first()
+    {
+        var roll = QuestCatalog.Get("atlan-sword").Steps.First(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null);
+        var errand = LadderErrandTests.Errand(from: 30, before: 40, key: "atlan-sword") with { Steps = [roll] };
+
+        var (_, _, calls) = Climb(32, 2, _ => (true, "none"), (w, calls) => calls >= 1 || Trips(w) >= 6, errands: [errand]);
+
+        Assert.Equal(1, calls);
     }
 
     /// <summary>The spend that the gem owes and the server refuses is the level-up's own: it is owed again after a buff cycle, and no weapon's start is told of it.</summary>

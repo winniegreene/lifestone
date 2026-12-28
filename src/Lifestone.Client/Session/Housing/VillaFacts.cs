@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Housing;
 
@@ -276,6 +277,18 @@ public static class WritFacts
         new("minor-smoldering-stone", 6320, "Minor Smoldering Stone", "smolderingstoneminor", 0x7A66C000, 0xA66C0100, new Vector3(83.5479f, 141.65f, 16.8029f), "samsur-to-yinar") { Guards = [21164] }, // Gout
         new("minor-sparking-stone", 6318, "Minor Sparking Stone", "sparkingstoneminor", 0x7DD34002, 0xDD340100, new Vector3(156.236f, 102.922f, 134.816f), "mayoi-to-west-villas") { Guards = [7128] }, // Sufut Zefir
     ];
+
+    /// <summary>
+    /// The cave <paramref name="quest"/> still walks to: that of the stone its own errand fetches, or of a stone one of its steps picks up while none is held. Null for a quest with no such walk left.
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="held">How many of a weenie class the character holds.</param>
+    public static StoneCave? CaveAhead(Quest quest, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(held);
+        return Caves.FirstOrDefault(c => c.QuestKey == quest.Key || (quest.Steps.Any(s => s.Kind == QuestStepKind.PickUp && s.Item?.Wcid == c.StoneWcid) && held(c.StoneWcid) == 0));
+    }
 
     /// <summary>The four stones' weenies.</summary>
     public static IReadOnlySet<uint> StoneWcids { get; } = Caves.Select(c => c.StoneWcid).ToHashSet();
