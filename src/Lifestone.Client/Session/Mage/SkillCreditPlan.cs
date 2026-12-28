@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 
@@ -70,7 +71,7 @@ public sealed record GemLine(uint Skill, int Cost) : CreditLine(Skill, Cost)
 /// <para><b>The rule.</b> The order's first skill the character holds untrained is the next; it is trained when the credits cover its cost, else the plan waits for the difference (a later, cheaper skill is not trained first:
 /// the order is the template's). A skill the order names that the character already holds trained or specialised is skipped. An unpaid specialisation of the creation is left out of the order.</para>
 /// <para><b>By a gem.</b> The skills the role specializes later (<see cref="CharacterRole.SpecializedByGem"/>) follow the trained lines: a warden's gem specializes a trained skill and takes the credits at its use, so the plan only
-/// names the step and keeps the credits for it, and nothing after it is trained first. A line whose errand was given up is left out (<see cref="OrderOf"/>'s <c>passedOver</c>): the credits then go to what follows.</para>
+/// names the step and keeps the credits for it, and nothing after it is trained first. A line whose errand cannot be made, or was given up, is left out (<see cref="OrderOf"/>'s <c>gems</c>): the credits then go to what follows.</para>
 /// <para><b>Never.</b> A skill the role is created without (<see cref="CharacterRole.UntrainedAtCreation"/>) is never in the order, whatever the creation's lines say: Melee Defense for the war mage, whom only an explicit training
 /// level lets buy it later, none for the swordsman, whose creation specialises it.</para>
 /// <para><b>On a need.</b> M6 14 D136 (the owner's ruling, 2026-11-13, amending D132's rule of Alchemy as soon as the credits reach its cost): Alchemy (<see cref="MageTemplate.ClimberCreditsOnNeed"/>) joins the order, last, at the SkillTable's
@@ -91,15 +92,15 @@ public static class SkillCreditPlan
     /// <param name="creation">The climber's creation plan (<see cref="MageTemplate.PlanCreation"/>, its costs read from the dats).</param>
     /// <param name="needed">Whether a job needs a held skill now (D136); null: none does.</param>
     /// <param name="role">The role the creation is planned for. Null (the default): the war mage's.</param>
-    /// <param name="passedOver">Whether the errand for a skill's gem was given up; null: none was.</param>
-    public static IReadOnlyList<CreditLine> OrderOf(MageTemplate.ClimberCreationPlan creation, Func<uint, bool>? needed = null, CharacterRole? role = null, Func<uint, bool>? passedOver = null)
+    /// <param name="gems">Whether the errand for a skill's gem can be made, so that its credits are kept; null: for none.</param>
+    public static IReadOnlyList<CreditLine> OrderOf(MageTemplate.ClimberCreationPlan creation, Func<uint, bool>? needed = null, CharacterRole? role = null, Func<uint, bool>? gems = null)
     {
         ArgumentNullException.ThrowIfNull(creation);
         var never = NeverOf(role);
         return [.. creation.Unpaid
             .Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill && !never.Contains(u.Skill) && !MageTemplate.ClimberCreditsOnNeed.Contains(u.Skill) && !MageTemplate.OrderedQuestOnly.Contains(u.Skill) && creation.ClassOf(u.Skill) is null)
             .Select(u => new CreditLine(u.Skill, u.Cost)),
-            .. creation.ByGem.Where(l => passedOver?.Invoke(l.Skill) != true),
+            .. creation.ByGem.Where(l => gems?.Invoke(l.Skill) == true),
             .. (creation.Last ?? []).Where(l => !never.Contains(l.Skill) && !MageTemplate.OrderedQuestOnly.Contains(l.Skill) && creation.ClassOf(l.Skill) is null && needed?.Invoke(l.Skill) == true)];
     }
 
@@ -150,6 +151,18 @@ public static class SkillCreditPlan
         }
 
         return new CreditStep(CreditStepKind.Done, null, 0, credits, 0);
+    }
+
+    /// <summary>The plan's answer for the character as <paramref name="state"/> holds it: its credits, its skills' classes, its role, and whether its settings let it train Melee Defense at its level.</summary>
+    /// <param name="order">The credit order (<see cref="OrderOf"/>).</param>
+    /// <param name="state">The character's state, its description arrived.</param>
+    public static CreditStep NextFor(IReadOnlyList<CreditLine> order, GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var q = state.Self.Qualities;
+        bool Holds(uint skill, uint atLeast) => q.TryGetSkill(skill, out var held) && held.AdvancementClass >= atLeast;
+        return Next(order, q.AvailableSkillCredits, id => Holds(id, SkillRules.TrainedClass), state.Policy.Role,
+            allowMeleeDefense: state.OwnerFigures.MeleeDefenseFromLevel is { } from && q.Level >= from, specialized: id => Holds(id, SkillRules.SpecializedClass));
     }
 
     /// <summary>

@@ -128,9 +128,7 @@ public sealed class LevelUpSpend
                         return Fail("credits: the character's description has not arrived: the credits and the skills are unknown", null);
                     }
 
-                    var melee = _view.State.OwnerFigures.MeleeDefenseFromLevel;
-                    var step = SkillCreditPlan.Next(_order!, q.AvailableSkillCredits, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass,
-                        _view.State.Policy.Role, allowMeleeDefense: melee is { } from && q.Level >= from, specialized: id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.SpecializedClass);
+                    var step = SkillCreditPlan.NextFor(_order!, _view.State);
                     LastStep = step;
                     _log?.Info(XpSpendRule.LogCategory, string.Create(CultureInfo.InvariantCulture, $"credits: level {q.Level} credits={q.AvailableSkillCredits} order={TrainedField(_order!.Select(l => l.Skill))}: {step}"));
                     if (step.Kind != CreditStepKind.Train) // a gem's credits stay for its errand, and nothing after it is trained

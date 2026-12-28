@@ -161,7 +161,7 @@ public static class BuildGrowth
         var credits = creation.Left + (int)table.SkillCreditsThroughLevel(level, 1);
         var left = credits;
         var trained = new List<uint>();
-        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded, role))
+        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded, role, gems: static _ => true))
         {
             if (line.Cost > left)
             {

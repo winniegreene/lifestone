@@ -136,7 +136,7 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal([new GemLine(FighterTemplate.Shield, 2)], plan.ByGem);
 
         CreditStep Step(Func<uint, bool>? needed) => SkillCreditPlan.Next(
-            SkillCreditPlan.OrderOf(plan, needed, CharacterRole.Fighter, passedOver: id => givenUp && id == FighterTemplate.Shield),
+            SkillCreditPlan.OrderOf(plan, needed, CharacterRole.Fighter, gems: _ => !givenUp),
             SkillCreditPlan.EarnedThrough(XpTableData.Load(fixture.Dats), plan.Left, level) - 12 - 8 - (specialized ? 2 : 0),
             id => id != MageTemplate.Alchemy, CharacterRole.Fighter, specialized: id => specialized && id == FighterTemplate.Shield);
         Assert.Equal(says, Step(static id => id == MageTemplate.Alchemy).ToString());
@@ -151,7 +151,7 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.All(CharacterRole.Fighter.SpecializedByGem, s => Assert.Contains(s, CharacterRole.Fighter.TrainedAtCreation.Concat(CharacterRole.Fighter.CreditOrder)));
 
         // The gem's line stands behind the trained lines, the cost is the gem's own, and it says which of the two a line is.
-        var order = SkillCreditPlan.OrderOf(Creation(52), static _ => true, CharacterRole.Fighter);
+        var order = SkillCreditPlan.OrderOf(Creation(52), static _ => true, CharacterRole.Fighter, gems: static _ => true);
         Assert.Equal(["Life Magic 12", "Creature Enchantment 8", "Shield specialized 2", "Alchemy 6"], order.Select(l => l.Words()));
         Assert.Contains("Creature Enchantment, Shield specialized by its warden's gem, then the credits bank", MageTemplate.OrderLine(CharacterRole.Fighter, buffBot: true), StringComparison.Ordinal);
         Assert.DoesNotContain("gem", MageTemplate.ClimberOrderLine(buffBot: true), StringComparison.Ordinal);

@@ -176,7 +176,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         DoraCopyStat[] vitals = [.. source.Vitals.Select(v => StatAt(v, MageStatKind.Vital, table.VitalXpList))];
         DoraCopyStat[] skills = [.. source.Skills.Select(SkillAt)];
         var spent = attributes.Concat(vitals).Concat(skills).Sum(s => (long)s.Spent);
-        var costs = SkillCreditPlan.OrderOf(creation, _ => true, build.Role).Where(l => l is not GemLine).ToDictionary(l => l.Skill, l => l.Cost);
+        var costs = SkillCreditPlan.OrderOf(creation, _ => true, build.Role).ToDictionary(l => l.Skill, l => l.Cost);
         return source with
         {
             Level = grown.Level,
