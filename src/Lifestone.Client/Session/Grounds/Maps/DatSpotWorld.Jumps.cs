@@ -40,8 +40,8 @@ public sealed partial class DatSpotWorld
     public static readonly float[] SillRunUpMetres = [3f, 2f, 1.5f];
 
     /// <summary>
-    /// Whether the search also jumps from sill to sill over a cell with no floor that holds something to stand on (<see cref="SillJump"/>): planks over a shaft, between doorways too thin for a run-up or a landing. The live walks' legs
-    /// take it (<see cref="DungeonLegs"/>). The maps' files are built without it: such a way can join two of their dungeons.
+    /// Whether the search also jumps from sill to sill over a cell with no floor that holds something to stand on (<see cref="SillJump"/>): planks over a shaft, between doorways too thin for a run-up or a landing. A role whose walks
+    /// take it says so (<see cref="Mage.CharacterRole.JumpsSills"/>). The maps' files are built without it: such a way can join two of their dungeons.
     /// </summary>
     public bool SillJumps { get; init; }
 

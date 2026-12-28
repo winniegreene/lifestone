@@ -15,8 +15,8 @@ namespace Lifestone.Client.Tests.Session.Quests;
 /// <summary>The locked doors of the Sword of Lost Light in the plan of a walk: shut without their key, a way with it, and open from behind (docs/wayfinding.md, "Doors she holds the key of").</summary>
 public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
-    /// <summary>His Run and Jump at level 30 under the bot's round (tools\fight-sim.ps1 her, the build of docs/hazzard.md at 30).</summary>
-    private const int Run = 122, Jump = 100;
+    /// <summary>His Run and Jump under the bot's round at level 25, the first of the quest's band (<see cref="LostLightWalkDatTests"/>).</summary>
+    private const int Run = 182, Jump = 249;
 
     private const uint Small = 1421, Odd = 1422, Rusty = 1423, Old = 1424, Plain = 1425, Strange = 1426, Carved = 2617, SmallCarved = 2618, Silvery = 3610;
 
@@ -85,7 +85,7 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
     {
         var planner = _planner ??= new JourneyLegPlanner(fixture.Dats);
         var source = planner.SourceFor(from, to, new NavMap());
-        Assert.NotNull(planner.GiveDungeonLegs(source, from, to, () => (Run, Jump), new RecordingLogSink(), "walk")); // the drops and the jump of the way, as the live walk is given them
+        Assert.NotNull(planner.GiveDungeonLegs(source, from, to, () => (Run, Jump), new RecordingLogSink(), "walk", CharacterRole.Fighter.JumpsSills)); // the drops and the jump of the way, as the live walk is given them
         Assert.NotNull(planner.ShutLockedDoors(source, Doors, k => keys.Contains(k.Wcid), _ => false));
         var path = source.Plan(new CellFrame(from, new AcFrame(at, Quaternion.Identity)), NavGoal.ToPoint(new NavPoint(to & 0xFFFF0000u, point), to), new NavScars());
         return path.Status == NavPathStatus.Found;

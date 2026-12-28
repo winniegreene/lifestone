@@ -31,8 +31,11 @@ namespace Lifestone.Client.Tests.Session.Quests;
 [Trait("Tier", "Exhaustive")]
 public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture sql, ITestOutputHelper output) : IClassFixture<DatSetFixture>, IClassFixture<MapWorldFixture>
 {
-    /// <summary>His Run and Jump at level 30 under the bot's round, and his health (tools\fight-sim.ps1 her, the build of docs/hazzard.md at 30).</summary>
-    private const int RunSkill = 122, JumpSkill = 100, Health = 145;
+    /// <summary>
+    /// His Run, Jump and health under the bot's round at the levels the quest's band begins and ends with (tools\fight-sim.ps1 her on the build of docs/hazzard.md, <c>--build-buffs bot</c>). Jump is half of his Strength and Coordination
+    /// there and the 45 the round adds to it as to Run.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<int, (int Run, int Jump, int Health)> Sheets = new Dictionary<int, (int, int, int)> { [25] = (182, 249, 127), [59] = (297, 303, 205) };
 
     /// <summary>How near its goal a walk to a creature or a chest must end, and how near a portal one to it, in metres (<see cref="PortalKeepOff.TouchMetres"/> is the portal's own).</summary>
     private const float AtTheGoalMetres = 1.5f;
@@ -46,15 +49,29 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
     /// <summary>A walk: its goals one after another, each from where the one before ended, and the portal it goes out by.</summary>
     private sealed record Way(string Name, uint From, Vector3 At, IReadOnlyList<(QuestStep Step, IReadOnlySet<uint> Keys)> Goals, TravelEdge? Out, IReadOnlySet<uint> KeysOut);
 
-    public static TheoryData<string> Names() => [.. AllNames()];
+    /// <summary>Every way at the first level; those of the two dungeons with drops and a jump at the last one too.</summary>
+    public static TheoryData<string, int> Names()
+    {
+        var rows = new TheoryData<string, int>();
+        foreach (var name in AllNames())
+        {
+            rows.Add(name, 25);
+            if (name.StartsWith("The Carved Cave", StringComparison.Ordinal) || name.StartsWith("The Halls", StringComparison.Ordinal))
+            {
+                rows.Add(name, 59);
+            }
+        }
+
+        return rows;
+    }
 
     internal static IEnumerable<string> AllNames() => Ways().Select(w => w.Name);
 
     [RequiresDatsTheory]
     [MemberData(nameof(Names))]
-    public void His_body_walks_it(string name)
+    public void His_body_walks_it(string name, int level)
     {
-        foreach (var (leg, walk) in Walk(fixture.Dats, sql, name))
+        foreach (var (leg, walk) in Walk(fixture.Dats, sql, name, Sheets[level]))
         {
             output.WriteLine(Line(leg, walk));
             Assert.True(walk.Touched || (walk.State == NavRunState.Arrived && walk.LeftMetres <= AtTheGoalMetres), Line(leg, walk));
@@ -67,14 +84,14 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
         $"{leg}: {(walk.Touched ? "touched" : walk.State?.ToString() ?? "none")} {walk.WalkedMetres:0} m in {walk.SimSeconds:0} s, rungs {walk.Rungs}, refused {walk.ConfirmFailures}, doors used {walk.DoorsUsed.Count} opened {walk.DoorsOpened} unlocked [{string.Join(" ", walk.DoorsUnlocked.Select(d => d.ToString("X8", CultureInfo.InvariantCulture)))}], left {walk.LeftMetres:0.0} m, end 0x{walk.EndCellId:X8} ({walk.End.Origin.X:0.0},{walk.End.Origin.Y:0.0},{walk.End.Origin.Z:0.0}) {walk.Reason} {string.Join("; ", walk.RefusedWhy)}");
 
     /// <summary>The walks of the way named <paramref name="name"/>, each from where the one before ended; it stops at the first that does not arrive.</summary>
-    internal static IEnumerable<(string Leg, OfflineWalkResult Walk)> Walk(DatSet dats, MapWorldFixture sql, string name)
+    internal static IEnumerable<(string Leg, OfflineWalkResult Walk)> Walk(DatSet dats, MapWorldFixture sql, string name, (int Run, int Jump, int Health) sheet)
     {
         var way = Ways().Single(w => w.Name == name);
         var at = Landed(dats, way.From, way.At);
         foreach (var (step, keys) in way.Goals)
         {
             var place = step.Place!;
-            var walk = Walk(dats, sql, step.What, at, NavGoal.ToPoint(new NavPoint(place.Cell & 0xFFFF0000u, place.Point!.Value), place.Cell), null, keys);
+            var walk = Walk(dats, sql, step.What, at, NavGoal.ToPoint(new NavPoint(place.Cell & 0xFFFF0000u, place.Point!.Value), place.Cell), null, keys, sheet);
             yield return (step.What, walk);
             if (walk.State != NavRunState.Arrived)
             {
@@ -87,11 +104,11 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
         if (way.Out is { } edge)
         {
             var portal = new NavPoint(edge.Cell & 0xFFFF0000u, edge.Origin);
-            yield return (edge.Key, Walk(dats, sql, edge.Key, at, NavGoal.ToPoint(portal, edge.Cell), portal, way.KeysOut));
+            yield return (edge.Key, Walk(dats, sql, edge.Key, at, NavGoal.ToPoint(portal, edge.Cell), portal, way.KeysOut, sheet));
         }
     }
 
-    private static OfflineWalkResult Walk(DatSet dats, MapWorldFixture sql, string name, CellFrame from, NavGoal goal, NavPoint? touch, IReadOnlySet<uint> keys)
+    private static OfflineWalkResult Walk(DatSet dats, MapWorldFixture sql, string name, CellFrame from, NavGoal goal, NavPoint? touch, IReadOnlySet<uint> keys, (int Run, int Jump, int Health) sheet)
     {
         var (geometry, animations, builder, _) = Of(dats);
         var locked = QuestCatalog.LockedDoors(CharacterRole.Fighter);
@@ -99,9 +116,9 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
         var log = new RecordingLogSink();
         return new OfflineWalkRig(dats, geometry, animations, builder.Build, log).Walk(new OfflineWalkRequest(name, from, goal, 900)
         {
-            RunSkill = RunSkill,
-            JumpSkill = JumpSkill,
-            PilotHealth = Health,
+            RunSkill = sheet.Run,
+            JumpSkill = sheet.Jump,
+            PilotHealth = sheet.Health,
             Placed = (sql.World ?? throw new InvalidOperationException("the pinned world SQL is not on this machine")).Placed,
             Keys = door => locked.TryGetValue(door, out var l) && l.Key is { } k && keys.Contains(k.Wcid) ? k.Wcid : null,
             TouchAt = touch,
@@ -110,7 +127,7 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
             {
                 var planner = new JourneyLegPlanner(dats);
                 var source = planner.SourceFor(from.CellId, to, map);
-                planner.GiveDungeonLegs(source, from.CellId, to, () => (RunSkill, JumpSkill), log, "walk");
+                planner.GiveDungeonLegs(source, from.CellId, to, () => (sheet.Run, sheet.Jump), log, "walk", CharacterRole.Fighter.JumpsSills);
                 planner.ShutLockedDoors(source, locked, k => keys.Contains(k.Wcid), _ => false);
                 return source;
             },

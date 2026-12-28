@@ -30,6 +30,9 @@ public sealed class DungeonLegs(DatSet dats, CellStructureLibrary? structures = 
     /// <summary>The clock that times the search for the log line alone; null leaves it untimed (the session layer reads no ambient clock).</summary>
     public TimeProvider? Clock { get; init; }
 
+    /// <inheritdoc cref="DatSpotWorld.SillJumps" />
+    public bool SillJumps { get; init; }
+
     private string Took(long? started) =>
         started is { } s ? string.Create(CultureInfo.InvariantCulture, $"{(long)Clock!.GetElapsedTime(s).TotalMilliseconds} ms") : "untimed";
 
@@ -192,6 +195,6 @@ public sealed class DungeonLegs(DatSet dats, CellStructureLibrary? structures = 
         _collision = new LandblockCollisionBuilder(dats, Geometry, cells);
         var player = DatSpotWorld.PlayerBody(dats, Geometry) ?? throw new InvalidOperationException("TODO(dungeon-legs-body): the human Setup does not load, so no body proves a dungeon's legs");
         var bolt = DatSpotWorld.WidestBolt(dats, Geometry) ?? throw new InvalidOperationException("TODO(dungeon-legs-body): no bolt Setup loads for the maps' world");
-        return new DatSpotWorld(dats, Geometry, _animations, cells, c => _collision.Build(c), player, bolt) { SillJumps = true };
+        return new DatSpotWorld(dats, Geometry, _animations, cells, c => _collision.Build(c), player, bolt) { SillJumps = SillJumps };
     }
 }

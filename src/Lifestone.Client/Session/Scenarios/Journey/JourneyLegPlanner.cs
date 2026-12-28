@@ -382,6 +382,7 @@ public sealed class JourneyLegPlanner
     public bool GivesDungeonLegs { get; init; } = true;
 
     private Grounds.Maps.DungeonLegs? _dungeonLegs;
+    private Grounds.Maps.DungeonLegs? _dungeonLegsWithSills;
     private Grounds.BuildingCells? _buildings;
     private Lifestone.Data.CharacterCreation.SkillTableData? _skillTable;
 
@@ -400,7 +401,7 @@ public sealed class JourneyLegPlanner
     public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category);
+        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category, session.State.Policy.Role.JumpsSills);
     }
 
     /// <summary>Her Run and Jump now, buffs counted (the session's <see cref="QualitiesWeenie"/> over the dats' SkillTable rows, as the runner's body reads them); 0 for a skill not read yet.</summary>
@@ -418,7 +419,8 @@ public sealed class JourneyLegPlanner
     /// <param name="her">Her Run and Jump, buffs counted.</param>
     /// <param name="log">The log, for the legs' line when they are worked out.</param>
     /// <param name="category">The log category.</param>
-    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category)
+    /// <param name="sillJumps">Whether the legs hold the jumps from sill to sill (<see cref="Mage.CharacterRole.JumpsSills"/>).</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category, bool sillJumps = false)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(log);
@@ -440,7 +442,7 @@ public sealed class JourneyLegPlanner
             return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"TODO(dungeon-legs-skills): her Run ({run}) and Jump ({jump}) are not read yet, so the dungeon's legs are not given to this walk");
         }
 
-        var legs = _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
+        var legs = sillJumps ? _dungeonLegsWithSills ??= new Grounds.Maps.DungeonLegs(dats, _structures) { SillJumps = true } : _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
         var landblock = (ushort)(toCell >> 16);
         indoors.Rooms.LegSource = () =>
         {
