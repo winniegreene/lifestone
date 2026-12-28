@@ -71,6 +71,7 @@ public sealed record CharacterRole
         TakesSwords = false,
         CastersWanted = GearFloor.CastersWanted,
         CastsInTheField = true,
+        AsksAgainWithoutGround = false,
         HomeByCommand = false,
         PullRest = null,
         Remedies = null,
@@ -110,6 +111,7 @@ public sealed record CharacterRole
         TakesSwords = true,
         CastersWanted = 1,
         CastsInTheField = false,
+        AsksAgainWithoutGround = true,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
         // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 19.0 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina in 5.6 s and 3.23 come back every 5 s, 157 an hour.
@@ -186,6 +188,12 @@ public sealed record CharacterRole
     /// <c>CheckWeaponCollision</c> 1878-2055 @95ef426d). For a buff pass his hands swap (<see cref="Fighter.CasterSwap"/>), where nothing can reach him.
     /// </summary>
     public required bool CastsInTheField { get; init; }
+
+    /// <summary>
+    /// True when a wait at home with no safe ground asks the bot and its own lines again from time to time. A swordsman's safe grounds hang on lines that run out while he waits, so without them
+    /// no later assessment finds him one. A war mage only waits for the next assessment.
+    /// </summary>
+    public required bool AsksAgainWithoutGround { get; init; }
 
     /// <summary>
     /// True when its way home is the /lifestone command, which asks for no skill, no mana and no component (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d); false when it casts Lifestone Recall.

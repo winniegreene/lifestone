@@ -359,6 +359,30 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.NotNull(side.At(view, 1627, 4).Choice);
     }
 
+    /// <summary>The last half minute holds a blow or two, whose luck is not his pace: what a kill takes is worked out from the creature's own data, whatever they gave.</summary>
+    [RequiresDatsTheory]
+    [InlineData(1)]
+    [InlineData(300)]
+    public void The_luck_of_his_last_blows_does_not_change_what_a_kill_takes(uint damage)
+    {
+        var (rig, view, guard) = Him(35, staminaRanks: true);
+        var name = Bestiary.Find(1629)!.Identity.Name;
+        rig.Meets(First, 1629, name, 5);
+        _ = BlowLog.Of(view);
+        guard.Sample(view, view.Clock.Now);
+        double Kill() => guard.Coming(view, view.Clock.Now, First, 5, heard: false, "it stands there")!.Value.KillSeconds!.Value;
+        var before = Kill();
+        for (var blow = 0; blow < 3; blow++)
+        {
+            rig.Passes(2.5);
+            rig.Lands(name, damage);
+            guard.Sample(view, view.Clock.Now);
+        }
+
+        Assert.InRange(before, 1, 60);
+        Assert.Equal(before, Kill(), before / 10); // that three of three landed is read; what they gave is not
+    }
+
     private sealed class View(SwingRig rig, DatSet dats) : IGameSessionView
     {
         public GameState State => rig.State;

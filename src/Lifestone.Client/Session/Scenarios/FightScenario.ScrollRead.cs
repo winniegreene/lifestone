@@ -76,7 +76,7 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            if (ScrollKeepRule.OutsideKit(info) is { } outside)
+            if (ScrollKeepRule.OutsideKit(info, state.Policy.Role) is { } outside)
             {
                 if (_readUnreadable.Add((guid, outside)))
                 {

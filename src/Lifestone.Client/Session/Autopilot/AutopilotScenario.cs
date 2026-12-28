@@ -2365,6 +2365,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                             audit.Kit = "trip";
                             Notice(audit, $"a starter focus is lost ({FociWords(lost)}): a trip to {_ground.Home.Town} first to replace it");
                             audit.Note($"made a trip to {_ground.Home.Town} to replace a lost focus");
+                            _plainTripFor = PlainTripFor.Focus;
                             return BeginRun(AutopilotState.Trip, TripSpec(forced: true), "audit: a starter focus is lost (" + FociWords(lost) + ")");
                         }
 
@@ -2420,6 +2421,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         HandOverKitLine($"stale: {what}: the trip");
                         Notice(audit, $"a supply trip is due ({what}): a trip to {_ground.Home.Town} first");
                         audit.Note(SupplyTripNote); // the trip's end replaces it when the counters made no trip (TripEnded)
+                        _plainTripFor = kit.FloorShort is not null && !stockDue ? PlainTripFor.Caster : PlainTripFor.Counters;
                         return BeginRun(AutopilotState.Trip, TripSpec(forced: kit.FloorShort is not null && !stockDue), "audit: supplies short (" + what + ")");
                     }
 

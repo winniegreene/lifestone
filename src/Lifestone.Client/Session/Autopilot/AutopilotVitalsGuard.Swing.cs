@@ -40,22 +40,22 @@ internal sealed partial class AutopilotVitalsGuard
     // His pace against a kind; null for a role that casts its attack
     private SwingPace? Pace(IGameSessionView session, uint wcid) => Swings(session) ? SwingSide?.Pace(session, wcid, session.Clock.Now) : null;
 
-    // The damage a second on a kind: the measured one once there is one, else the derived one in words
+    // The damage a second on a kind: the measured one once there is one, else the derived one in words. For one who swings the derived one goes first: the half minute measured holds a blow or two, whose luck would double or halve it
     private bool AgainstKind(IGameSessionView session, double clock, uint wcid, string kind, double chance, out double perSecond, out string derived)
     {
         derived = string.Empty;
-        if (_kills.TryAgainst(clock, kind, chance, out perSecond))
+        if (!Swings(session) && _kills.TryAgainst(clock, kind, chance, out perSecond))
         {
             return true;
         }
 
-        if (!DerivedAgainst(session, wcid, kind, chance, clock, out perSecond, out derived))
+        if (DerivedAgainst(session, wcid, kind, chance, clock, out perSecond, out derived))
         {
-            return false;
+            derived = "; " + derived;
+            return true;
         }
 
-        derived = "; " + derived;
-        return true;
+        return Swings(session) && _kills.TryAgainst(clock, kind, chance, out perSecond);
     }
 
     // What the attacks of a creature take of his stamina and do to him once it is gone; nothing for a role that casts its attack

@@ -197,6 +197,9 @@ internal sealed class SwingRig
 
     public void Passes(double seconds) => _h.Time.Advance(TimeSpan.FromSeconds(seconds));
 
+    /// <summary>A blow of his lands.</summary>
+    public void Lands(string on, uint damage) => _h.Bus.Publish(new CombatEvent(CombatEventKind.AttackLanded, on, 1, damage, 0.1, false, 0, false, 0, string.Empty));
+
     /// <summary>An item the server describes: a melee weapon, or a piece of armour, which a shield is, by the parts it covers.</summary>
     public void Has(uint guid, string name, int burden, bool armour = false, uint covers = 0)
     {

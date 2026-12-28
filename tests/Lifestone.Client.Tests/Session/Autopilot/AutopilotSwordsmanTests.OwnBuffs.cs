@@ -288,6 +288,25 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.False(autopilot.RebuffWaits);
     }
 
+    /// <summary>A spell learned in the field owes a pass. While a creature stands so near that his hands may not be emptied, the fight is not stopped for it: it would only start again.</summary>
+    [Fact]
+    public void A_learned_spell_stops_no_fight_while_his_pass_cannot_begin()
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: false);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 400));
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        w.Run(autopilot, a => a.State == AutopilotState.Fight, 6000, _ => hands.Pump());
+        PassAtRestTests.Creature(w, 22);
+        w.Trip.Vendor.State.Self.Spellbook.Learn(60001); // a spell of none of his lines
+        var until = w.Now + 130; // the owed pass is asked again once a minute
+        w.Run(autopilot, _ => w.Now >= until, 6000, _ => hands.Pump());
+
+        Assert.DoesNotContain(w.Lines, l => l.Contains("stop asked (pass-owed)", StringComparison.Ordinal));
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+    }
+
     /// <summary>His book and the spell table hold his lines, his pack what a cast burns, his mana is full, and what stands on his gear is known: a pass has something to cast.</summary>
     private static void HasLinesToCast(ApWorld w, HandsServer hands)
     {

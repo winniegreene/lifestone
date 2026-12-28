@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Vitals;
@@ -76,6 +77,10 @@ public sealed class FieldHealTests
             Assert.Equal((rested.Heal, rested.CastSeconds + RemedyTimes.Drink(CombatModes.Melee).Whole), (pick.Kit.Heal, pick.Kit.CastSeconds));
             Assert.EndsWith("so a drink of stamina goes before it", pick.Words, StringComparison.Ordinal);
         }
+
+        var worth = pick.Use is null ? default : pick.StaminaFirst || pick.Use.Value.IsKit ? pick.Kit : pick.Drink; // what the race counts: the kit that comes after the drink of stamina, not that drink
+        Assert.Equal(pick.Use is null ? (0, 0, false) : (HealPick.Sustained(in worth), worth.CastSeconds, true), AutopilotVitalsGuard.Priced(in pick));
+        Assert.False(FieldHeal.Choose(held, At(20, 60, Hits(perSecond, 5), stamina) with { KeepsStamina = attacked, KitFloor = 1.01 }, Tonic).StaminaFirst); // for a kit that fails too often it is not drunk
     }
 
     [Fact]
@@ -166,6 +171,7 @@ public sealed class FieldHealTests
         Assert.Equal((8, 20), (both.Uses, both.From));
         Assert.Equal(((3 * kit.Gift) + (5 * drink.Gift)) / 8, both.Gift, 9);
         Assert.Equal(((3 * kit.Seconds) + (5 * drink.Seconds)) / 8, both.Seconds, 9);
+        Assert.Equal((1, 0, 3 * kit.Gift / (8 * both.Gift)), (kit.KitShare, drink.KitShare, both.KitShare));
         Assert.Equal(default, Stock(r => r));
 
         static HealStock Stock(Func<FieldHealRig, FieldHealRig> holds)

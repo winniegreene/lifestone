@@ -45,6 +45,39 @@ public sealed partial class ResupplyStationTests
         Assert.All(new[] { SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers }, s => Assert.False(home.Logged($"buy {s.Name}") || home.Logged($"bought {s.Name}")));
     }
 
+    /// <summary>He has no wand and the purse does not pay for one: the trip goes on, and a sale pays for his healing kits first and then for the wand. The same purse stops a mage's trip.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_town_trip_without_a_wand_sells_first_and_buys_it_from_the_sale(bool loot)
+    {
+        var home = new Home("holtburg-outskirts", 100, held: _ => 0);
+        home.Vendor.State.Policy = Policies.Swordsman();
+        home.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: 100));
+        var hands = new HandsServer(home.Vendor.R);
+        hands.Give(HandItem.TrainingDirk);
+        hands.Give(HandItem.RoundShield);
+        IReadOnlyList<uint> kept = loot ? [home.Own("Peridot", 9_301, GemType, 58_302)] : [];
+
+        var status = home.Stations.Run(home.Start(new ResupplyOptions(true, () => kept, Gear: true)), 900, pump: () =>
+        {
+            home.Shops.Pump();
+            hands.Pump();
+        });
+
+        var lines = home.Lines.ToList();
+        var town = string.Join("\n", lines);
+        Assert.True(status == ScenarioStatus.Succeeded, town);
+        Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+        var wand = GearFloor.CheapestCaster(home.Ground)!.Value;
+        Assert.True(wand.Ware.Price > 100);
+        Assert.True(home.Logged($"the purse 100 is short of the {wand.Ware.Name}'s {wand.Ware.Price} at {wand.Vendor.Name} (the trip goes on: he fights with a weapon"), town);
+        Assert.Equal(loot ? 1 : 0, GearInventory.CountOf(home.Vendor.State, [], wand.Ware.Wcid));
+        var bought = lines.FindIndex(l => l.Contains($"{wand.Ware.Name} ({wand.Ware.Price}) is bought at", StringComparison.Ordinal));
+        Assert.Equal(loot, bought >= 0);
+        Assert.True(!loot || lines.FindIndex(l => l.Contains("Healing Kit", StringComparison.Ordinal) && l.Contains(" is bought at", StringComparison.Ordinal)) < bought, town);
+    }
+
     /// <summary>What keeps his weapon and shield out of his hands costs him neither: only the spare he would not wield is sold.</summary>
     [Theory]
     [InlineData(EmptyHands.Refused)]

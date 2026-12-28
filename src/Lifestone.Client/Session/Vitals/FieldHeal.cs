@@ -136,7 +136,10 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     public long Restored { get; private set; }
 
     /// <summary>True when a use that gives <paramref name="gift"/> leaves him some of his stamina. At none every attack lands, and that takes more than the next uses give back (docs/hazzard.md, "How he stays alive").</summary>
-    public static bool Spares(double stamina, double gift) => stamina - (gift * StaminaShare) >= 1;
+    public static bool Spares(double stamina, double gift) => stamina >= StaminaKept(gift);
+
+    /// <summary>The least stamina for a use that gives <paramref name="gift"/>.</summary>
+    public static double StaminaKept(double gift) => (gift * StaminaShare) + 1;
 
     /// <summary>The kit's candidate at <paramref name="i"/>: ACE's chance, the mean of its roll, and its motion's length.</summary>
     public static HealCandidate Kit(in Remedy kit, in FieldHealInput i)
@@ -155,7 +158,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>
     /// Which one to use. Of the kits, the one that heals the most a second and leaves him some stamina under attack. Of the drinks, the biggest that is not wasted in part, or the smallest when every one is. Between them the drink goes when no kit heals him, when the next hit
     /// kills or when he would not live through the kit's motion; but not where only the kit lifts him over the next hit. A kit that waits for stamina has a drink of stamina go first, where he lives through its motion: with none left every
-    /// attack on him lands, and a drink of health gives less than that takes.
+    /// attack on him lands, and a pack then takes more than a drink of health gives.
     /// </summary>
     /// <param name="held">The health kits and drinks held.</param>
     /// <param name="i">What is read of him.</param>
@@ -282,7 +285,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
     private static HealStock Stock(List<Remedy> held, in FieldHealInput input)
     {
-        var (uses, gift, seconds) = (0, 0.0, 0.0);
+        var (uses, gift, seconds, kits) = (0, 0.0, 0.0, 0.0);
         foreach (var it in held)
         {
             var one = it.IsKit ? Kit(in it, in input) : Drink(in it, in input);
@@ -290,10 +293,11 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             if (given > 0)
             {
                 (uses, gift, seconds) = (uses + it.Left, gift + (it.Left * given), seconds + (it.Left * one.CastSeconds));
+                kits += it.IsKit ? it.Left * given : 0;
             }
         }
 
-        return uses > 0 ? new HealStock(uses, gift / uses, seconds / uses, input.Health) : default;
+        return uses > 0 ? new HealStock(uses, gift / uses, seconds / uses, input.Health) { KitShare = kits / gift } : default;
     }
 
     /// <summary>The seconds until the kit or the drink he would use now gives something back; 0 with nothing to use.</summary>

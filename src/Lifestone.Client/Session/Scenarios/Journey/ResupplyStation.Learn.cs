@@ -312,7 +312,7 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            var verdict = LadderLoader.For(S.State).KeepVerdict(scroll, lines, book, q, Context.Spells); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
+            var verdict = LadderLoader.For(S.State).KeepVerdict(scroll, lines, book, q, Context.Spells, S.State.Policy.Role); // M6 sprint: every unknown scroll she can read (the owner's rule of 2026-11-19)
             var level = verdict.Keep ? verdict.Level : null;
             var reason = verdict.Reason;
             if (level is null && CarriedScrolls.Judge(scroll, book, q, Context.Spells, out var carried, out var carriedWhy) is { } carriedRead)

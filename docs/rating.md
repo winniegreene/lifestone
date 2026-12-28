@@ -440,7 +440,7 @@ or not by a chance: a strike by the evade roll, a spell by the resist roll.
 Monster_Melee.cs:36-39), so over T seconds it makes `T / m + (1 + c) / 2` tries, m the mean seconds between two: the
 renewal count of a stream begun with an arrival. A fight's loss holds `(1 + c) / 2` tries at a try's mean for each
 creature beyond its damage a second times the fight's seconds. The simulator's fights begin the same way.
-`TODO(rating-first-hit)`: that counts the first hit as landing when its attack starts. ACE deals it at a frame of the
+That counts the first hit as landing when its attack starts. ACE deals it at a frame of the
 animation (`AttackTiming.HitDelaySeconds`), and an attack of several strikes deals them all. Only section 16 reads both.
 
 **Its pace** is `CreaturePace.Speed` on its Run skill, its motion table's run and its scale. **Its wake reach** is its
@@ -1740,7 +1740,8 @@ cycle. A pending replacement gets its turn before the old ground can block depar
 One who swings asks his stops at home again when none has found a ground for a whole interval
 (`FirstPickGate.HomeStopsDue`): the bot's if its round is due, and a pass if lines of his own are.
 The next assessment then weighs him with them. Each time is a warning in the log,
-`TODO(rating-no-ground)`, with his level and how often it was. A mage waits on without either.
+`TODO(rating-no-ground)`, with his level and how often it was. His safe grounds hang on lines that run out while he waits
+(`CharacterRole.AsksAgainWithoutGround`). A war mage only waits for the next assessment.
 
 A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
 (`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
@@ -2335,10 +2336,8 @@ sends him to no ground he needs it for:
   his fight does.
 - **The share they stand for** is read over the kill as it is without them (`TargetMagic.StandingInKill`), because a kill
   by a sword is long and they make it longer. For one creature that is the mean over the moment of its first cast. In a
-  pack a creature casts on itself while the others fall, so its kill is read at every place among theirs. The Bound
-  Crystal Golem (19426) falls to his Academy Dirk at 40 in 60.9 s, in 432.9 s with its Armor Self VI and Blade Protection
-  on it from the first second, and in 176.2 s with them cast at its own rate. The simulator plays none of these spells on
-  a creature, so its figure is the first (section 8).
+  pack a creature casts on itself while the others fall, so its kill is read at every place among theirs. The simulator
+  plays none of these spells on a creature, so its figure is the one without them (section 8).
 - **With no stamina** he swings without power, as his fight does. The fight counts it ("His fight"), not the kind's rating.
 
 **A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The
@@ -2393,9 +2392,8 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 - **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
 - **His round of a dungeon** is tried from his twelve best spots, and the best round is kept (`SpotHer.TourStarts`). It
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
-  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. Over 41 rounds
-  of his at 5, 12, 30 and 60 the best of twelve is 0.7 % under the best of every spot in the mean and 6 % at the most.
-  A mage's has one start.
+  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. A mage's
+  has one start.
 - **Not read:** what his kits cost, and that he runs out of them before the next stop in town.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily

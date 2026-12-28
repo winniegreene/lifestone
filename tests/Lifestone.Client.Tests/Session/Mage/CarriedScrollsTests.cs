@@ -156,6 +156,20 @@ public sealed class CarriedScrollsTests(DatSetFixture fixture) : IClassFixture<D
             Assert.True(spell.Power >= 300, name);
             Assert.Null(ScrollKeepRule.OutsideKit(spell));
             Assert.Equal(ScrollKeepKind.Keep, Evaluate(spell).Kind);
+            Assert.Null(ScrollKeepRule.OutsideKit(spell, CharacterRole.Fighter));
+        }
+
+        // one who fights with a weapon: his own buffs and heals alone, in both rules that carry a scroll
+        foreach (var name in new[] { "Fire Vulnerability Other I", "Weakness Other V", "Martyr's Hecatomb V", "Flame Bolt I", "Creature Enchantment Mastery Self I" })
+        {
+            var scroll = ScrollKeepRuleTests.Scroll(1, "Scroll of " + name, Named(name).Id);
+            Assert.Equal(ScrollKeepKind.NotInKit, ScrollKeepRule.Evaluate(scroll, [], book, q, 0.95, spells, CharacterRole.Fighter).Kind);
+            Assert.Null(CarriedScrolls.KeepReason(scroll, book, q, spells, CharacterRole.Fighter));
+        }
+
+        foreach (var line in CharacterRole.Fighter.Buffs.Lines.Where(l => !l.IsManaLine))
+        {
+            Assert.Null(ScrollKeepRule.OutsideKit(spells[line.Spells[0].Id], CharacterRole.Fighter));
         }
 
         // the loot caller: a corpse with an outside scroll and an own one, both priced high, so only the rule tells them apart

@@ -53,6 +53,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
 /// <param name="RebuffStronger">Of <paramref name="RebuffDue"/>, the lines that stand past the margin at a lower level than he casts now.</param>
 /// <param name="ChestSet">For the Pathwarden's chest: the armour the role takes there, or null for the mage's robe.</param>
+/// <param name="NoBank">True for a character that leaves nothing with the buff bot: its town stop only sells.</param>
+/// <param name="TripFor">What a trip that a start makes is for, when the counters do not call it.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -95,7 +97,22 @@ public readonly record struct PlainFacts(
     string? OwnPassWhy = null,
     CharacterRole? Role = null,
     int RebuffStronger = 0,
-    ArmourSet? ChestSet = null);
+    ArmourSet? ChestSet = null,
+    bool NoBank = false,
+    PlainTripFor TripFor = PlainTripFor.Counters);
+
+/// <summary>What a trip is for (<see cref="PlainFacts.TripFor"/>).</summary>
+public enum PlainTripFor
+{
+    /// <summary>What the counters say.</summary>
+    Counters,
+
+    /// <summary>A caster: she holds too few.</summary>
+    Caster,
+
+    /// <summary>A focus she began with and has no more.</summary>
+    Focus,
+}
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -166,7 +183,8 @@ public enum QuestPurpose
 /// <param name="BandFrom">For a ladder quest: the first level of its band.</param>
 /// <param name="BandBefore">For a ladder quest: the level its band ends before.</param>
 /// <param name="Early">For a ladder quest: taken one level under its band, before the walk out, because the quest's own levels admit her.</param>
-public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false)
+/// <param name="AgainSeconds">For a ladder quest that comes again: the seconds from one time to the next, or null for one done once.</param>
+public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false, int? AgainSeconds = null)
 {
     /// <summary>A reason that names its purpose only.</summary>
     /// <param name="purpose">Who called it.</param>
@@ -304,6 +322,8 @@ public static partial class AutopilotPlain
             {
                 var why = f.LearnSchool is { } school ? $"Ordered to buy every {school} spell she does not know yet."
                     : f.KillTripGoal is { } goal ? string.Create(CultureInfo.InvariantCulture, $"She reached the town trip goal of {goal:N0} {(goal == 1 ? "kill" : "kills")}.")
+                    : f.TripFor == PlainTripFor.Caster ? "To buy a wand, orb or staff to cast with."
+                    : f.TripFor == PlainTripFor.Focus ? "To replace a lost spell focus."
                     : TripReason(f.Trip, f.TripArgument, f.ErrandStock);
                 return new("On a trip to town.", why, (f.InGround ? $"Left {ground}: " : "Trip to town: ") + Lower(why));
             }
@@ -625,6 +645,22 @@ public static partial class AutopilotPlain
         };
     }
 
+    private static string HowOften(int? againSeconds)
+    {
+        if (againSeconds is not { } seconds)
+        {
+            return "done once on the way up";
+        }
+
+        var (count, unit) = seconds >= 86400 && seconds % 86400 == 0 ? (seconds / 86400, "day") : (seconds / 3600, "hour");
+        return count switch
+        {
+            0 => "done again whenever she can",
+            1 => $"done again every {unit}",
+            _ => string.Create(CultureInfo.InvariantCulture, $"done again every {count} {unit}s"),
+        };
+    }
+
     /// <summary>Why a quest runs, as one short sentence; <see cref="NotExplained"/> when its caller did not say.</summary>
     /// <param name="reason">The caller's reason.</param>
     public static string QuestWhy(QuestReason reason)
@@ -634,8 +670,8 @@ public static partial class AutopilotPlain
         {
             QuestPurpose.VillaWrit => string.Create(c, $"Two stones buy a Writ of Refuge, and writs buy {WritGoal(reason.WritGoal)}: {reason.WritsHeld} of {reason.WritsWanted} writs held."),
             QuestPurpose.Ladder when reason.Early && reason.BandFrom > 0 => string.Create(c, $"To save a walk: it opens at level {reason.BandFrom}, her next, and she can already take it, so she does it before heading out."),
-            QuestPurpose.Ladder when reason.BandFrom > 0 && reason.BandBefore > reason.BandFrom => string.Create(c, $"A quest for levels {reason.BandFrom} to {reason.BandBefore - 1}, done once on the way up."),
-            QuestPurpose.Ladder => "A quest for her level, done once on the way up.",
+            QuestPurpose.Ladder when reason.BandFrom > 0 && reason.BandBefore > reason.BandFrom => string.Create(c, $"A quest for levels {reason.BandFrom} to {reason.BandBefore - 1}, {HowOften(reason.AgainSeconds)}."),
+            QuestPurpose.Ladder => $"A quest for her level, {HowOften(reason.AgainSeconds)}.",
             QuestPurpose.Trophy => "To hand in a trophy she carries for its reward.",
             QuestPurpose.KillTask => reason.HandIn ? "To hand in a finished kill task." : "To take a kill task.",
             QuestPurpose.Order => Ordered,
@@ -994,9 +1030,10 @@ public static partial class AutopilotPlain
     /// <param name="what">The job in a player's words.</param>
     public static string StaysInTownFor(string what) => $"Staying in town after shopping: {what} starts here, so she does it before heading back out.";
 
-    /// <summary>A job that starts from town is called while she stands in town before her stop there: she sells and banks first, then starts it.</summary>
+    /// <summary>A job that starts from town is called while she stands in town before her stop there: she sells, banks if she has a bank, then starts it.</summary>
     /// <param name="what">The job in a player's words.</param>
-    public static string TownStopFirst(string what) => $"In town before heading out: she sells and banks first, then {what}.";
+    /// <param name="banks">False for a character that leaves nothing with the buff bot.</param>
+    public static string TownStopFirst(string what, bool banks = true) => $"In town before heading out: she sells {(banks ? "and banks " : "")}first, then {what}.";
 
     /// <summary>An objective failed and is set aside: the why first, then when she tries again, from the live clock.</summary>
     /// <param name="what">The objective in a player's words.</param>
@@ -1447,7 +1484,7 @@ public static partial class AutopilotPlain
         : f.UrgentRecall ? "She needs to get back to town right away."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."
         : f.StopPending ? "The run is ending."
-        : f.ErrandAfterHome is { } errand ? $"To sell and bank first, then {errand}."
+        : f.ErrandAfterHome is { } errand ? $"To sell {(f.NoBank ? "" : "and bank ")}first, then {errand}."
         : f.Trip is not null ? TripReason(f.Trip)
         : "To start from town.";
 
