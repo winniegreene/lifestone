@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
@@ -48,6 +49,12 @@ public sealed record DoraBuildPlan(CharacterBuild Build, int Level, long TotalXp
     public IReadOnlyDictionary<(MageStatKind Kind, uint Id), uint>? Spent { get; init; }
 
     /// <summary>
+    /// For a copy, the skills the source had specialized by a warden's gem (<see cref="MageTemplate.ClimberCreationPlan.ByGem"/>). The build uses the same gem on them, before their raises: ACE then takes the same credits and counts the
+    /// ranks of the same experience on the specialized list.
+    /// </summary>
+    public IReadOnlyList<GemLine> Gems { get; init; } = [];
+
+    /// <summary>
     /// For a load, each item of the character file in the order the load builds them (<see cref="DoraCopySheet.Items"/>): made by the mod's <c>item build</c> from its rows and put where the file had it, and worn or wielded in
     /// the same slot when the file wore it. Empty for her own build.
     /// </summary>
@@ -56,7 +63,7 @@ public sealed record DoraBuildPlan(CharacterBuild Build, int Level, long TotalXp
     /// <summary>The plan in one line, for the log.</summary>
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience{(Copy is { } copy ? $"; a copy of {copy.Name} (0x{copy.Guid:X8}): {Built.Count} items built from the file's rows ({Built.Count(i => i.Place == CharacterItemPlace.Worn)} worn: {string.Join(", ", Built.Where(i => i.Place == CharacterItemPlace.Worn).Select(i => $"{i.Name} at 0x{i.Slot:X}"))})" : string.Empty)}; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}; "
+        $"dora build: '{Build.Name}' ({Build.StartLine}) at level {Level}: {TotalXp:N0} experience{(Copy is { } copy ? $"; a copy of {copy.Name} (0x{copy.Guid:X8}): {Built.Count} items built from the file's rows ({Built.Count(i => i.Place == CharacterItemPlace.Worn)} worn: {string.Join(", ", Built.Where(i => i.Place == CharacterItemPlace.Worn).Select(i => $"{i.Name} at 0x{i.Slot:X}"))})" : string.Empty)}; trains {(Train.Count == 0 ? "nothing" : string.Join(", ", Train.Select(t => $"{MageTemplate.SkillName(t.Skill)} ({t.Cost})")))}{string.Concat(Gems.Select(g => $"; {g.Words()} by its warden's gem"))}; "
         + $"raises {string.Join(", ", Raises.Select(r => $"{r.Name} {r.Ranks}"))}; {Spells.Count} spells; outfit {string.Join(", ", Outfit.Select(i => $"{i.Wcid} ({i.What})"))}; supplies by the ground '{GroundKey}': {string.Join(", ", Items.Select(i => $"{i.Count} x {i.Wcid} ({i.What})"))}");
 }
 
@@ -64,7 +71,8 @@ public sealed record DoraBuildPlan(CharacterBuild Build, int Level, long TotalXp
 /// <param name="Ranks">The ranks raised.</param>
 /// <param name="Spent">The experience spent on them.</param>
 /// <param name="Untrained">True for a skill under trained.</param>
-public readonly record struct DoraStat(int Ranks, uint Spent, bool Untrained);
+/// <param name="Specialised">True for a skill over trained.</param>
+public readonly record struct DoraStat(int Ranks, uint Spent, bool Untrained, bool Specialised = false);
 
 /// <summary>One item Dora holds.</summary>
 /// <param name="Guid">The item.</param>
@@ -99,7 +107,8 @@ public readonly record struct DoraHeld(uint Guid, uint Wcid, int Stack, uint Val
 /// What her pack clear removes before her supply fit (<see cref="DoraBuild.ClearOf"/>, the lines that go), in order; null until her pack has been read by the pack rules, which the step asks for by <see cref="DoraStepKind.Sort"/>.
 /// </param>
 /// <param name="Built">For a load, each item built this run: the file's guid of the item to the built one's.</param>
-public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null, IReadOnlyDictionary<uint, uint>? Built = null);
+/// <param name="GemAsked">The skill whose gem has asked its question, open now or answered by this build, or 0: the gem is not used a second time while her class is on its way.</param>
+public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null, IReadOnlyDictionary<uint, uint>? Built = null, uint GemAsked = 0);
 
 /// <summary>One item of her main pack or side packs as her pack clear reads it.</summary>
 /// <param name="Guid">The item.</param>
@@ -140,6 +149,12 @@ public enum DoraStepKind
 
     /// <summary>Train the skill <see cref="DoraStep.Id"/> for <see cref="DoraStep.Amount"/> credits.</summary>
     Train,
+
+    /// <summary>Use the gem <see cref="DoraStep.Item"/> that specializes the skill <see cref="DoraStep.Id"/>: the server asks before it takes the credits.</summary>
+    UseGem,
+
+    /// <summary>Answer yes to the question of the gem of the skill <see cref="DoraStep.Id"/>.</summary>
+    AnswerGem,
 
     /// <summary>Spend <see cref="DoraStep.Amount"/> on <see cref="DoraStep.Raise"/>.</summary>
     Raise,
@@ -296,6 +311,35 @@ public static class DoraBuildSteps
             return her.Credits < line.Cost
                 ? new(DoraStepKind.Fault, string.Create(c, $"training {MageTemplate.SkillName(line.Skill)} costs {line.Cost} credits and she holds {her.Credits} at level {her.Level}"))
                 : new(DoraStepKind.Train, string.Create(c, $"train {MageTemplate.SkillName(line.Skill)} for {line.Cost} of her {her.Credits} credits"), line.Cost, Id: line.Skill);
+        }
+
+        foreach (var gem in plan.Gems)
+        {
+            var name = MageTemplate.SkillName(gem.Skill);
+            if (!her.Stats.TryGetValue((MageStatKind.Skill, gem.Skill), out var skill) || SpecializeSkills.Rows.FirstOrDefault(r => r.Skill == gem.Skill)?.Gem is not { Wcid: { } wcid } stone)
+            {
+                return new(DoraStepKind.Fault, $"{name} is to be specialized by a gem, and her description lacks the skill or {SpecializeSkills.Source} its warden");
+            }
+
+            if (skill.Specialised)
+            {
+                continue;
+            }
+
+            if (her.GemAsked == gem.Skill)
+            {
+                return new(DoraStepKind.AnswerGem, string.Create(c, $"answer yes: {name} specialized for {gem.Cost} credits"), gem.Cost, Id: gem.Skill);
+            }
+
+            if (skill.Untrained || her.Credits < gem.Cost)
+            {
+                return new(DoraStepKind.Fault, string.Create(c, $"{name}'s gem asks for the skill trained and {gem.Cost} credits: it is {(skill.Untrained ? "untrained" : "trained")} and she holds {her.Credits} at level {her.Level}"));
+            }
+
+            var held = her.Held.FirstOrDefault(h => h.Wcid == wcid);
+            return held.Guid == 0
+                ? new(DoraStepKind.Spawn, string.Create(c, $"item {wcid} ({stone.Name}): holds 0 of 1, asks 1"), 1, Id: wcid)
+                : new(DoraStepKind.UseGem, string.Create(c, $"use {stone.Name} ({wcid}, 0x{held.Guid:X8})"), Id: gem.Skill, Item: held.Guid);
         }
 
         foreach (var r in plan.Raises)
@@ -547,6 +591,11 @@ public static class DoraBuildSteps
             if (her.Stats.TryGetValue((r.Kind, r.Id), out var stat) && stat.Ranks > r.Ranks)
             {
                 return string.Create(c, $"she has {r.Name} at {stat.Ranks} ranks, above the build's {r.Ranks}");
+            }
+
+            if (stat.Specialised && !r.Specialized)
+            {
+                return $"she has {r.Name} specialized, which the build has trained";
             }
 
             // After her buff pass a skill gains experience by use (ACE Proficiency.OnSuccessUse, Player_Magic.cs:587 for Mana Conversion on each cast): hers, as her played experience is; ranks stay strict.

@@ -72,7 +72,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         var build = DoraCopy.BuildOf(source, role);
         var table = XpTableData.Load(dats);
         var ground = DoraBuild.GroundFor(table, ladder, build, level, creation);
-        DoraCopy.Plan(source, creation, DoraOrder.AttributeCredits(dats), ground.Key, role); // its refusals: a source no load can build is not grown
+        var gems = DoraCopy.Plan(source, creation, DoraOrder.AttributeCredits(dats), ground.Key, role).Gems; // and its refusals: a source no load can build is not grown
 
         var trained = source.Skills.Where(s => s.Class >= HeadlessCharacter.TrainedSkill).Select(s => s.Id).ToHashSet();
         // Not the shield, as ArmourBuffLedger.PiecesCharged: it lies in the pack while the wand is in the hand.
@@ -96,7 +96,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         }
 
         bool Knows(string line, int at) => ScrivenerCatalog.Default.LineSpells(line).FirstOrDefault(s => s.Level == at) is { } spell && book.Knows(spell.SpellId);
-        GrownBuild At(int l) => BuildGrowth.Grow(table, ladder, build, l, creation, strength, Knows, trained.Contains, bot, prices);
+        GrownBuild At(int l) => BuildGrowth.Grow(table, ladder, build, l, creation, strength, Knows, trained.Contains, bot, prices, id => gems.Any(g => g.Skill == id));
 
         // A spell is learned at the end of the level that calls for it, so a level's ranks are bought on the book of the level before, as the level-up's spend buys them.
         var learned = new List<(uint, int)>();
@@ -104,7 +104,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         for (var l = 1; ; l++)
         {
             grown = At(l);
-            foreach (var spell in Due(ladder, role, bot, book, build, grown, creation))
+            foreach (var spell in Due(ladder, role, bot, book, build, grown))
             {
                 if (book.Learn(spell))
                 {
@@ -126,6 +126,12 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
                 : string.Create(CultureInfo.InvariantCulture, $"level {level} is under {source.Name}'s trained skills: {role.Title}'s credits train {DoraCopy.SkillName(id)} from level {from} on"));
         }
 
+        if (gems.FirstOrDefault(g => grown.Creation.ClassOf(g.Skill) != HeadlessCharacter.SpecializedSkill) is { } gem)
+        {
+            var from = Enumerable.Range(level, ladder.TopLevel - level + 1).First(l => At(l).Creation.ClassOf(gem.Skill) == HeadlessCharacter.SpecializedSkill);
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"level {level} is under {source.Name}'s specialised {DoraCopy.SkillName(gem.Skill)}: {role.Title}'s credits pay its gem from level {from} on"));
+        }
+
         if (DoraBuild.AcademyFault(table, level, (long)grown.TotalXp) is { } early)
         {
             throw new ArgumentException(early);
@@ -136,20 +142,20 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
     }
 
     /// <summary>The scrolls the learn plan calls a trip for at the grown level (<see cref="LearnNeedKind.Due"/>), in the ground its rung plays.</summary>
-    private static List<uint> Due(Ladder ladder, CharacterRole role, BuffBotProfile? bot, Spellbook book, CharacterBuild build, GrownBuild grown, MageTemplate.ClimberCreationPlan creation)
+    private static List<uint> Due(Ladder ladder, CharacterRole role, BuffBotProfile? bot, Spellbook book, CharacterBuild build, GrownBuild grown)
     {
         if (ladder.Rungs.FirstOrDefault(r => r.Band.Holds(grown.Level)) is not { } rung || ScrivenerLearnPlan.PlayedGround(rung) is not { } key || GroundCatalog.TryGet(key) is not { } ground)
         {
             return [];
         }
 
-        var q = BuildGrowth.Known(BuildGrowth.Qualities(build, grown.Level, grown.TotalXp, grown.Plan, creation, grown.Trained));
+        var q = BuildGrowth.Known(BuildGrowth.Qualities(build, grown.Level, grown.TotalXp, grown.Plan, grown.Creation, grown.Trained));
         return [.. ladder.LearnNeeds(ground, rung, q, book, ScrivenerCatalog.Default, bot, role: role).Where(n => n.Kind == LearnNeedKind.Due).Select(n => n.Spell!.SpellId)];
     }
 
     /// <summary>
     /// The sheet at the plan's ranks, as ACE would save it. A skill the creation trains holds its free ranks at least, and the server counts their price as spent though they never came off the experience earned
-    /// (<see cref="SpendSplit.CreationRanks"/>), so what is unspent is the experience earned and those prices less everything spent.
+    /// (<see cref="SpendSplit.CreationRanks"/>), so what is unspent is the experience earned and those prices less everything spent. A gem keeps the experience spent and counts its ranks on the specialised list.
     /// </summary>
     private static DoraCopySheet SheetOf(XpTableData table, DoraCopySheet source, CharacterBuild build, GrownBuild grown, MageTemplate.ClimberCreationPlan creation, IReadOnlyList<uint> spells)
     {
@@ -157,18 +163,18 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         DoraCopyStat SkillAt(DoraCopyStat s)
         {
             var created = creation.ClassOf(s.Id) ?? (MageTemplate.CreationTrained.Contains(s.Id) ? HeadlessCharacter.TrainedSkill : null as uint?);
-            var cls = created ?? (grown.Trained.Contains(s.Id) ? HeadlessCharacter.TrainedSkill : s.Class);
+            var cls = grown.Creation.ClassOf(s.Id) ?? created ?? (grown.Trained.Contains(s.Id) ? HeadlessCharacter.TrainedSkill : s.Class);
             if (cls < HeadlessCharacter.TrainedSkill)
             {
                 return s;
             }
 
             var specialised = cls == HeadlessCharacter.SpecializedSkill;
-            var given = created == HeadlessCharacter.TrainedSkill ? SpendSplit.CreationRanks : 0;
+            var given = table.TrainedSkillXpList[created == HeadlessCharacter.TrainedSkill ? SpendSplit.CreationRanks : 0];
             var list = specialised ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
-            var ranks = Math.Max(given, grown.RanksOf(MageStatKind.Skill, s.Id));
-            free += list[given];
-            return new DoraCopyStat(s.Id, specialised ? SpellPlan.SpecializedInitLevel : 0, ranks, list[ranks], cls);
+            var ranks = Math.Max(list.TakeWhile(xp => xp <= given).Count() - 1, grown.RanksOf(MageStatKind.Skill, s.Id));
+            free += given;
+            return new DoraCopyStat(s.Id, specialised ? SpellPlan.SpecializedInitLevel : 0, ranks, Math.Max(given, list[ranks]), cls);
         }
 
         DoraCopyStat StatAt(DoraCopyStat s, MageStatKind kind, IReadOnlyList<uint> list) => s with { Ranks = grown.RanksOf(kind, s.Id), Spent = list[grown.RanksOf(kind, s.Id)] };

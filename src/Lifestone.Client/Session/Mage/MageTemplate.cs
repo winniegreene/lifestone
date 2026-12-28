@@ -641,6 +641,18 @@ public static class MageTemplate
         /// <summary>The class a skill is created with, or null when the plan buys none (it keeps the heritage's).</summary>
         public uint? ClassOf(uint skill) => Paid.FirstOrDefault(p => p.Skill == skill)?.Class;
 
+        /// <summary>The plan of a character who has used <paramref name="gem"/>: the skill counts as one the creation specialized, at its trained cost and the gem's.</summary>
+        public ClimberCreationPlan AfterGem(GemLine gem)
+        {
+            ArgumentNullException.ThrowIfNull(gem);
+            var trained = Paid.FirstOrDefault(p => p.Skill == gem.Skill)?.Cost ?? Unpaid.First(u => u.Skill == gem.Skill && u.WantedClass == HeadlessCharacter.TrainedSkill).Cost;
+            return this with
+            {
+                Paid = [.. Paid.Where(p => p.Skill != gem.Skill), new ClimberPick(gem.Skill, HeadlessCharacter.SpecializedSkill, trained + gem.Cost)],
+                ByGem = [.. ByGem.Where(g => g.Skill != gem.Skill)],
+            };
+        }
+
         /// <summary>
         /// The loud lines: one per skill or class the credits cannot pay for at creation; empty when nothing is left.
         /// The trained lines are <see cref="SkillCreditPlan.OrderOf"/>'s order, trained from the levels' credits at each
