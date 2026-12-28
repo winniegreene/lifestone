@@ -1076,15 +1076,18 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 ## His goals
 
 **Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
-a quest is for"). He is given 38 of the 43 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
-level. His steps are walks, talks, uses, gifts, answers, pick-ups and fights: no spell, no roll and no lock. Two of the files are his
-ladder's first steps, the way out of the Academy and the Pathwarden chest ("Where he climbs"). The others are these:
+a quest is for"). He is given 39 of the 44 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
+level. His steps are walks, talks, uses, gifts, answers, pick-ups and fights, and for his sword a purchase, combines with one
+roll and the way home by command: no spell and no lock. Two of the files are his ladder's first steps, the way out of the
+Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 
 | Quest | How it starts | His levels |
 |---|---|---|
 | Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
 | Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
 | Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
+| The Atlan Sword ("The Atlan Sword" below) | by himself, once | 60 to 125 |
+| The Smoldering Stone for a wand or a sword | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
 | The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
 | The four Minor Stones | for the villa (`villa`, on) | any |
@@ -1098,9 +1101,6 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | The Whispering Blade, Blue Aetheria, Chasing Oswald, Sir Bellas's gem, Yellow Aetheria | by an order | from 5, 75, 90, 125 and 150 |
 | The full Academy route, a skill downgrade | by an order | any |
 
-The Smoldering Stone has a ladder band from 75, for the quest of the Atlan Wand. No quest of his takes the stone, so he does
-not fetch it by himself.
-
 The words are those of the `[Quests]` section in his settings file, which can say another for each. **A start keeps the file
 he has, and its words win over this table:** a quest it holds at `command` waits for an order. The launcher's line `settings
 file: kept` names what differs from the first file. Only a start that makes him again (`-Recreate`) writes the file anew, and
@@ -1113,20 +1113,47 @@ rule cannot read there what they ask. They are proved with the war mage alone an
 
 - The Atlan Wand: its reward asks for War Magic, which he never trains.
 - Burun History, the Diamond Heart trade, Lady Aerfalle and the Repaired Shadow Stone: one of their steps is a recall by
-  spell, and he casts no spell in the field.
+  spell, and he casts no spell in the field. A recall that is only the way home can be the command for him, where its file
+  says so (`home`, session.md section 58): the sword's two are.
 
 **What a reward asks is bought.** An errand of his ladder that names the skill its reward asks makes it a goal of his
-experience ([session.md](session.md) section 131). A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT
-`weenie_properties_int` types 158 to 160 of 46091). By level 60 his own spend has 323 under the bot's `sword` round. With an
-errand from 60 that names the sword it has 326 (`WieldSpendTests`). A roll in an errand is a goal too: Alchemy is trained when
-the errand asks for it, and with the errand from 60 the chance against a difficulty of 150 is 0.93 at 62.
+experience ([session.md](session.md) section 131). His Atlan Sword asks for 325 raw Heavy Weapons (SELECT
+`weenie_properties_int` types 158 to 160 of 46094). By level 60 his own spend has 323 under the bot's `sword` round, and 326
+with the sword's errand ahead (`WieldSpendTests`). A roll in an errand is a goal too: Alchemy is trained when the errand asks
+for it, at 60 for the sword.
 
 **The level stop can wait for his sword.** `-Finish sword` on `tools\climb.ps1`, or `finish = sword` in his settings file,
 holds the stop until the errand that makes the Atlan Sword is done ([session.md](session.md) section 213). `all` names it with
-the villa and the turn-ins. `wand` is a mage's word and is refused by name. No quest file makes the sword yet, so until one
-does the run says at its start that it cannot finish it, and stops at its level.
+the villa and the turn-ins. `wand` is a mage's word and is refused by name.
 
-## His goals
+### The Atlan Sword
+
+The Minor Smoldering Atlan Sword (46094) is the wand's job with another glyph, two other recipes and a check of Heavy Weapons
+(`atlan-sword.json`, `AtlanSwordTests`). The file takes the wand's walks, combines and stone fetch as they stand. It deals 52
+fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it in 1.4 s and to the Sword of Lost Light in 5.4,
+37.0 M experience an hour of swinging against 18.0 (`fight-sim matchup 1629`, the build at 62, Superior Shield).
+
+- **The hunt** is for 16 Pyreal Motes on the Nubilous Golems of the Crater Caves, one in 25 corpses (`weenie_properties_create_list`,
+  0.04): 400 corpses on average. Its line prices it with the weapon his hands take there (`SwingHunt`). The golem takes 0.1 of
+  a slash, a thrust and a blow, none of fire, 0.85 of cold, 0.8 of acid and all of lightning (`weenie_properties_float` 64 to
+  70). So the hours are the weapon's (`fight-sim matchup 23082` at 60; no walk, heal or loot in them):
+
+  | In his hand | A golem falls in | 400 corpses |
+  |---|---|---|
+  | a sword of fire | never | never |
+  | Academy Dirk | 122.2 s | 13.6 h |
+  | Sword of Lost Light | 90.1 s | 10.0 h |
+  | Frost Takuba | 16.1 s | 1.8 h |
+
+  With a sword of fire in his hand he takes the dirk for it. A sword of cold stays in his pack there: the Cursed Wisps
+  between the golems take none.
+- **The last combine rolls Alchemy against 150,** and a lost roll burns the 16 motes: the errand starts again at the hunt. He
+  raises Alchemy to the point where one more rank costs more than the lost rolls it saves (`RollWorth`, session.md section
+  131). With 6.87 M experience an hour given up and 170 Alchemy at rank 0, that is 249 (chance 0.951) for 299,911 experience
+  when a set takes 1.8 h, and 265 (0.969) for 890,401 when it takes 10.
+- **The errand waits for his skill,** as the wand's does. One already under way, or ordered, goes on without it: the made
+  sword then stays in his pack, where no sale takes it (every quest's done item is kept), and the panel says why. Once his
+  base Heavy Weapons is 325 his hands take it between two fights, on any ground where it fells the creatures fastest.
 
 ### The villa beside Qwinnie's
 
