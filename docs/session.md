@@ -4270,16 +4270,19 @@ A step that fails after the done evidence was seen (the reply, the item: `DoneBe
 
 `QuestSpecializeTests` holds the quest, `SkillGemErrandTests` the call and the give-up, `CharacterRoleTests` the plan at 31, 32 and 33, and `TownNetworkWalkDatTests` the way.
 
-**A hostile in the lane** (`QuestStepLeg.Lane.cs`). A quest walk the walker refuses with `npc-in-lane:0x<guid>`, where the guid is a living
-hostile creature (`HostileCreatureFeed.IsHostile`; a fight-back left it standing, so it is a body on the plan, section 196.5), is not a
-failed walk. She fights it as a travel leg fights one in her way (docs/autopilot-rules.md, "Travel legs"): the walk's fight-back, one line
-before (`walk fight-back N: check before: the walk to ... is blocked by '<name>' 0x<guid>, a hostile creature standing where the plan cannot
-go round`), the creature handed to the skirmish as a pull's waker is, then the same walk again. Each creature is fought once a walk, at most
-`Skirmish.MaxWalkFightBacks` (8) a walk. One the fight left standing, because it stands past a drop or out of range, is no body on this
-walk's plans any more and refuses no drop or jump of it (`WalkAwareness.RunPast`): she meets it on the way. The walk up to it, for a role that swings, goes round no creature an earlier
-fight left standing: those that wait behind a closed door would keep him from the door. A peaceful NPC in the lane keeps the walker's wait and the step-away recovery. The HUD's story says
+**A hostile in the lane** (`LaneRead.cs`, `QuestStepLeg.Lane.cs`, `TravelLegLane.cs`). A walk the walker refuses with
+`npc-in-lane:0x<guid>`, where the guid is a living hostile creature (`HostileCreatureFeed.IsHostile`; a fight-back left it standing, so it is
+a body on the plan, section 196.5), is not a failed walk, whether a quest's step or a travel leg asked for it: a trip, a hop's way to its
+portal, the way home. Nor is a walk whose next drop or jump is refused with `leg-in-a-fight`, because a creature within the reach of a defence
+has its start in its awareness; it need not have attacked yet. She fights the creature (docs/autopilot-rules.md, "Travel legs"): one line
+before (`check before: the walk to ... is blocked by '<name>' 0x<guid>, a hostile creature ...`), the creature handed to the skirmish as a
+pull's waker is, then the same walk again. `LaneRead.HostileInLane` reads the refusal for every walk: each creature is fought once a walk, at
+most `Skirmish.FightBackCap` of them (8, or her settings file's `fight_back_cap`). One the fight left standing, because it stands past a drop
+or out of range, is no body on this walk's plans any more and refuses no drop or jump of it (`WalkAwareness.RunPast`): she meets it on the
+way. The walk up to it, for a role that swings, goes round no creature an earlier fight left standing: those that wait behind a closed door
+would keep him from the door. A peaceful NPC in the lane keeps the walker's wait and the recovery after it. The HUD's story says
 `AutopilotPlain.FightsInTheWay` ("A Drudge Sneaker stood in the only way to the Greenmire Cheese: fighting it, then walking on.").
-`QuestWalkFightBackTests` holds both.
+`QuestWalkFightBackTests`, `RungChangeTests` and `SwingFightBackTests` hold it for both characters.
 
 **A quest walk stopped again and again** (`QuestStepLeg.TravelFightingBack`). Its stops by attackers and by her own pulls are judged as a
 travel leg's are (`Vitals.WalkStops`, docs/autopilot-rules.md "Held back while winning is not stuck"): by the ground she gains on the walk's

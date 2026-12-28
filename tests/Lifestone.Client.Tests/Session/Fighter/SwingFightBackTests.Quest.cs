@@ -118,26 +118,37 @@ public sealed partial class SwingFightBackTests
         Assert.DoesNotContain(rig.Sends, s => s.Type is GameActionTypes.CastTargetedSpell or GameActionTypes.CastUntargetedSpell);
     }
 
-    [Fact]
-    public void A_creature_in_the_lane_is_fought_and_the_same_walk_goes_on()
+    /// <summary>
+    /// The creature has not attacked. It stands where the walk cannot go round it, or its awareness covers the start of a jump (live 2026-12-28 19:03:04 UTC, the shaft of the Carved Cave on the way to a portal). The refusal names it.
+    /// </summary>
+    [Theory]
+    [InlineData(Host.Trip, false)]
+    [InlineData(Host.Trip, true)]
+    [InlineData(Host.Quest, false)]
+    [InlineData(Host.Quest, true)]
+    public void A_creature_in_the_lane_is_fought_and_the_same_walk_goes_on(Host host, bool jump)
     {
-        using var rig = On(r => WalkQuest(r.Floors(30)), r =>
+        using var rig = On(host, r =>
         {
             Slave(r, First, 6);
-            r.Road.Refuses = walk => walk.Destination.Location.Name == "the far end" && r.Lives(First) ? $"npc-in-lane:0x{First:X8}" : null;
+            r.Road.Refuses = walk => walk.Destination.Location.Name != "the far end" || !r.Lives(First) ? null
+                : jump ? $"leg-in-a-fight: the RunningJump sill-jump 0x018F0227>0x018F0235: creature 0x{First:X8} stands 6.0 m from her, inside its awareness (25.2 m): no jump is taken in a fight"
+                : $"npc-in-lane:0x{First:X8}";
         });
 
-        Plays(rig, Host.Quest);
+        Plays(rig, host);
 
         Assert.Equal(1, rig.Kills);
-        Assert.True(rig.Logged("walk fight-back 1: check before: the walk to the far end is blocked by 'Tusker Slave'"), rig.Tail(60));
+        Assert.True(rig.Logged("check before: the walk to the far end is blocked by 'Tusker Slave'"), rig.Tail(60));
     }
 
     /// <summary>It stands past a drop (the Halls of the Lost Light, 0x01CE0164 from 0x01CE019E), and no walk leads up to it: its body is off the plans of the same walk, and he meets it on the way.</summary>
-    [Fact]
-    public void A_creature_in_the_lane_past_a_drop_is_no_body_on_the_same_walk()
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void A_creature_in_the_lane_past_a_drop_is_no_body_on_the_same_walk(Host host)
     {
-        using var rig = On(r => WalkQuest(r.Floors(30)), r =>
+        using var rig = On(host, r =>
         {
             Slave(r, First, 20);
             var board = r.Session.State.Objects.WalkAwareness;
@@ -146,10 +157,23 @@ public sealed partial class SwingFightBackTests
                 : board.IsKeptClear(First) ? $"npc-in-lane:0x{First:X8}" : null;
         });
 
-        Plays(rig, Host.Quest);
+        Plays(rig, host);
 
-        Assert.True(rig.Logged("walk fight-back 1: 'Tusker Slave'"), rig.Tail(60));
-        Assert.True(rig.Logged("still stands (the fight left it): its body is off this walk's plans"), rig.Tail(60));
+        Assert.True(rig.Logged("'Tusker Slave' 0x80001001 still stands (the fight left it): its body is off this walk's plans"), rig.Tail(60));
+    }
+
+    [Fact]
+    public void A_trip_tells_that_a_creature_stands_in_the_way()
+    {
+        using var rig = On(Host.Trip, r =>
+        {
+            Slave(r, First, 6);
+            r.Road.Refuses = walk => walk.Destination.Location.Name == "the far end" && r.Lives(First) ? $"npc-in-lane:0x{First:X8}" : null;
+        });
+
+        Until(rig, () => rig.Swings > 0);
+
+        Assert.StartsWith("A Tusker Slave stands in the way: ", Told(rig), StringComparison.Ordinal);
     }
 
     /// <summary>The player reads why he stops for a creature that never attacked him.</summary>

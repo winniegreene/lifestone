@@ -65,7 +65,7 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     string ISkirmishHost.NewTarget(uint guid, string name) => PublishTarget(guid, name);
 
-    Autopilot.FightCause ISkirmishHost.StopsFor(uint guid) => _wake?.IsPullMember(guid) == true ? Autopilot.FightCause.InTheWay : Autopilot.FightCause.Attacked;
+    Autopilot.FightCause ISkirmishHost.StopsFor(uint guid) => guid == _laneTarget || _wake?.IsPullMember(guid) == true ? Autopilot.FightCause.InTheWay : Autopilot.FightCause.Attacked;
 
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
 

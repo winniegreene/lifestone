@@ -376,10 +376,10 @@ public sealed class QuestWalkFightBackTests
     [Fact]
     public void The_lane_failure_names_the_body_that_stands_in_it()
     {
-        Assert.Equal(Sneaker, QuestStepLeg.LaneBlockerIn(LaneFailure(Sneaker)));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("door-closed-timeout: door 0x7860204D did not open"));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("no path: npc-in-lane:0x12"));
-        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn(null));
+        Assert.Equal(Sneaker, LaneRead.LaneBlockerIn(LaneFailure(Sneaker)));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn("door-closed-timeout: door 0x7860204D did not open"));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn("no path: npc-in-lane:0x12"));
+        Assert.Equal(0u, LaneRead.LaneBlockerIn(null));
     }
 
     /// <summary>

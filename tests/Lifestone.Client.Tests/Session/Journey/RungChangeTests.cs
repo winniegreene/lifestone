@@ -1113,6 +1113,40 @@ public sealed partial class RungChangeTests
         Assert.Single(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A creature that has not attacked her stands in the only way to a portal's front, or too near for a jump of that walk: the refusal names it, she fights it and the hop goes on. One no fight reaches is off the plans of the same
+    /// walk; a peaceful one is the walker's to wait for, and the hop ends on the refusal.
+    /// </summary>
+    [Theory]
+    [InlineData("npc-in-lane:0x80001950: disc 1.16 m stands where the plan cannot go round", 10f, "is dead")]
+    [InlineData("leg-in-a-fight: the RunningJump sill-jump 0x018F0227>0x018F0235: creature 0x80001950 stands 7.9 m from her, inside its awareness (25.2 m): no jump is taken in a fight", 10f, "is dead")]
+    [InlineData("npc-in-lane:0x80001950: disc 1.16 m stands where the plan cannot go round", 90f, "still stands (the fight left it): its body is off this walk's plans")]
+    public void A_creature_in_the_lane_of_a_hops_walk_is_fought_and_the_hop_goes_on(string refusal, float metres, string end)
+    {
+        var t = HopRig();
+        var refused = false;
+        t.Travel.Refuse = r =>
+        {
+            if (refused || r.Destination.Name != "holtburg-to-network-front")
+            {
+                return null;
+            }
+
+            refused = true;
+            t.Bystander(Reaver, "Jungle Reaver", metres);
+            return "run 'journey-cell-46' plan 2 rung 0: " + refusal;
+        };
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Single(t.Lines("lane: check before: the walk to holtburg-to-network-front is blocked by 'Jungle Reaver' 0x80001950, a hostile creature ("));
+        Assert.Single(t.Lines("lane: 'Jungle Reaver' 0x80001950 " + end));
+        Assert.Single(t.Lines("fight-back 1 on the hop leg ended; the walk to holtburg-to-network-front is planned again from 0x"));
+        Assert.Equal(2, t.Travel.Requests.Count(r => r.Destination.Name == "holtburg-to-network-front"));
+        Assert.Equal(end == "is dead" ? 1 : 0, t.Events.Count(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)));
+    }
+
     /// <summary>M6 8 G: the stop's reason does not outlive the walk: attacked with the front point reached, the next walk has nowhere to go and the hop goes on after one fight-back (not eight and a retreat).</summary>
     [Fact]
     public void A_fight_back_that_ends_on_the_front_point_does_not_read_the_old_stop_again()

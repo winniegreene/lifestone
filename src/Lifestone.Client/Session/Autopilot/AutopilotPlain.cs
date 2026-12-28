@@ -1207,13 +1207,15 @@ public static partial class AutopilotPlain
             ? "Out of mana in a fight, with no potion to drink and nothing attacking her: lying down until she can cast again, then fighting on."
             : "Out of mana in a fight, with no potion to drink and nothing attacking her: resting on her feet until she can cast again, then fighting on.";
 
-    /// <summary>A hostile creature stands where a quest's walk cannot go round it: she fights it, then walks on.</summary>
+    /// <summary>A hostile creature stands where a walk cannot go round it, or too near for its next jump: she fights it, then walks on.</summary>
     /// <param name="creature">The creature's name.</param>
-    /// <param name="walk">The walk in a player's words ("to the Greenmire Cheese").</param>
-    public static string FightsInTheWay(string creature, string walk)
+    /// <param name="walk">The walk in a player's words ("to the Greenmire Cheese"), or null for one with no name a player knows.</param>
+    public static string FightsInTheWay(string creature, string? walk = null)
     {
-        var to = walk.StartsWith("to ", StringComparison.Ordinal) || walk.StartsWith("back to ", StringComparison.Ordinal) ? walk : "to " + walk;
-        return $"A {creature} stood in the only way {to}: fighting it, then walking on.";
+        var to = walk is null ? string.Empty
+            : walk.StartsWith("to ", StringComparison.Ordinal) || walk.StartsWith("back to ", StringComparison.Ordinal) ? " " + walk
+            : " to " + walk;
+        return $"{Upper(Article(creature))} stood in the only way{to}: fighting it, then walking on.";
     }
 
     /// <summary>A quest's fight is over and she takes what is worth carrying from the corpse of what she killed.</summary>

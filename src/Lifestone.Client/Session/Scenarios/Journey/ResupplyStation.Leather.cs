@@ -296,7 +296,7 @@ public sealed partial class ResupplyRun
         }
 
         _leatherUnreached = unreachable;
-        return QuestStepLeg.LaneBlockerIn(unreachable) != 0;
+        return LaneRead.LaneBlockerIn(unreachable) != 0;
     }
 
     private bool IsWorn(uint guid) => S.State.Self.Inventory.Contains(guid) && S.State.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;

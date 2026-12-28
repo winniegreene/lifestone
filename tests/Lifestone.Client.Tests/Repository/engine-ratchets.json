@@ -184,12 +184,12 @@
     "src/Lifestone.Client/Session/Scenarios/RunPastReader.cs": 1
   },
   "LaneHostile": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/LaneRead.cs": 1
   },
   "LaneHostile.asks": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Lane.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Leather.cs": 1
+    "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.Leather.cs": 1,
+    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
   },
   "QuestWalkHold": {},
   "QuestWalkHold.asks": {

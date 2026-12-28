@@ -244,6 +244,7 @@ internal abstract partial class TravelLeg
         var (danceStops, afterDance) = (0, false); // M6 the dance before running on (rule b): the walk's stops for an owed dance, and whether the last stop was one
         var afterReroute = false; // the last stop asked for another way round a group (no fight; counted with the dance's stops)
         _walkStops.Clear(); // M6 14 the crowded passage: this walk's stops by attackers, judged by progress (WalkStops)
+        BeginLane();
         for (var walk = 0; ; walk++)
         {
             var travelMark = TravelMark;
@@ -298,6 +299,22 @@ internal abstract partial class TravelLeg
                 yield break;
             }
 
+            if (failure is not null && !TeleportSince(travelMark) && !StopsForNone() && LaneRead.HostileInLane(S, failure, _laneFought) is var inLane and not 0)
+            {
+                foreach (var h in FightInLane(inLane, failure, leg, label, life, retreating, takenInto))
+                {
+                    yield return h;
+                }
+
+                if (EndsAfterFight(leg, label, retreating))
+                {
+                    yield break;
+                }
+
+                afterDance = false;
+                continue;
+            }
+
             if (failure is not null)
             {
                 if (walk > 0 && !replanned && !TeleportSince(travelMark))
@@ -313,7 +330,7 @@ internal abstract partial class TravelLeg
 
             if (WalkInterrupted is not { } stopped)
             {
-                if (!door || retreating || Context.Facts.RunOnly is not null || WalkStandsDown() || DoorStops() is not { } onHer)
+                if (!door || retreating || StopsForNone() || DoorStops() is not { } onHer)
                 {
                     yield break; // at the point
                 }
@@ -372,19 +389,29 @@ internal abstract partial class TravelLeg
                 yield return h;
             }
 
-            if (_walkEnded)
+            if (EndsAfterFight(leg, label, retreating))
             {
                 yield break;
             }
-
-            if (!retreating && ArrivedInside() is { } carried)
-            {
-                Log($"arrived: fight-back {FoughtBack} on the {leg} leg ended and the walk to {label} ends: {carried}");
-                yield break;
-            }
-
-            Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg ended; the walk to {label} is planned again from {CellWord(S.State.Self.Position)}"));
         }
+    }
+
+    /// <summary>True when a fight on the walk ended it (<see cref="_walkEnded"/>), or left her inside the ground she walks to; else the walk is planned again.</summary>
+    private bool EndsAfterFight(string leg, string label, bool retreating)
+    {
+        if (_walkEnded)
+        {
+            return true;
+        }
+
+        if (!retreating && ArrivedInside() is { } carried)
+        {
+            Log($"arrived: fight-back {FoughtBack} on the {leg} leg ended and the walk to {label} ends: {carried}");
+            return true;
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg ended; the walk to {label} is planned again from {CellWord(S.State.Self.Position)}"));
+        return false;
     }
 
     /// <summary>
@@ -943,6 +970,11 @@ internal abstract partial class TravelLeg
             (guid, name, metres) = (wakerGuid, wakerName, wakerMetres); // the pull's next target: its waker while it sleeps (beyond the as-they-come reach too), then each member chasing her
         }
 
+        if (guid == 0 && LaneTarget(skip, out var laneGuid, out var laneName, out var laneMetres))
+        {
+            (guid, name, metres) = (laneGuid, laneName, laneMetres);
+        }
+
         return guid != 0;
     }
 
@@ -1127,6 +1159,9 @@ internal abstract partial class TravelLeg
 
         return atDoor ? DoorStops() : RunPastStops() ?? WakeReachStops() ?? DanceStopsWalk();
     }
+
+    /// <summary>True on a road that stops for nobody (the run-only road), or while <see cref="WalkStandsDown"/>.</summary>
+    private bool StopsForNone() => Context.Facts.RunOnly is not null || WalkStandsDown();
 
     /// <summary>M6 8 G: true when no attacker stops a walk, by design (see the file's summary): the body is not present (a portal hop in flight, a teleport under way), or its health reads 0 (a death not yet handled).</summary>
     private bool WalkStandsDown() =>

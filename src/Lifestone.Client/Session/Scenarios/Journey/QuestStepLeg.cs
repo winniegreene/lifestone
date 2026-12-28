@@ -1157,7 +1157,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         try
         {
             var fights = 0;
-            var lane = 0;
             var stops = new List<Vitals.WalkStop>();
             var goal = request.Destination.Location.Global;
             // Disposing a stopped travel leg clears its published path. Keep
@@ -1180,7 +1179,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 if (fights > 0 && finished is null)
                     foreach (var h in AfterWalkFight()) yield return h;
                 var blocker = 0u;
-                foreach (var h in TravelTo(request, what, optional: true, StopOnAttacker, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                foreach (var h in TravelTo(request, what, optional: true, StopOnAttacker, recovers: failure => (blocker = LaneRead.HostileInLane(S, failure, _laneFought)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 
                 if (ended)
                 {
@@ -1192,7 +1191,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     foreach (var h in FightInLane(blocker, what, fights)) { yield return h; }
 
                     fights++;
-                    lane++;
                     continue;
                 }
 
