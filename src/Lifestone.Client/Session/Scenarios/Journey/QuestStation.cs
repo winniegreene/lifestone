@@ -2216,7 +2216,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     }
 
     /// <summary>
-    /// The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>, M6 14 errand lapse). A fight that was
+    /// The ground fight as a sub-run through the station's seam, its verdict logged; <see cref="UntilMet"/> reads its <c>until=</c> field. While it runs it is shown (<see cref="SubFight"/>). A fight that was
     /// paused (<see cref="PauseFight"/>) goes on after the station it was paused for, unless <paramref name="complete"/> says the step has what it fights for.
     /// </summary>
     private IEnumerable<ActionHandle?> Fight(StationSpec spec, HuntingGround ground, Func<bool> complete)
@@ -2276,7 +2276,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     }
 
     /// <inheritdoc />
-    /// <remarks>M6 14 errand lapse: the hunt-until's and the kill's fight while it runs (the factory's den fight wraps a <see cref="FightScenario"/>).</remarks>
+    /// <remarks>The hunt-until's and the kill's fight while it runs (the factory's den fight wraps a <see cref="FightScenario"/>).</remarks>
     public IStoppableFight? SubFight => _subFightRun is { } run ? (run as IStationInner)?.Scenario as IStoppableFight ?? run as IStoppableFight : null;
 
     /// <summary>True when the last sub-run fight's verdict said <c>until=met</c>.</summary>
