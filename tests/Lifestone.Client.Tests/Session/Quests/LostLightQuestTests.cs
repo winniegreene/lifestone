@@ -1,11 +1,18 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Tests;
+using Lifestone.Net.Types;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Quests;
@@ -14,7 +21,17 @@ namespace Lifestone.Client.Tests.Session.Quests;
 public sealed class LostLightQuestTests
 {
     private const string Key = "sword-of-lost-light";
-    private const uint Shield = 1457;
+    private const uint Corpse = 0x80009001, Shield = 1457, Sword = 24598;
+
+    // SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (24598, 1457) AND type IN (1, 5, 9, 19, 28, 44, 47, 48, 49, 353); their spells: weenie_properties_spell_book
+    private static readonly HandItem LostLight = new("Sword of Lost Light", Sword, 0x1, EquipMask.MeleeWeapon, 450, Damage: 22, Time: 30, Skill: 44)
+    {
+        Value = 9800,
+        Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 },
+        Spells = [1590, 1603, 1614, 1624],
+    };
+
+    private static readonly HandItem Superior = new("Superior Shield", Shield, 0x2, EquipMask.Shield, 450, ArmorLevel: 120) { Value = 3000, Spells = [247, 421, 1484] };
 
     private static Quest Quest => QuestCatalog.Get(Key);
 
@@ -84,22 +101,68 @@ public sealed class LostLightQuestTests
         Assert.Equal(Fetches[lost].Go.Place!.Cell, rig.Travel.Requests[0].Destination.Location.Position.CellId);
     }
 
-    [Fact]
-    public void The_shield_is_taken_from_the_guardian_he_has_killed()
+    /// <summary>
+    /// The end: from the corpse of the Guardian he has killed, the shield and the sword one after the other, and each goes to his hands at once. The dirk is in the hand until the sword takes its place, and stays in the packs, since his
+    /// own dirk is never sold (<see cref="RoleHands.Keeps"/>); the swings are worked out with the sword.
+    /// </summary>
+    [RequiresDatsFact]
+    public void What_the_guardian_carried_ends_in_his_hands()
     {
-        var rig = AtTheGuardian(held: Fetches.Count - 1);
-        rig.Corpse(0x80009001, "Guardian of the Lost Light", 2);
-        rig.OnOpen[0x80009001] = () =>
-        {
-            rig.ChestItem(0x80009002, Shield, "Superior Shield", 0x80009001);
-            rig.ChestOpens(0x80009001, 0x80009002);
-        };
+        var rig = AtTheGuardian(held: Fetches.Count - 2);
+        rig.R.H.Describe(SwordsmanSheet.Description(level: 35));
+        var hands = new HandsServer(rig.R);
+        var dirk = hands.Wear(HandItem.AcademyDirk);
+        var round = hands.Wear(HandItem.RoundShield);
+        rig.Corpse(Corpse, "Guardian of the Lost Light", 2);
+        var on = new List<(uint Guid, HandItem Item)> { (hands.Give(LostLight, Corpse), LostLight), (hands.Give(Superior, Corpse), Superior) };
+        rig.OnOpen[Corpse] = () => rig.ChestOpens(Corpse, [.. on.Where(i => !rig.Session.State.Self.Inventory.Contains(i.Guid)).Select(i => i.Guid)]);
+        var held = new List<string>();
         var run = Start(rig);
-        StepUntil(rig, run, () => Held(rig, Shield));
+        var status = ScenarioStatus.Running;
+        for (var end = rig.Now + 300; status == ScenarioStatus.Running && rig.Now < end;)
+        {
+            status = rig.Turn(run, pump: hands.Pump);
+            if (held.LastOrDefault() != hands.Hands)
+            {
+                held.Add(hands.Hands);
+            }
+        }
 
-        Assert.True(Held(rig, Shield), string.Join("\n", rig.R.H.Log.Lines.TakeLast(25)));
-        Assert.Single(rig.Lines("lies dead"));
-        Assert.Empty(rig.Lines("waiting up to"));
+        var state = rig.Session.State;
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join("\n", rig.R.H.Log.Lines.TakeLast(40)));
+        Assert.Equal(["Academy Dirk + Round Shield", "Academy Dirk", "Academy Dirk + Superior Shield", "Superior Shield", "Sword of Lost Light + Superior Shield"], held);
+        Assert.Equal(2, rig.Lines("lies dead").Count);
+        Assert.Contains(dirk, RoleHands.Keeps(state).Keys);
+        Assert.DoesNotContain(round, RoleHands.Keeps(state).Keys);
+        using var dats = DatSet.Open();
+        Assert.Equal("Sword of Lost Light", SwingSheetLive.Of(state, SkillTableData.Load(dats)).Sheet!.Weapon.Name);
+    }
+
+    /// <summary>With no slot free the shield and the sword each take the place of the cheapest thing he would sell, and no key goes for them.</summary>
+    [Fact]
+    public void A_full_pack_makes_room_for_what_the_guardian_carried()
+    {
+        var rig = AtTheGuardian(held: Fetches.Count - 2);
+        for (var i = 0u; i < 102 - (uint)(Fetches.Count - 2); i++)
+        {
+            rig.ValuedItem(0x80001000 + i, 9000 + i, "Gem " + i, 0x800, 500 + i, 1); // the lowest value is the first
+        }
+
+        rig.Corpse(Corpse, "Guardian of the Lost Light", 2);
+        rig.OnOpen[Corpse] = () =>
+        {
+            foreach (var (wcid, name) in new[] { (Shield, "Superior Shield"), (Sword, "Sword of Lost Light") }.Where(t => !Held(rig, t.Item1)))
+            {
+                rig.ChestItem(Corpse + wcid, wcid, name, Corpse);
+            }
+
+            rig.ChestOpens(Corpse, [.. new[] { Shield, Sword }.Where(w => !Held(rig, w)).Select(w => Corpse + w)]);
+        };
+        var status = StepUntil(rig, Start(rig), () => false, maxSeconds: 300);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join("\n", rig.R.H.Log.Lines.TakeLast(40)));
+        Assert.True(Held(rig, Shield) && Held(rig, Sword));
+        Assert.Equal(["drop:80001000", "drop:80001001"], rig.Events.Where(e => e.StartsWith("drop:", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -114,6 +177,28 @@ public sealed class LostLightQuestTests
         Assert.InRange(rig.Now - began, 480, 600);
         Assert.NotEmpty(rig.Lines("pick-up:creature-away"));
     }
+
+    /// <summary>His body in a dungeon of the quest is reached by the quest's own portals from where he comes to life, by the corpse trip that stands (<see cref="RungRouteInput.StopAtPlace"/>). A mage's routes know no such place.</summary>
+    [Theory]
+    [InlineData("lost-light-rithwic", "holtburg-to-network,network-to-rithwic,into-lost-light-rithwic")]
+    [InlineData("carved-cave", "holtburg-to-network,network-to-zaikhal,into-carved-cave")]
+    [InlineData("halls-of-the-lost-light", "holtburg-to-network,network-to-zaikhal,into-carved-cave,into-halls-of-the-lost-light")]
+    public void His_corpse_in_the_quests_dungeon_is_reached_by_the_quests_portals(string place, string hops)
+    {
+        var ask = new RungRouteInput(GroundCatalog.Get("tusker-lodge"), RungDirection.Out, RungWhere.Home, "holtburg", 35, false, false, false, PortalTie.Unknown, false, null, place);
+        var plan = RungRoute.Decide(ask, TravelRoutes.For(CharacterRole.Fighter));
+
+        Assert.Null(plan.Stop);
+        Assert.Equal($"{RungRoute.TripRoute}@{place}", plan.RouteKey);
+        Assert.Equal(hops.Split(','), plan.Legs.Select(l => l.Label));
+        Assert.Equal("rung-change:stop-at-unknown:" + place, RungRoute.Decide(ask, TravelRoutes.Default).Stop);
+        Assert.Equal(Quest.Steps.First(s => s.Place is { } p && TravelRoutes.For(CharacterRole.Fighter).PlaceAt((ushort)(p.Cell >> 16))?.Key == place).Place!.Cell >> 16, plan.Legs[^1].Portal!.DestCell >> 16);
+    }
+
+    /// <summary>The station's time holds a trip for each of its eight dungeons and each creature's way back.</summary>
+    [Fact]
+    public void The_station_has_the_time_its_trips_and_waits_take() =>
+        Assert.Equal((8 * AutopilotScenario.QuestTripSeconds) + 480 + (4 * 360) + 240 + (2 * 480), AutopilotScenario.QuestSeconds(Key));
 
     private static QuestRig AtTheGuardian(int held) => Rig(Fetches[^1].Go.Place!, held);
 

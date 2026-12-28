@@ -1,0 +1,82 @@
+using System.Numerics;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Data.Tests;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Tests.Session.Quests;
+
+/// <summary>The locked doors of the Sword of Lost Light in the plan of a walk: shut without their key, a way with it, and open from behind (docs/wayfinding.md, "Doors she holds the key of").</summary>
+public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+{
+    private const uint Small = 1421, Odd = 1422, Rusty = 1423, Old = 1424, Plain = 1425, Strange = 1426, Carved = 2617, SmallCarved = 2618, Silvery = 3610;
+
+    private static readonly uint[] Outer = [Small, Odd, Rusty, Old, Plain, Strange];
+
+    private static IReadOnlyDictionary<uint, LockedDoor> Doors => QuestCatalog.LockedDoors(CharacterRole.Fighter);
+
+    /// <summary>To the chest or the creature that has what a step takes, from its dungeon's landing: with every key of the way there is one, and with any one of them lacking there is none.</summary>
+    [RequiresDatsTheory]
+    [InlineData(2617, new uint[0])]
+    [InlineData(2618, new uint[] { Carved })]
+    [InlineData(3610, new uint[] { Carved, SmallCarved })]
+    [InlineData(24598, new uint[] { Small, Odd, Rusty, Old, Plain, Strange, Silvery })]
+    public void A_walk_needs_each_key_of_its_doors(int taken, uint[] keys)
+    {
+        var step = QuestCatalog.Get("sword-of-lost-light").Steps.First(s => s.Item?.Wcid == taken);
+        var place = QuestCatalog.Get("sword-of-lost-light").Steps[step.Index - 1].Place!;
+
+        Assert.True(Reaches(place, keys));
+        Assert.All(keys, key => Assert.False(Reaches(place, [.. keys.Where(k => k != key)]), $"without {key}"));
+    }
+
+    /// <summary>A door that shuts behind him opens again for one who comes from inside, whatever its lock (ACE Door.cs <c>ActOnUse</c>): from the Guardian's room he is out with no key.</summary>
+    [RequiresDatsFact]
+    public void A_door_that_shuts_behind_him_keeps_him_nowhere()
+    {
+        var guardian = QuestCatalog.Get("sword-of-lost-light").Steps[^2].Place!;
+        var landing = TravelRoutes.For(CharacterRole.Fighter).Edge("into-halls-of-the-lost-light");
+
+        Assert.True(Reaches(guardian.Cell, guardian.Point!.Value, landing.DestCell, landing.DestOrigin, []));
+    }
+
+    /// <summary>The live read: the keys in his packs, and the doors he sees standing open or unlocked.</summary>
+    [RequiresDatsFact]
+    public void The_plan_reads_his_keys_and_the_doors_in_sight()
+    {
+        var rig = new QuestRig(level: 35);
+        rig.Session.State.Policy = Policies.Swordsman();
+        var landing = TravelRoutes.For(CharacterRole.Fighter).Edge("into-carved-cave");
+        var planner = new JourneyLegPlanner(fixture.Dats);
+        var source = planner.SourceFor(landing.DestCell, landing.DestCell);
+        string Barred() => planner.ShutLockedDoors(source, rig.Session)!;
+
+        var all = Doors.Values.Count(d => d.At.CellId >> 16 == landing.DestCell >> 16);
+        Assert.Contains($": {all} without their key", Barred(), StringComparison.Ordinal);
+        rig.PackItem(0x80008000, Carved, "Carved Key");
+        Assert.Contains($": {all - Doors.Values.Count(d => d.Key?.Wcid == Carved)} without their key", Barred(), StringComparison.Ordinal);
+
+        rig.Session.State.Policy = Policies.Climber();
+        Assert.Null(planner.ShutLockedDoors(source, rig.Session));
+    }
+
+    private bool Reaches(QuestPlace place, uint[] keys)
+    {
+        var landing = TravelRoutes.For(CharacterRole.Fighter).Edges.First(e => e.DestCell >> 16 == place.Cell >> 16 && e.Key.StartsWith("into-", StringComparison.Ordinal));
+        return Reaches(landing.DestCell, landing.DestOrigin, place.Cell, place.Point!.Value, keys);
+    }
+
+    private bool Reaches(uint from, Vector3 at, uint to, Vector3 point, uint[] keys)
+    {
+        var planner = new JourneyLegPlanner(fixture.Dats);
+        var source = planner.SourceFor(from, to);
+        Assert.NotNull(planner.ShutLockedDoors(source, Doors, k => keys.Contains(k.Wcid), _ => false));
+        var path = source.Plan(new CellFrame(from, new AcFrame(at, Quaternion.Identity)), NavGoal.ToPoint(new NavPoint(to & 0xFFFF0000u, point), to), new NavScars());
+        return path.Status == NavPathStatus.Found;
+    }
+}
