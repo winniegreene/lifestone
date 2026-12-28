@@ -22,6 +22,9 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>How far off a creature may stand for him to walk to it (<see cref="SwingFigures.SearchMetres"/>).</summary>
     public double SearchMetres { get; init; } = SwingFigures.Defaults.SearchMetres;
 
+    /// <summary>Whether he is rated by the pulls he survives, and his hunt keeps to them (<see cref="SwingFigures.KeepsToRatedPulls"/>).</summary>
+    public bool KeepsToRatedPulls { get; init; } = SwingFigures.Defaults.KeepsToRatedPulls;
+
     /// <summary>His shield's level by damage type (<see cref="SwingDefence.ShieldLevel"/>): as it stands, then without the magic on it. Empty with none in his hand.</summary>
     public ImmutableArray<double> Shield { get; init; } = [];
 
@@ -192,6 +195,7 @@ internal sealed record HisHands(WeaponRead Weapon, SwingFigures Figures, RoleRes
         {
             Margin = Figures.Margin,
             SearchMetres = Figures.SearchMetres,
+            KeepsToRatedPulls = Figures.KeepsToRatedPulls,
             Shield = shield is null ? [] : [.. elements.Select(e => Level(e, bare: false)), .. elements.Select(e => Level(e, bare: true))],
             SparedMelee = SwingDefence.Spared(q, missile: false),
             SparedMissile = SwingDefence.Spared(q, missile: true),

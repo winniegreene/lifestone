@@ -113,18 +113,24 @@ internal static class SwordsmanSheet
     }
 
     /// <summary>
-    /// Him as the live rating read him under the lines of his own pass, with a cestus and a shield: at the pick before each of three hours he then hunted (the sheets and the lines of the runs h14-own, h16-own and h19-own under
-    /// <c>cache/live</c>; the armour is that of most of his parts).
+    /// Him as the live rating read him under the lines of his own pass, with a cestus and a shield: at the pick before the hour he then hunted in <paramref name="run"/> (its sheet and its lines under <c>cache/live</c>; the armour is that of most
+    /// of his parts). In h13-a another's Blood Drinker, Swift Killer, Regeneration and Rejuvenation stood on him. In h23-own he held a sword.
     /// </summary>
-    public static (HerSheet Sheet, RatedBody Body) Lived(DatSet dats, int level)
+    public static (HerSheet Sheet, RatedBody Body) Lived(DatSet dats, string run)
     {
-        var (health, stamina, mana, attack, strength, speed, run) = level switch
+        var (level, health, stamina, mana, attack, strength, speed, skill) = run switch
         {
-            26 => (115u, 135u, 68u, 257u, 2.374, 1.23, 120),
-            30 => (133u, 159u, 85u, 261u, 2.49, 1.27, 155),
-            32 => (138u, 166u, 84u, 269u, 2.595, 1.282, 158),
-            _ => throw new ArgumentOutOfRangeException(nameof(level), level, "no hour of his from this level"),
+            "h13-a" => (22, 110u, 135u, 80u, 319u, 2.655, 1.6, 186),
+            "h14-own" => (26, 115u, 135u, 68u, 257u, 2.374, 1.23, 120),
+            "h16-own" => (30, 133u, 159u, 85u, 261u, 2.49, 1.27, 155),
+            "h18-own" => (32, 138u, 166u, 84u, 288u, 2.595, 1.282, 158),
+            "h19-own" => (32, 138u, 166u, 84u, 269u, 2.595, 1.282, 158),
+            "h21-own" => (36, 148u, 183u, 94u, 282u, 2.661, 1.293, 164),
+            "h23-own" => (38, 151u, 188u, 82u, 311u, 2.543, 1.158, 181),
+            _ => throw new ArgumentOutOfRangeException(nameof(run), run, "no hour of his from this run"),
         };
+        var (others, sword) = (run == "h13-a", run == "h23-own");
+        double[] shield = level >= 36 ? [188, 150, 226, 113, 113, 188, 113, 113, 90, 136, 68, 68, 113, 68] : [125, 125, 125, 113, 113, 125, 113, 113, 90, 125, 68, 68, 113, 68];
         var read = Read(20);
         read = read with
         {
@@ -134,11 +140,11 @@ internal static class SwordsmanSheet
             ManaMax = mana,
             StrengthBase = 180,
             EnduranceBase = 89,
-            RunSkill = (uint)run,
-            Defence = new DefenceRead(233, 65, 89),
+            RunSkill = (uint)skill,
+            Defence = sword ? new DefenceRead(248, 86, 102) : new DefenceRead(233, 65, 89),
             MeleeDefenceMod = 1.03,
-            RegenHealth = 1,
-            RegenStamina = 1,
+            RegenHealth = others ? 2.15f : 1,
+            RegenStamina = others ? 2.15f : 1,
             RegenMana = 1,
             Armour = Factors(LivedPlate[0]),
             ArmourLevels = Levels(LivedPlate),
@@ -148,21 +154,21 @@ internal static class SwordsmanSheet
             {
                 Sheet = read.Swing.Sheet! with
                 {
-                    Weapon = read.Swing.Sheet!.Weapon with { Name = "Flaming Cestus", DamageType = 0x10, AttackType = 0x1, Top = 28, Variance = 0.53, CriticalChance = 0.1 },
-                    Stance = CombatStances.HandCombat,
+                    Weapon = read.Swing.Sheet!.Weapon with { Name = sword ? "Flaming Ken" : "Flaming Cestus", DamageType = 0x10, AttackType = sword ? 0x6u : 0x1u, Top = sword ? 34 : others ? 42 : 28, Variance = sword ? 0.47 : 0.53, CriticalChance = 0.1 },
+                    Stance = sword ? CombatStances.SwordShieldCombat : CombatStances.HandCombat,
                     Attack = attack,
                     AttributeFactor = strength,
                     AnimationSpeed = speed,
-                    Burden = 555,
+                    Burden = sword ? 917 : 555,
                     StaminaShare = 0.91875,
                 },
-                Shield = [125, 125, 125, 113, 113, 125, 113, 113, 90, 125, 68, 68, 113, 68],
+                Shield = [.. shield],
                 SparedMelee = 0.08,
                 Healing = 190,
                 Remedies = [new Remedy(0, "Adept Healing Kit", IsKit: true, Remedies.Health, 75, 1, 156), new Remedy(1, "Handy Healing Kit", IsKit: true, Remedies.Health, 50, 1, 60)],
             },
         };
-        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(20) with { Level = level, RunSkill = run });
+        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(20) with { Level = level, RunSkill = skill });
     }
 
     public static HerRead Read(int level) => Read(level, level >= Better);

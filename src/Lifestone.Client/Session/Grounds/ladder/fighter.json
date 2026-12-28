@@ -336,7 +336,7 @@
         }
       ],
       "move_on": {
-        "kills_an_hour_floor": 144,
+        "kills_an_hour_floor": 110,
         "casts_a_kill_ceiling": 9.2
       },
       "spell_level": {
@@ -368,7 +368,7 @@
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-cave: war-mage.json, sources of the rung that hunts it.",
         "alternates": "The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
-        "move_on": "288 kills an hour (the ground rating) and 4.6 swings a kill on a Tusker Crimsonback (tools/fight-sim.ps1, matchup), both at level 12; the rule is $.sources.move_on_rule.",
+        "move_on": "220 kills an hour (the ground rating, of the pulls he survives there) and 4.6 swings a kill on a Tusker Crimsonback (tools/fight-sim.ps1, matchup), both at level 12; the rule is $.sources.move_on_rule.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
         "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
@@ -409,7 +409,7 @@
         }
       ],
       "move_on": {
-        "kills_an_hour_floor": 30,
+        "kills_an_hour_floor": 5,
         "casts_a_kill_ceiling": 24.2
       },
       "spell_level": {
@@ -435,7 +435,7 @@
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-abode: war-mage.json, sources of the rung that hunts it.",
         "alternates": "The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
-        "move_on": "60 kills an hour (the ground rating) and 12.1 swings a kill on a Tusker Redeemer (tools/fight-sim.ps1, matchup), both at level 20; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is 195 kills an hour.",
+        "move_on": "10 kills an hour (the ground rating, of the pulls he survives there) and 12.1 swings a kill on a Tusker Redeemer (tools/fight-sim.ps1, matchup), both at level 20; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is 187 kills an hour.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
         "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
@@ -482,7 +482,7 @@
         }
       ],
       "move_on": {
-        "kills_an_hour_floor": 115,
+        "kills_an_hour_floor": 30,
         "casts_a_kill_ceiling": 19.4
       },
       "spell_level": {
@@ -508,7 +508,7 @@
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-barracks: war-mage.json, sources of the rung that hunts it.",
         "alternates": "tusker-quarters: war-mage.json's first alternate of this ground. Its usual pack kills him in no simulated fight at 40 and at 60. The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
-        "move_on": "231 kills an hour (the ground rating) and 9.7 swings a kill on a Tusker Guard (tools/fight-sim.ps1, matchup), both at level 40; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is 288 kills an hour.",
+        "move_on": "60 kills an hour (the ground rating, of the pulls he survives there) and 9.7 swings a kill on a Tusker Guard (tools/fight-sim.ps1, matchup), both at level 40; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is the same.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
         "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",

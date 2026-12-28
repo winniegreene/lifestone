@@ -9869,6 +9869,7 @@ cheat_free = on          ; on | off: for a climber, the server mod never grants 
 banks_with_buff_bot = on ; on | off: for a climber, she gives the buff bot pieces to hold
 own_buffs = on           ; on | off: the character casts its own buffs beside the buff bot's round
 fight_group_rule = on    ; on | off: a character that fights with a weapon goes only to what it would outlast as it is then
+fight_rated_pulls = on   ; on | off: a character that fights with a weapon is rated by the groups it outlasts, and goes to none larger
 stamina_from_health = on ; on | off: a character that fights with a weapon turns health into stamina by a spell, then heals itself
 found_weapons = on       ; on | off: a character that fights with a weapon takes a better sword off a corpse for its hand
 endurance_for_coordination = off ; on | off: at creation, Endurance 100 and Coordination 10
@@ -10008,6 +10009,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `banks_with_buff_bot` | `on` \| `off` (default `on`; read for a climber only) |
 | | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
 | | `fight_group_rule` | `on` \| `off` (default `on`; for a character that fights with a weapon: the group rule at the hunt's pick, [hazzard.md](hazzard.md), "How a hunt goes") |
+| | `fight_rated_pulls` | `on` \| `off` (default `on`; for a character that fights with a weapon: a ground is rated by the pulls it survives, and its hunt there goes to none larger, [rating.md](rating.md) section 16) |
 | | `stamina_from_health` | `on` \| `off` (default `on`; for a character that fights with a weapon: Health to Stamina Self and a heal in place of a rest, [hazzard.md](hazzard.md), "His stamina") |
 | | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword or shield on a corpse is taken whatever it sells for, and goes into the hand between two fights; one better sword it may wield within ten levels is kept for then, [hazzard.md](hazzard.md), "What his hands hold") |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |

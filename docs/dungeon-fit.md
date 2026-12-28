@@ -261,7 +261,7 @@ beside the best spots:
   spot's own rules: her walk to it, the pack where she stands, and every shot in line.
 - **The round** starts at the best spot. It goes on to the nearest stop that adds a slot, by the map's walk over the
   ways she can take. A slot in line from two stops counts at the first. One who swings has it tried from each of his
-  twelve best spots and the best round kept (`SpotHer.TourStarts`; [rating.md](rating.md), "On a ground").
+  24 best spots and the best round kept (`SpotHer.TourStarts`; [rating.md](rating.md), "On a ground").
 - **Its walking** is its metres at her run's share over a routed walk, and the pause before each leg ("Between kills").
   Her run speed is the client's own for her Run skill (`MotionInterpreter.RunAnimSpeed` times her run rate; the kills
   file's `run_skill`).

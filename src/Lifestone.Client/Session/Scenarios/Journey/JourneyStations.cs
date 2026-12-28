@@ -924,7 +924,7 @@ public static class JourneyStations
                             ? kinds.Concat(fight.WantCarriers.Where(w => fight.Want.Contains(w.Item)).Select(w => w.Creature)).ToHashSet()
                             : kinds,
                         HuntPlanPending = kinds is null ? null : c.Facts.HuntPlanPending,
-                        MostTogether = kinds is null || killTask ? null : c.Facts.HuntPack?.Invoke(fight.Ground),
+                        MostTogether = kinds is null || killTask ? null : c.Facts.HuntPull?.Invoke(fight.Ground),
                     };
                     return _denFight = new FightScenario(
                         c.Spells,

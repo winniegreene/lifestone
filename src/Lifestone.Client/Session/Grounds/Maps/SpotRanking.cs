@@ -4,6 +4,7 @@ using System.Text.Json;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Creatures;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
@@ -151,6 +152,12 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
 
     /// <summary>Which creatures of a pack count as reaching her (<see cref="PackReachRule"/>; the spots verb's <c>--pack-reach</c>).</summary>
     public PackReachRule ReachRule { get; init; } = PackReachRule.Line;
+
+    /// <summary>
+    /// What ACE's rows say of a kind's call (<c>Bestiary.Alerting</c>), for one who goes to his creatures: each he goes to, and each that comes to him, is then judged with the pull his hunt counts for it
+    /// (docs/rating.md section 16, "On a ground"). Null for one who casts from where she stands.
+    /// </summary>
+    internal Func<uint, CreatureAlerting>? Calls { get; init; }
 
     /// <summary>The simulator's death chance for mixed packs she was judged against (<c>fight-sim packs</c>), by <see cref="SpotRanking.PackKey"/>; empty when none was read.</summary>
     public IReadOnlyDictionary<string, double> PackDeaths { get; init; } = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -558,6 +565,8 @@ public static partial class SpotRanking
             _stands.Clear();
             _standsAfter.Clear();
             _comes.Clear();
+            _pulls.Clear();
+            _standing = null;
         }
 
         /// <summary>
@@ -1034,7 +1043,7 @@ public static partial class SpotRanking
 
             var standing = PackOf(c.Wakes, c.Cell, c.Point, c.Reaches);
             var both = string.Create(CultureInfo.InvariantCulture, $"where she stands {PackOf(c.Wakes, c.Cell, c.Point, c.Reaches, PackReachRule.Line).Count} by the line, {PackOf(c.Wakes, c.Cell, c.Point, c.Reaches, PackReachRule.Rooms).Count} by the rooms ({her.ReachRule.ToString().ToLowerInvariant()} judged)");
-            var standWhy = Judge(standing.Select(s => _slots[s].Wcid), her, asked);
+            var standWhy = Judge(standing.Select(s => _slots[s].Wcid), her, asked) ?? ComerWhy(c);
             if ((walkWhy is not null || standWhy is not null) && asked is null)
             {
                 return walkWhy is not null ? Nothing(unreachedSurvives, walkWhy) : Nothing(false, $"unsafe where she stands: {standWhy}; {both}");
@@ -1055,6 +1064,10 @@ public static partial class SpotRanking
                 }
 
                 var (hit, slot, tick) = found;
+                if (PullOf(slot.Id).Why is not null)
+                {
+                    continue; // his hunt leaves it alone, so it brings nothing (FightOptions.MostTogether)
+                }
 
                 var bursts = Bursts(PackOf(c.Wakes.Append(slot.Id), c.Cell, c.Point, c.Reaches is null ? null : [.. c.Reaches, slot.Id]), slot.Id, tick, out var how);
                 Interlocked.Increment(ref _bursts[(int)how]);

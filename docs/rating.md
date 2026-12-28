@@ -2415,18 +2415,40 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 - **A pull finds him between two rests,** so it starts midway between his rest's lines: 52.5 % of his stamina, and 72.5 %
   of his health with something to heal with or 62.5 % without (`SheetSwing.AtPull`).
 - **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
-- **His round of a dungeon** is tried from his twelve best spots, and the best round is kept (`SpotHer.TourStarts`). It
+- **His round of a dungeon** is tried from his 24 best spots, and the best round is kept (`SpotHer.TourStarts`). It
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
-  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 288 from the best of twelve. A mage's
+  at 12 the Tusker Cave has 100 kills an hour from his best spot alone, and 220 from the best of 24. A mage's
   has one start.
-- **The largest pack** of that round, at its stops, with what he goes to from them, and on the ways to them
-  (`MapTour.LargestPack`), is given to his hunt
-  with the kinds. He goes to none that is larger (`FightOptions.MostTogether`): it is no part of what he was promised.
+- **A creature is his only with its pull.** What he goes to, and what comes to him where he stands, is judged with all
+  that waking it brings, at once: the kin within its hearing, on its storey, through walls too. That is his hunt's own
+  count, taken on the map's slots with each standing at its place (`SpotRanking.Pull`, `WakeReach.PullMembers`). One
+  whose pull he does not survive is no part of his round. One that comes by itself he cannot leave alone, so a place
+  where such a one comes is no stop of his. A mage's pack is judged by the line alone (section 6).
+- **Why by the pull.** In nine of his runs in these three grounds (`h13-a` to `h23-own`), 2,201 creatures were on him at
+  once whose slot of the map is known. The pack by the line, which judges a mage, holds 33 % of them. The pack by the
+  rooms, which says who comes to him, holds 85 %. More were on him than the largest pull among them in 24 of 1,441
+  stretches of fighting.
+
+  | Ground | Of those on him, in the pack by the line | By the rooms | Stretches with more on him than the largest pull |
+  |---|---|---|---|
+  | Tusker Cave | 19 % | 86 % | 12 of 551 |
+  | Tusker Lodge | 44 % | 85 % | 8 of 755 |
+  | Tusker Abode | 47 % | 76 % | 4 of 135 |
+
+- **All of a pull stand.** What is left of a large one when some of it are dead may be one he survives. The rating does
+  not promise him that.
+- **The ways between his stops** are judged by the line, as a mage's are. By the pulls of those that come there, the
+  Abode would have 40 kills an hour on the sheet of `h13-a`, and he made 229.
+- **His hunt's limit** is the largest pull he survives on the ground (`MapTour.LargestPull`), given to it with the
+  kinds. He goes to none that is larger (`FightOptions.MostTogether`). It keeps him from nothing he was promised, since
+  both count alike. Of the smaller ones, his health and his stamina at that moment decide ([hazzard.md](hazzard.md),
+  "How he stays alive"). `fight_rated_pulls = off` in his settings file takes the rule from the rating and from the
+  hunt.
 - **Not read:** what his kits cost, and that he runs out of them before the next stop in town; the load he carries, which
   his fight counts in a blow (`DefenceRead.LoadFactor`); and his stamina drinks. His fight counts those he holds
   (`AutopilotVitalsGuard.StaminaNow`), as one fight may have them all. Every pack of an hour may not. At level 32, with
   18 of them, it reads four Tusker Redeemers as won, and the rating has him die to four in 57 of 100. The rating is the
-  stricter of the two, and the largest pack holds his hunt to it.
+  stricter of the two, and the largest pull he survives holds his hunt to it.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily
 (`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5. A mage's wall is read once a level.

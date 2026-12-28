@@ -202,10 +202,10 @@ public static class RatedSpotHer
     public const int MostOfOneKind = 6;
 
     /// <summary>
-    /// How many of his best spots a round is tried from (<see cref="SpotHer.TourStarts"/>). The round goes on to the nearest stop, so one start may miss the longer round: at 12 the Tusker Cave has 110 kills an hour from his best spot alone and
-    /// 194 from the best of eight. Over the catalogue's 41 rounds of his at 5, 12, 30 and 60 the best of twelve is 0.7 % under the best of every spot in the mean and 6 % at the most.
+    /// How many of his best spots a round is tried from (<see cref="SpotHer.TourStarts"/>). The round goes on to the nearest stop, so one start may miss the longer round: at 12 the Tusker Cave has 220 kills an hour from the best of 24, and 100
+    /// from the best of twelve. Over 120 rounds of his in the catalogue, at 5 to 60, the best of 24 is 0.6 % under the best of every spot in the mean and 6 % at the most.
     /// </summary>
-    private const int SwungTourStarts = 12;
+    private const int SwungTourStarts = 24;
 
     /// <summary>What the ranking reads as the death chance of a fight the rating calls lost without a chance of its own: certain.</summary>
     private const double Lost = 1.0;
@@ -258,6 +258,7 @@ public static class RatedSpotHer
             RunMetresPerSecond = her.RunSpeed,
             LivePace = her.Swing is null ? SpotPace.MeasuredLive : SpotPace.MeasuredSwinging,
             TourStarts = her.Swing is null ? 1 : SwungTourStarts,
+            Calls = her.Swing is { KeepsToRatedPulls: true } ? Bestiary.Alerting : null,
             Quests = body.Quests,
             PackDeaths = packs,
             PackDeathAfterIdle = packs.AfterIdle,

@@ -21,10 +21,10 @@ namespace Lifestone.Client.Tests.Session.Rating;
 /// <summary>What the host's hunt selection makes of him from the first frame, with his hands as the server has shown them so far.</summary>
 public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    private const string Cave = "tusker-cave";
+    private const string Lodge = "tusker-lodge";
     private const uint Wand = 0x80000099, Mine = 0x80000098;
 
-    private static readonly Kept s_maps = new(); // the Cave's map takes seconds to build: once for the class
+    private static readonly Kept s_maps = new(); // the Lodge's map takes seconds to build: once for the class
 
     /// <summary>A run that starts while he stands in his ground: his sword is not appraised yet, or a wand is in his hand. A sheet taken then has no swing, and its pick would be no hunt at all, which sends him home.</summary>
     [RequiresDatsTheory]
@@ -90,7 +90,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
     }
 
     /// <summary>
-    /// The bot's round near its end. In town a hunt outlasts what is under the re-buff margin, so he is rated without it, and on nothing the Cave is no hunt for him at this level. In the Cave it serves him to the margin at which a
+    /// The bot's round near its end. In town a hunt outlasts what is under the re-buff margin, so he is rated without it, and on nothing the Lodge is no hunt for him at this level. In the Lodge it serves him to the margin at which a
     /// fight recasts without a lull. One line by his own hand counts past its end, since his mana renews it. A whole round by his own hand does not, however long it lasts: every line of it ends within the hunt, and his pool pays for one.
     /// </summary>
     [RequiresDatsTheory]
@@ -131,15 +131,19 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         Assert.Equal((passes + 1, null), (his.Passes, his.Hunt));
     }
 
-    /// <summary>His hunt is told, with the kinds, how many of them stood together at most where he was rated to fight.</summary>
+    /// <summary>His hunt is told, with the kinds, the largest pull he survives there. <c>fight_rated_pulls = off</c> takes the rule from both: his ground is rated with every pull of it, and his hunt has no limit.</summary>
     [RequiresDatsFact]
-    public void The_hunt_is_told_the_largest_pack_its_ground_was_rated_with()
+    public void The_hunt_is_told_the_largest_pull_its_ground_was_rated_with()
     {
         var his = new Selection(fixture.Dats, output);
         his.Ticks(5);
         Assert.NotEmpty(his.Hunt!);
-        Assert.Equal(his.Rated!.LargestPack, his.Pack);
-        Assert.InRange(his.Pack!.Value, 2, 12);
+        Assert.Equal((7, 7), (his.Rated!.LargestPull, his.Pull));
+
+        var any = new Selection(fixture.Dats, output, setting: $"{AutopilotSettingsFile.FightRatedPullsKey} = off");
+        any.Ticks(5);
+        Assert.NotEmpty(any.Hunt!);
+        Assert.Equal((null, null), (any.Rated!.LargestPull, any.Pull));
     }
 
     /// <summary>His sword is never shown: the wait ends by name, he is rated as he stands, and the answer that comes after all rates him again.</summary>
@@ -161,7 +165,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         Assert.NotEmpty(his.Hunt!);
     }
 
-    /// <summary>The selection over a run on the Cave, the one ground his settings leave open, with him standing in it at level 12.</summary>
+    /// <summary>The selection over a run on the Lodge, the one ground his settings leave open, with him standing in it at level 12.</summary>
     private sealed class Selection : ILogSink
     {
         private readonly ITestOutputHelper _output;
@@ -169,11 +173,11 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         private readonly LiveHuntSelection _selection;
         private readonly View _view;
 
-        public Selection(DatSet dats, ITestOutputHelper output, bool atHome = false)
+        public Selection(DatSet dats, ITestOutputHelper output, bool atHome = false, string setting = "")
         {
             _output = output;
-            var world = new AutopilotRig.ApWorld(Cave, output, atHome: atHome);
-            var settings = AutopilotSettingsFile.Parse($"[Settings]\nplays_as = fighter\n[Grounds]\n{string.Join('\n', GroundCatalog.All.Select(g => $"{g.Key} = {(g.Key == Cave ? "auto" : "never")}"))}\n").Settings;
+            var world = new AutopilotRig.ApWorld(Lodge, output, atHome: atHome);
+            var settings = AutopilotSettingsFile.Parse($"[Settings]\nplays_as = fighter\n{setting}\n[Grounds]\n{string.Join('\n', GroundCatalog.All.Select(g => $"{g.Key} = {(g.Key == Lodge ? "auto" : "never")}"))}\n").Settings;
             var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings);
             _options = new AutopilotOptions { CharacterPolicy = rules.Policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, GroundRules = rules };
             var logic = new AutopilotHostLogic(carry => new AutopilotScenario(carry.Remaining(_options), world.Factory, world.Context(), null, null, carry.Seed), this, _options, world.Ground);
@@ -183,13 +187,14 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
             Rig = new SwingRig(dats, world.Trip.View.State.Self.Position!.Value.CellId);
             Rig.Magic = Rig.Magic with { Mana = 88 }; // what he has at level 32
             Rig.IsWhole(12);
+            State.Policy = rules.Policy;
             State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 12;
             _view = new View(State);
             var desk = new RatingDesk(dats, s_maps, string.Empty, this, (_, _) => throw new InvalidOperationException("no outfit search here"), TimeProvider.System, (_, work) => { work(); return Task.CompletedTask; });
             _selection = new LiveHuntSelection(_options, logic, desk, this, TimeProvider.System);
             if (atHome)
             {
-                _options.FirstPick.Hold(Now, Cave); // the first departure from town asks the first pick
+                _options.FirstPick.Hold(Now, Lodge); // the first departure from town asks the first pick
             }
         }
 
@@ -201,13 +206,13 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
 
         public List<string> Lines { get; } = [];
 
-        /// <summary>What his fight may hunt in the Cave, or null when no pass gave him a hunt there.</summary>
-        public IReadOnlySet<uint>? Hunt => _options.FirstPick.HuntKinds(Cave);
+        /// <summary>What his fight may hunt in the Lodge, or null when no pass gave him a hunt there.</summary>
+        public IReadOnlySet<uint>? Hunt => _options.FirstPick.HuntKinds(Lodge);
 
-        /// <summary>The most of one pack his fight goes to there.</summary>
-        public int? Pack => _options.FirstPick.PackFor(Cave);
+        /// <summary>The largest pull his fight goes to there.</summary>
+        public int? Pull => _options.FirstPick.PullFor(Lodge);
 
-        public RatedGround? Rated => _options.FirstPick.LastSaid(Cave)?.Row;
+        public RatedGround? Rated => _options.FirstPick.LastSaid(Lodge)?.Row;
 
         /// <summary>How many passes were made to their end.</summary>
         public int Passes => Lines.Count(l => l.StartsWith("rating-pick: candidates: ", StringComparison.Ordinal));

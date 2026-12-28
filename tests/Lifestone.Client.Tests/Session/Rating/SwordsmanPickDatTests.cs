@@ -14,7 +14,7 @@ namespace Lifestone.Client.Tests.Session.Rating;
 /// The ground one who swings picks for himself at each level, on his own sheets (<see cref="SwordsmanSheet"/>), the way in counted: his ladder file's grounds, those he leaves them for in a dungeon, and every outdoor ground. The
 /// whole catalogue gives the same picks.
 /// </summary>
-public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+public sealed partial class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     private const string Redoubt = "holtburg-redoubt", Lodge = "tusker-lodge", Cave = "tusker-cave", Abode = "tusker-abode", Quarters = "tusker-quarters", Barracks = "tusker-barracks", Crag = "crystalline-crag", Retreat = "tusker-retreat", Den = "black-spawn-den-sho";
 
@@ -26,8 +26,11 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         .AsParallel().AsOrdered()
         .Select(g => (g, new RatedGroundMaps(fixture.Dats, null).For(g)))];
 
-    /// <summary>A tenth over the most he made live in an hour (<see cref="The_rating_is_held_to_the_hours_he_gave"/>): what no ground may be rated at.</summary>
-    private const double Most = 1.1 * 344.5;
+    /// <summary>
+    /// A tenth over the most kills an hour he ever made live: 140 in 1,221 s of the Tusker Cave, from level 15 to 20 with another's round on him (<c>climb/step3-levelup.log</c> of <c>cache/live/h12-a</c>). Every ground is held to it on every
+    /// sheet up to 40 (<see cref="Pick(HerSheet, RatedBody, Func{string, bool}?)"/>), and he has not lived past 39. At 60 with the sword the Tusker Retreat is rated at 461, which no hour of his tests.
+    /// </summary>
+    private const double Most = 1.1 * 3600 * 140 / 1221;
 
     private static string Rung(int level) => LadderLoader.For(CharacterRole.Fighter).RungFor(level).GroundKey!;
 
@@ -39,6 +42,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
         var maps = may is null ? Maps : [.. Maps.Where(m => may(m.Ground.Key))];
         var (pick, rated, _) = RatingPlay.Compute(RatingPlayMode.On, him, body, Rung(him.Level), settingOff: true, toldToSwitch: false, maps, tables, GroundCatalog.EmbeddedKeys());
+        Assert.All(rated.Where(_ => him.Level <= 40), r => Assert.InRange(r.KillsPerHour, 0, Most));
         return (pick, rated.ToDictionary(r => r.Key));
     }
 
@@ -49,14 +53,14 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     [RequiresDatsTheory]
     [InlineData(5, false, Redoubt, Redoubt, false, Redoubt)]
     [InlineData(6, false, Redoubt, Redoubt, false, Redoubt)]
-    [InlineData(10, false, Lodge, Retreat, false, Retreat)]
-    [InlineData(12, false, Cave, Cave, false, Cave)]
+    [InlineData(10, false, Lodge, Lodge, false, Lodge)]
+    [InlineData(12, false, Cave, Lodge, false, Lodge)]
     [InlineData(20, false, Abode, Cave, true, Cave)]
-    [InlineData(20, true, Abode, Abode, false, Abode)]
-    [InlineData(30, false, Abode, Quarters, false, Quarters)]
+    [InlineData(20, true, Abode, Abode, false, Cave)]
+    [InlineData(30, false, Abode, Abode, false, Abode)]
     [InlineData(30, true, Abode, Quarters, false, Quarters)]
-    [InlineData(40, false, Barracks, Barracks, false, Barracks)]
-    [InlineData(40, true, Barracks, Barracks, false, Barracks)]
+    [InlineData(40, false, Barracks, Quarters, true, Quarters)]
+    [InlineData(40, true, Barracks, Den, true, Den)]
     [InlineData(60, false, Barracks, Crag, true, Crag)]
     [InlineData(60, true, Barracks, Crag, true, Crag)]
     public void He_picks_his_own_ground_and_leaves_home_for_it(int level, bool better, string rung, string ground, bool leaves, string bare)
@@ -108,12 +112,12 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     [RequiresDatsTheory]
     [InlineData(15, true, Redoubt, 244)]
     [InlineData(15, false, Redoubt, 244)]
-    [InlineData(20, true, Lodge, 186)]
+    [InlineData(20, true, Lodge, 108)]
     [InlineData(20, false, Redoubt, 263)]
-    [InlineData(30, true, Cave, 165)]
-    [InlineData(30, false, Lodge, 200)]
-    [InlineData(40, true, Cave, 194)]
-    [InlineData(40, false, Lodge, 256)]
+    [InlineData(30, true, Lodge, 201)]
+    [InlineData(30, false, Lodge, 143)]
+    [InlineData(40, true, Lodge, 259)]
+    [InlineData(40, false, Lodge, 259)]
     [InlineData(60, true, Cave, 222)]
     [InlineData(60, false, Cave, 222)]
     public void With_no_buff_bot_a_ground_of_his_lower_levels_is_safe_and_that_of_his_level_is_not(int level, bool kit, string best, double kills)
@@ -126,13 +130,12 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var paid = lower.Where(r => r.Open && r.Survives).MaxBy(r => r.XpPerHour);
         Assert.Equal((false, best), (rated[Rung(level)].Survives, paid?.Key));
         Assert.Equal(kills, paid!.KillsPerHour, 1.0);
-        Assert.All(rated.Values.Where(r => r.Survives && r.LargestPack is not null), r => Assert.InRange(r.LargestPack!.Value, 1, 12)); // one that notices him nowhere is a pack of one when he goes to it
         var file = AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman());
         Assert.NotNull(Pick(sheet, body, key => file.Refusal(key, GroundTaker.Rating, level) is null).Pick.Best);
     }
 
     /// <summary>
-    /// A round goes on to the nearest stop, so where it starts decides what it holds: from his best spot alone it has 110 kills an hour of the Tusker Cave at 12, and 288 from the best of twelve. A mage's has one start, and her
+    /// A round goes on to the nearest stop, so where it starts decides what it holds: from his best spot alone it has 100 kills an hour of the Tusker Cave at 12, and 220 from the best of 24. A mage's has one start, and her
     /// own pace.
     /// </summary>
     [RequiresDatsFact]
@@ -141,7 +144,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         double Kills(SpotHer hunter) => GroundPickRule.Rate(On(Cave).Ground, On(Cave).Map, hunter, generated: false).KillsPerHour;
         var him = Hunter(SwordsmanSheet.Plain(12, fixture.Dats), SwordsmanSheet.Body(12), Cave);
 
-        Assert.InRange(Kills(him), 1.5 * Kills(him with { TourStarts = 1 }), Most);
+        Assert.InRange(Kills(him), 2 * Kills(him with { TourStarts = 1 }), Most);
         var mage = Hunter(HerSheet.Build(SwordsmanSheet.Read(12) with { Swing = null }, RatingTables.FromDats(fixture.Dats, string.Empty).Tables), SwordsmanSheet.Body(12), Cave);
         Assert.Equal((SpotPace.MeasuredSwinging, 1, SpotPace.MeasuredLive), (him.Pace, mage.TourStarts, mage.Pace));
     }
@@ -178,11 +181,11 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         Assert.Contains(paid[false], share => share < 0.9);
     }
 
-    /// <summary>The Lodge pays him three times the Redoubt at 5, and no portal to it admits him before 10.</summary>
+    /// <summary>With what he is at 10 the Lodge pays him three times the Redoubt, and no portal to it admits him at 9.</summary>
     [RequiresDatsFact]
     public void A_ground_he_cannot_enter_is_no_candidate()
     {
-        var (pick, rated) = Pick(5);
+        var (pick, rated) = Pick(SwordsmanSheet.Plain(10, fixture.Dats) with { Level = 9 }, SwordsmanSheet.Body(10) with { Level = 9 });
 
         Assert.Equal((false, true, Redoubt), (rated[Lodge].Open, rated[Lodge].XpPerHour > 2 * rated[Redoubt].XpPerHour, pick.Best?.Key));
         Assert.True(Pick(10).Rated[Lodge].Open);
@@ -203,19 +206,24 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     private static double Floor(int level) => LadderLoader.For(CharacterRole.Fighter).RungFor(level).MoveOn.KillsAnHourFloor!.Value;
 
     /// <summary>
-    /// The rating is held to three hours of his with his loot on, by the figures he had when each began: the kills an hour the round of the ground is rated at, and those he made in his fights there, his walks and his rests in them
-    /// (<c>climb/step3-levelup.log</c> of <c>cache/live/h14-own</c>, 951 kills in 9,937 s; <c>h16-own</c>, 227 in 2,678; <c>h19-own</c>, 536 in 6,273). Rated with a walk to every creature, a mage's pace and a rest standing in peace they were
-    /// 205, 202 and 205. His pace was measured in these same hours (<see cref="SpotPace.MeasuredSwinging"/>), so what they test is the map's walks and his rests, not his standing.
+    /// The rating is held to the hours of his with his loot on, by the figures he had when each began: the kills an hour the round of the ground is rated at, and those he made in his fights there, his walks and his rests in them
+    /// (<c>climb/step3-levelup.log</c> of the run under <c>cache/live</c>; docs/hazzard.md, "Where he climbs", has the counts). Rated with a walk to every creature, a mage's pace and a rest standing in peace the first three were 205, 202 and
+    /// 205. His pace was measured in these same three (<see cref="SpotPace.MeasuredSwinging"/>), so what they test is the map's walks and his rests, not his standing. The Abode's had no part in it. He went from level 20 to 25 in
+    /// <c>h13-a</c>, and this is his sheet at 22: at 25 one pull more is one he survives, and he is rated at 229. In the last three he took pulls larger than those he survives, which the rating does not promise, so they hold it from above alone.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(26, Lodge, 344.5)]
-    [InlineData(30, Cave, 305.2)]
-    [InlineData(32, Cave, 307.6)]
-    public void The_rating_is_held_to_the_hours_he_gave(int level, string ground, double given)
+    [InlineData("h14-own", Lodge, 344.5, 0.9)]
+    [InlineData("h16-own", Cave, 305.2, 0.9)]
+    [InlineData("h19-own", Cave, 307.6, 0.9)]
+    [InlineData("h13-a", Abode, 229.3, 0.88)]
+    [InlineData("h18-own", Abode, 85.4, 0)]
+    [InlineData("h21-own", Abode, 114.8, 0)]
+    [InlineData("h23-own", Abode, 116.8, 0)]
+    public void The_rating_is_held_to_the_hours_he_gave(string run, string ground, double given, double least)
     {
-        var (sheet, body) = SwordsmanSheet.Lived(fixture.Dats, level);
+        var (sheet, body) = SwordsmanSheet.Lived(fixture.Dats, run);
         var rated = Pick(sheet, body, key => key == ground).Rated[ground].KillsPerHour;
-        Assert.True(rated / given is > 0.9 and < 1.1, $"rated {rated}, given {given}");
+        Assert.True(rated / given > least && rated / given < 1.1, $"rated {rated}, given {given}");
     }
 
     /// <summary>
@@ -244,7 +252,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     public void At_the_Redoubt_it_is_his_standing_that_is_missing(int level, double stood, double given)
     {
         var (sheet, body) = SwordsmanSheet.Alone(fixture.Dats, level);
-        var (own, cestus) = (sheet.Swing!.Sheet!, SwordsmanSheet.Lived(fixture.Dats, 26).Sheet.Swing!.Sheet!);
+        var (own, cestus) = (sheet.Swing!.Sheet!, SwordsmanSheet.Lived(fixture.Dats, "h14-own").Sheet.Swing!.Sheet!);
         var swing = cestus with { AttributeFactor = own.AttributeFactor, AnimationSpeed = own.AnimationSpeed };
         var him = Hunter((sheet with { Swing = sheet.Swing with { Sheet = swing } }).Over(HerTables.FromDats(fixture.Dats, string.Empty)), body, Redoubt);
 

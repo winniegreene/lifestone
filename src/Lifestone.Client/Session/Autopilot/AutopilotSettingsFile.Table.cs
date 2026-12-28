@@ -72,6 +72,9 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>fight_group_rule</c> key: <c>on</c> or <c>off</c>, whether a role that swings asks the group rule before it goes to a creature (<see cref="Fighter.SwingFigures.AsksGroupRule"/>).</summary>
     public const string FightGroupRuleKey = "fight_group_rule";
 
+    /// <summary>The <c>fight_rated_pulls</c> key: <c>on</c> or <c>off</c>, whether a role that swings is rated by, and held to, the pulls it survives (<see cref="Fighter.SwingFigures.KeepsToRatedPulls"/>).</summary>
+    public const string FightRatedPullsKey = "fight_rated_pulls";
+
     /// <summary>The <c>stamina_from_health</c> key: <c>on</c> or <c>off</c>, whether a role that casts nothing in the field turns health into stamina and heals itself (<see cref="Fighter.SwingFigures.StaminaFromHealth"/>).</summary>
     public const string StaminaFromHealthKey = "stamina_from_health";
 
@@ -434,6 +437,7 @@ public static partial class AutopilotSettingsFile
     private const string RemedyHelp = "; healing_kits_to_carry, stamina_drinks_to_carry, health_drinks_to_carry: own | 0 to 100. How many a character that fights with a weapon buys and carries (plays_as = fighter); with plays_as = climber they do nothing. own, or no such line = as many as it uses between two trips, the kits and the drinks its home town's healer sells that heal it best; 0 = none. Only the kits call a trip, or the health drinks with no kits to carry. Read when the game starts.\r\n";
     private const string OwnBuffsHelp = "; own_buffs: on | off. on, or no such line = the character casts its own buffs: the lines the buff bot's round does not hold, and every line without him (a swordsman puts sword and shield away for it and takes them back); off = it casts none, and the bot's round is all it has. Read when the game starts.\r\n";
 
+    private const string FightRatedPullsHelp = "; fight_rated_pulls: on | off. For a character that fights with a weapon. on, or no such line = a ground's worth to it is what it can kill of the creatures that it outlasts together with every one their call wakes, and there it goes to no larger group than the largest it outlasts; off = every creature counts, whatever comes with it, and no group is too large but by fight_group_rule. What attacks it is fought back either way. Read when the game starts.\r\n";
     private const string FightGroupRuleHelp = "; fight_group_rule: on | off. For a character that fights with a weapon. on, or no such line = it goes to a creature only when it would outlast that one and those its call wakes, with the health and the stamina it has then; what is too much for it now it leaves alone and rests for; off = it goes whatever its health. What attacks it is fought back either way. Read when the game starts.\r\n";
 
     private const string StaminaFromHealthHelp = "; stamina_from_health: on | off. For a character that fights with a weapon and knows Health to Stamina Self. on, or no such line = when its stamina is low and nothing is near, it takes the wand, turns health into stamina, takes sword and shield again and heals itself, where that is quicker than a rest, and keeps half a healing kit for its fights; in a fight it does so only where it would not live through the fight without; off = it rests and drinks. Read when the game starts.\r\n";
@@ -548,6 +552,7 @@ public static partial class AutopilotSettingsFile
         RemedyHelp +
         OwnBuffsHelp +
         FightGroupRuleHelp +
+        FightRatedPullsHelp +
         StaminaFromHealthHelp +
         FoundWeaponsHelp +
         PickHelp +
@@ -815,6 +820,7 @@ public static partial class AutopilotSettingsFile
         new(HealthDrinksKey, CountOrOwn(s => s.HealthDrinksToCarry, (s, v) => s.HealthDrinksToCarry = v), RemedyHelp) { AtStart = true },
         new(OwnBuffsKey, OnOff(s => s.OwnBuffs, (s, v) => s.OwnBuffs = v), OwnBuffsHelp) { AtStart = true },
         new(FightGroupRuleKey, OnOff(s => s.FightGroupRule, (s, v) => s.FightGroupRule = v), FightGroupRuleHelp) { AtStart = true },
+        new(FightRatedPullsKey, OnOff(s => s.FightRatedPulls, (s, v) => s.FightRatedPulls = v), FightRatedPullsHelp) { AtStart = true },
         new(StaminaFromHealthKey, OnOff(s => s.StaminaFromHealth, (s, v) => s.StaminaFromHealth = v), StaminaFromHealthHelp) { AtStart = true },
         new(FoundWeaponsKey, OnOff(s => s.FoundWeapons, (s, v) => s.FoundWeapons = v), FoundWeaponsHelp) { AtStart = true },
     ];

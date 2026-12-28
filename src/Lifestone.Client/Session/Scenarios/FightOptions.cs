@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -67,7 +68,7 @@ public sealed record FightOptions
     // A snapshot for autonomous XP hunting. Quest, loot and fixed-spell jobs keep their objectives.
     internal IReadOnlySet<uint>? HuntKinds { get; init; }
 
-    /// <summary>The most creatures of one pack the ground of <see cref="HuntKinds"/> was rated with: a larger one is left alone by a policy that asks the group rule. Null: no limit.</summary>
+    /// <summary>The largest pull he survives on the ground of <see cref="HuntKinds"/> by its rating, in the count of <see cref="WakeReach.PullSize"/>: a larger one is left alone by a policy that asks the group rule. Null: no limit.</summary>
     internal int? MostTogether { get; init; }
 
     /// <summary>True while the plan behind <see cref="HuntKinds"/> is still being made. Null: it is made.</summary>

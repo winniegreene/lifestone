@@ -462,7 +462,7 @@ public sealed class RatingPlay
         }
 
         var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored, incumbent);
-        return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans, HuntPacks = rated.Where(r => r.LargestPack is not null).ToDictionary(r => r.Key, r => r.LargestPack!.Value, StringComparer.Ordinal) } : pick, rated, her);
+        return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans, HuntPulls = rated.Where(r => r.LargestPull is not null).ToDictionary(r => r.Key, r => r.LargestPull!.Value, StringComparer.Ordinal) } : pick, rated, her);
     }
 
     /// <summary>

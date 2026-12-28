@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// The group rule (<see cref="PullOnPurpose"/>) at the fight's own pick, for a role that swings: he goes to a creature only when, with his health and his stamina as they are now, he would outlast it and those its call wakes. One he leaves
-/// alone neither drops a walk nor cuts a rest, and he rests for it while he is short of where a rest ends. A pull of more than his ground was rated with (<see cref="FightOptions.MostTogether"/>) he leaves alone unasked, and rests for none.
+/// alone neither drops a walk nor cuts a rest, and he rests for it while he is short of where a rest ends. A pull larger than any he survives there by the rating (<see cref="FightOptions.MostTogether"/>) he leaves alone unasked, and rests for none.
 /// An attacker is fought back whatever the rule says. docs/hazzard.md, "How a hunt goes".
 /// </summary>
 public sealed partial class FightScenario : IStationSays
@@ -56,7 +56,7 @@ public sealed partial class FightScenario : IStationSays
         {
             WakeReach.PullMembers(_pullCreatures, waker, _groupMembers);
             var over = _options.MostTogether is { } most && _groupMembers.Count > most ? most : (int?)null;
-            var answer = over is { } rated ? new PullAnswer(PullCall.Deadly, rated, _groupMembers.Count, $"his ground was rated with no more than {rated} together", null) : GroupRule!(session, clock, _groupMembers);
+            var answer = over is { } rated ? new PullAnswer(PullCall.Deadly, rated, _groupMembers.Count, $"the largest pull he survives there by its rating is {rated}", null) : GroupRule!(session, clock, _groupMembers);
             call = answer?.Call ?? PullCall.Unread;
             var why = $"group: {c.Name} 0x{c.Guid:X8}, {_groupMembers.Count} together: {(Leaves(call) ? "he leaves it alone as he is now" : "he takes them on")}: {answer?.Why ?? "he is not read"}";
             var said = Leaves(call) != (known && Leaves(last.Call));
