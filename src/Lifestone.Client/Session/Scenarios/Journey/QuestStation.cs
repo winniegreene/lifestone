@@ -1560,7 +1560,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         if (QuestReads.Replied(S.State.Chat, mark, FightScenario.QuestSolvedTooText))
         {
-            Stop("pick-up:too-recent", $"the server refused {step.Item!.Name} on its pick-up quest's timer (min_Delta 72000 s in the world's quest row){Said(mark)}");
+            Stop("pick-up:too-recent", $"the server refused {step.Item!.Name} on its pick-up quest's timer (min_Delta of the item's quest row){Said(mark)}");
         }
     }
 
