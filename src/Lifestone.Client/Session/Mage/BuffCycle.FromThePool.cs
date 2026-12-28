@@ -2,8 +2,10 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -42,6 +44,9 @@ public sealed partial class BuffCycle
 
     /// <summary>The DamageType bits the creatures of his ground deal, wherever he stands (<see cref="ArmourBanes.FieldMask"/>); null or 0: not known, and every type counts alike.</summary>
     public uint? GroundDamageTypes { get; set; }
+
+    /// <summary>The Melee Defense of each kind he hunts on his ground (<see cref="GroundRules.MeleeDefences"/>); null or none: not known, and the mastery of his weapon goes after every line of a blow.</summary>
+    public IReadOnlyList<uint>? GroundDefences { get; set; }
 
     /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
     public bool LinesDue => _dueLines.Count > 0;
@@ -113,7 +118,7 @@ public sealed partial class BuffCycle
                 continue;
             }
 
-            var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
+            var worth = Worth(blow ??= Blow(now, margin), w, index, info, now + margin) ?? double.Epsilon;
             if (worth > 0)
             {
                 NoteNotDue(w, null);
@@ -142,8 +147,23 @@ public sealed partial class BuffCycle
         }
     }
 
-    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
-        w.Armour ? blow.OnPieces(info.Id, w.OnShield) : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is { } row ? blow.OnHim(row) : null;
+    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info, double until) =>
+        w.Armour ? blow.OnPieces(info.Id, w.OnShield)
+        : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is not { } row ? null
+        : w.Name == FighterProfile.Brawler.WeaponMastery.Name ? OnAKill(blow, row, until)
+        : blow.OnHim(row);
+
+    /// <summary>
+    /// What the mastery of his weapon takes off what a kill costs him: with fewer strikes that miss, a kill takes less time, and fewer blows fall in it. The mean over the creatures of his ground; null where they or his weapon are not
+    /// known. Never 0: where every strike lands the line still comes due, after those of a blow.
+    /// </summary>
+    private double? OnAKill(BlowFactor blow, EnchantmentDesc row, double until)
+    {
+        var on = GearBuffs.Active(_state.Self.Qualities, until);
+        return GroundDefences is { Count: > 0 } defences && SwingSheetLive.AttackOf(_state, on) is { } without && SwingSheetLive.AttackOf(_state, [.. on, row]) is { } with
+            ? Math.Max(double.Epsilon, blow.Kept * defences.Average(d => 1 - (SwingMath.HitChance(without, d) / SwingMath.HitChance(with, d))))
+            : null;
+    }
 
     /// <summary>What a blow of his ground's creatures keeps of its damage as he stands now (<see cref="BlowFactor.Kept"/>).</summary>
     public double BlowKept(double now)
@@ -273,7 +293,7 @@ public sealed partial class BuffCycle
         foreach (var w in _order)
         {
             if (HasPieces(w) && Wants(w) && KeptUp(w) && ActiveState(w, now, out _, out var left) && left - _options.RebuffMarginSeconds is > 0 and var until && until * back < max && !_dueLines.Exists(d => d.Line == w)
-                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Serves(w) || Worth(Blow(now, left), w, index, info) > 0))
+                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Serves(w) || Worth(Blow(now, left), w, index, info, now + left) > 0))
             {
                 _later.Add((until, PriceOf(w, index, max, out _)));
             }

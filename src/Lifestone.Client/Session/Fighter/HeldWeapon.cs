@@ -83,6 +83,9 @@ internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
     /// <summary>What it multiplies his Melee Defense by in a fight, the auras of <paramref name="on"/> counted (<c>WorldObject_Weapon.GetWeaponMeleeDefenseModifier</c>).</summary>
     public double DefenceFactor(ImmutableArray<EnchantmentDesc> on) => Enchantable ? Defence + SwingAuras.DefenceOf(on) : Defence;
 
+    /// <summary>What it multiplies his attack skill by, with <paramref name="auras"/> on him (<c>WorldObject_Weapon.GetWeaponOffenseModifier</c>).</summary>
+    public double OffenceFactor(in SwingAuras auras) => Offence + (Enchantable ? auras.Offence : 0);
+
     /// <summary>Him with it in his hand.</summary>
     /// <param name="attack">His skill with it now, and without enchantments, which its imbues read.</param>
     /// <param name="attribute">His <see cref="Attribute"/> now.</param>
@@ -110,7 +113,7 @@ internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
         return new SwingSheet(
             weapon,
             SwungIn,
-            SwingMath.AttackSkill(attack.Current, Offence + (Enchantable ? auras.Offence : 0)),
+            SwingMath.AttackSkill(attack.Current, OffenceFactor(in auras)),
             SwingMath.AttributeFactor(attribute),
             SwingMath.AnimationSpeed(quickness, (uint)Math.Max(0, Time + auras.Time)),
             Burden,

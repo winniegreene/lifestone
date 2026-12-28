@@ -195,7 +195,7 @@ public static class JourneyStations
 
     /// <summary>
     /// <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged
-    /// (a pass at home: null, every armour line). The ground's own damage types are told either way (<see cref="Mage.BuffOptions.GroundDamageTypes"/>).
+    /// (a pass at home: null, every armour line). The ground's own damage types and what its targets defend a swing with are told either way.
     /// </summary>
     /// <param name="spec">The buff station's spec.</param>
     /// <param name="options">The station's buff options so far.</param>
@@ -203,7 +203,7 @@ public static class JourneyStations
     internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground)
     {
         var deals = Mage.ArmourBanes.FieldMask(ground);
-        return options with { GroundDamageTypes = deals, FieldDamageTypes = spec.Arguments.ContainsKey(FieldArgument) ? deals : options.FieldDamageTypes };
+        return options with { GroundDamageTypes = deals, GroundDefences = ground.MeleeDefences(), FieldDamageTypes = spec.Arguments.ContainsKey(FieldArgument) ? deals : options.FieldDamageTypes };
     }
 
     /// <summary><paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="StationSpec.BesideBot"/>, the lines of the bot's profile of that word are left to the round; a word the bot does not know fails at once by name.</summary>

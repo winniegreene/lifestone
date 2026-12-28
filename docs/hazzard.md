@@ -879,9 +879,10 @@ spell counts while the server has it on the piece: it goes with the last of the 
 the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
 shield the server counts no more than his Shield skill, and half of it while the skill is only trained
 (`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
-ground deals, or more armour on a shield that is over that cap. Two lines that change no blow come next, before what still
-stands is renewed: Rejuvenation, which cuts his rests short, and the mastery of his weapon, by which more of his strikes land
-(`BuffProfiles.SwordsmanFirst`). The rest come last, and of them Focus and Willpower, which serve his casts alone. The log names the due lines as a pass begins, each with its price and its worth.
+ground deals, or more armour on a shield that is over that cap. The mastery of his weapon is weighed with them: more of his
+strikes land by it, a kill takes less time, and it is worth the blows of the time it saves (`BuffCycle.OnAKill`). Where nearly
+every strike lands that is near nothing. Rejuvenation changes no blow and comes next, before what still stands is renewed,
+since it cuts his rests short (`BuffProfiles.SwordsmanFirst`). So does the mastery while his weapon or his ground is not known. The rest come last, and of them Focus and Willpower, which serve his casts alone. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once

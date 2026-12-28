@@ -104,6 +104,9 @@ public sealed record BuffOptions
     /// </summary>
     public uint? GroundDamageTypes { get; init; }
 
+    /// <summary>The Melee Defense of each kind hunted there (<see cref="BuffCycle.GroundDefences"/>). Null (the default): not known.</summary>
+    public IReadOnlyList<uint>? GroundDefences { get; init; }
+
     /// <summary>
     /// The owner's ruling of 2026-11-22 (she casts her own buffs while the bot casts; not a command-line option): the line names the buff bot's round casts on her now (its profile's lines), for her own pass run beside that round
     /// (<see cref="BuffCycle.LeftToBot"/>). Each is neither cast nor read by the pass, so nothing she casts is replaced by the bot's cast. Null (the default): every line is hers.
