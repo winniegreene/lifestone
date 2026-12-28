@@ -151,7 +151,7 @@ public static partial class LadderLoader
             var statCap = new Mage.StatCap(capSection.Int("aim_percent", 1, 100), capSection.Int("max_percent", 1, 100), (ulong)capSection.Int("grace_xp", 0, int.MaxValue));
             capSection.End();
             var coinSection = top.Object("corpse_coin")!; // M6 7 AY: the coin half of a corpse run, data with a source sentence
-            var corpseCoin = new LadderCorpseCoin(coinSection.Bool("coin_on_corpse"), coinSection.Int("min_coin", 1, int.MaxValue), coinSection.Int("min_item_value", 1, int.MaxValue), coinSection.Number("trip_stall_seconds", 1, 3600), coinSection.Number("trip_stall_metres", 1, 100));
+            var corpseCoin = new LadderCorpseCoin(coinSection.Bool("coin_on_corpse"), coinSection.Int("min_coin", 1, int.MaxValue), coinSection.Int("min_item_value", 1, int.MaxValue), coinSection.Number("trip_stall_seconds", 1, 3600), coinSection.Number("trip_stall_metres", 1, 100), coinSection.Has("fetch_hunted_cells") && coinSection.Bool("fetch_hunted_cells"));
             coinSection.End();
             var packSection = top.Object("big_pack")!; // M6 7 AY: the big pack rule
             var bigPack = new LadderBigPack(packSection.Int("awake", 2, MaxPack), packSection.Number("reach_m", 1, MaxBigPackReach), packSection.Int("deaths", 1, MaxPack), packSection.Int("mana_grows", 1, MaxManaGrows));

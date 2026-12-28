@@ -207,7 +207,8 @@ public sealed record LadderVitals(int DrainUnderPercent, int ManaLoopUnder, int 
 /// <param name="MinItemValue"><c>min_item_value</c> (optional): the least Value of an item that is worth a walk to the corpse when she needs nothing else; default 20,000.</param>
 /// <param name="TripStallSeconds"><c>trip_stall_seconds</c>: for a corpse she fetches, the trip is given up when the body has not moved <paramref name="TripStallMetres"/> in this many seconds (fights and heal holds do not count); 0: the trip keeps the elapsed-time limit (<c>--death-recover-abort-seconds</c>).</param>
 /// <param name="TripStallMetres"><c>trip_stall_metres</c>: the metres that count as progress (the watchdogs' 10).</param>
-public sealed record LadderCorpseCoin(bool OnCorpse, int MinCoin, int MinItemValue = 20000, double TripStallSeconds = 0, double TripStallMetres = 10);
+/// <param name="HuntedCells"><c>fetch_hunted_cells</c> (optional): true when a trip may walk to any cell of the corpse's ground outside its keep-out (<see cref="Mage.CorpseCoinRule.SafeForTrip"/>), whatever the ground's <c>corpse_fetch</c> list says; default false.</param>
+public sealed record LadderCorpseCoin(bool OnCorpse, int MinCoin, int MinItemValue = 20000, double TripStallSeconds = 0, double TripStallMetres = 10, bool HuntedCells = false);
 
 /// <summary>The lines of the survival layer above every activity (<see cref="Autopilot.SurvivalRule"/>), in percent of the maximum.</summary>
 /// <param name="WaitHealth"><c>wait_health_percent</c>: under this health share, no hostile on her, the activity waits.</param>

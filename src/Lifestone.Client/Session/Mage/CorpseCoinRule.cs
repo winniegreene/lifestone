@@ -58,6 +58,17 @@ public static partial class CorpseCoinRule
     public static bool SafeOnHuntCell(HuntingGround? ground, uint cell)
         => ground is { CorpseFetch: null } && ground.InLandblocks(cell) && (ground.Hunt is null || (!ground.Hunt.KeepOut.Contains(cell) && !ground.Hunt.DropBack.Contains(cell)));
 
+    /// <summary>
+    /// Whether a trip for what the corpse holds may walk to its cell: a cell on the ground's list (<see cref="Safe"/>), a hunted one on a ground without a list (<see cref="SafeOnHuntCell"/>), or, for a ladder with
+    /// <see cref="LadderCorpseCoin.HuntedCells"/>, any cell of the ground outside its keep-out. The lists were measured for the war mage's fights; a fighter dies where his own rating sent him to hunt. A drop-back cell counts for
+    /// him: it is held out only after deaths to big packs, and his body still lies there.
+    /// </summary>
+    /// <param name="rule">The ladder's values.</param>
+    /// <param name="ground">The ground that holds the corpse, or null.</param>
+    /// <param name="cell">The corpse's cell.</param>
+    public static bool SafeForTrip(LadderCorpseCoin rule, HuntingGround? ground, uint cell)
+        => Safe(ground, cell) || SafeOnHuntCell(ground, cell) || (rule.HuntedCells && ground is not null && ground.InLandblocks(cell) && (ground.Hunt is null || !ground.Hunt.KeepOut.Contains(cell)));
+
     /// <summary>The answer (see the class).</summary>
     /// <param name="ask">What is known.</param>
     public static CorpseCoinAnswer Decide(in CorpseCoinAsk ask)
@@ -121,7 +132,7 @@ public static partial class CorpseCoinRule
             return walk.RoundLeft >= walk.RoundSeconds ? new(true, need) : new(false, DeathLegVerdict.TripAbortRoundShort); // no ground holds a quest's own place: what the quest asks of its walk there is asked of this one
         }
 
-        return Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
+        return SafeForTrip(ask.Rule, ask.Ground, ask.Cell) ? new(true, need) : new(false, "cell-unsafe");
     }
 
     /// <summary>The trip decision on one log line, with every input.</summary>
@@ -130,7 +141,7 @@ public static partial class CorpseCoinRule
     public static string TripLine(in CorpseTripAsk ask, CorpseCoinAnswer answer)
     {
         var c = CultureInfo.InvariantCulture;
-        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(Safe(ask.Ground, ask.Cell) || SafeOnHuntCell(ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}){(ask.Quest is { } walk ? string.Create(c, $" quest_round={walk.RoundLeft:0}/{walk.RoundSeconds}") : string.Empty)} -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
+        return string.Create(c, $"corpse trip: worn_missing={ask.WornMissing} caster_kept={(ask.CasterKept ? "yes" : "no")} kit_lost={(ask.KitLost ? "yes" : "no")} quest_item_lost={(ask.QuestItemLost ? "yes" : "no")} item_value={ask.ItemValue?.ToString(c) ?? "unread"} min_value={ask.Rule.MinItemValue} coin={ask.Coin?.ToString(c) ?? "unread"} min_coin={ask.Rule.MinCoin} on_corpse={(ask.Rule.OnCorpse ? "yes" : "no")} diff_unread={(ask.Unread ? "yes" : "no")} cell=0x{ask.Cell:X8} ground={ask.Ground?.Key ?? "none"} safe={(SafeForTrip(ask.Rule, ask.Ground, ask.Cell) ? "yes" : "no")} gate={(ask.Gate.Open ? "open" : "shut")} ({ask.Gate.Reason}){(ask.Quest is { } walk ? string.Create(c, $" quest_round={walk.RoundLeft:0}/{walk.RoundSeconds}") : string.Empty)} -> {(answer.Fetch ? "walk" : "leave-corpse")}:{answer.Reason}");
     }
 
     /// <summary>
