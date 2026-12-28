@@ -1156,6 +1156,10 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 | 40 | the Lodge: 907,000, 259 | the same |
 | 60 | the Cave: 1.11 M, 222 | the same |
 
+The table asks no settings file. His first one closes the Redoubt after 19: its portal admits up to 20 (weenie 4935, SELECT of
+`weenie_properties_int` type 87), so one who reached 21 inside and died there could not go back for his body. At 20 with no
+kit he therefore takes the Holtburg Outskirts, by the same rating on that file: 90,000, 90.
+
 ## His goals
 
 **Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
