@@ -2603,7 +2603,6 @@ public sealed partial class AutopilotScenario
     private IReadOnlyList<Quest> HerQuests => TrophyQuests ?? QuestCatalog.For(_options.Role);
 
     /// <summary>Why the catalog's quest <paramref name="key"/> is not this character's, whoever asks for it (<see cref="QuestCatalog.WhyNotFor"/>), or null.</summary>
-    /// <param name="key">The quest's key.</param>
     public string? QuestNotOffered(string key) => QuestCatalog.WhyNotFor(key, _options.Role);
 
     /// <summary>True while <paramref name="key"/> is set aside after a failure (<c>set-aside</c>); a compiled order errand's key never is (decision E14).</summary>
@@ -2685,7 +2684,10 @@ public sealed partial class AutopilotScenario
             RecallReadiness.Of(state, _context.Facts, _context.Spells).Castable, // M6, the recall's components: known, not refused this run and the pack not short for one cast
             state.Self.Position?.CellId,
             _context.Grounds,
-            _context.Routes);
+            _context.Routes)
+        {
+            HomeByCommand = state.Policy.Role.HomeByCommand,
+        };
     }
 
     private IReadOnlyList<Quest>? _questsRead;
