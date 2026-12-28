@@ -36,7 +36,7 @@ public sealed class HubPortalKeepOffDatTests(DatSetFixture fixture, ITestOutputH
     private const float MarginMetres = 1f;
 
     /// <summary>The Setups of the portals of the travel data (the pinned world SQL, weenie_properties_d_i_d type 1; <c>TravelRoutesSqlTests</c> checks every weenie against this list).</summary>
-    internal static readonly uint[] PortalSetups = [0x020001B3, 0x020005D2, 0x020005D3, 0x020005D5, 0x020005D6];
+    internal static readonly uint[] PortalSetups = [0x020001B3, 0x020005D2, 0x020005D3, 0x020005D5, 0x020005D6, 0x020006F4];
 
     private static TravelRoutes Routes => TravelRoutes.Default;
 

@@ -234,13 +234,16 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [InlineData("rothe")]
     [InlineData("massein")]
     [InlineData("trophy-smith")]
+    [InlineData("shield-warden")]
     public void A_quest_giver_is_reached_from_his_towns_arrival(string name)
     {
         // the daily givers (DailyQuests): the arrival is the Town Network portal's destination (travel-routes.json network-to-stonehold, network-to-dryreach, network-to-kryst); the giver is his landblock_instance row
         // (Lieutenant Rothe 0x7DA75041, Corporal Massein 0x7E922029: the live world database, read-only SELECT). The Diamond Heart trade's Black Hill Trophy Smith (guid 0x74031005, weenie 24216,
-        // its row's cell 0x40310000) from the Black Hill drop (travel-routes.json desert-march-to-black-hill's dest_cell and dest_origin)
+        // its row's cell 0x40310000) from the Black Hill drop (travel-routes.json desert-march-to-black-hill's dest_cell and dest_origin). The Shield Warden of Enlightenment (weenie 45393, landblock_instance guid 0x7D599041)
+        // from the castle portal's drop
         var (arrival, giver) = name switch
         {
+            "shield-warden" => (new CellFrame(Routes.Edge("asherons-island-to-castle").DestCell, new AcFrame(Routes.Edge("asherons-island-to-castle").DestOrigin, Quaternion.Identity)), (Guid: 0x7D599041u, Cell: 0xD5990037u, At: new Vector3(153f, 152f, 374f))),
             "trophy-smith" => (new CellFrame(0x3E310004, new AcFrame(new Vector3(11.8f, 93.1f, 238.6f), Quaternion.Identity)), (Guid: 0x74031005u, Cell: 0x40310000u, At: new Vector3(80.8736f, 135.185f, 163.205f))),
             "san-ming" => (new CellFrame(0xDA55001D, new AcFrame(new Vector3(84.8f, 99f, 20f), Quaternion.Identity)), (Guid: 0x7DA5504Bu, Cell: 0xDA55001Du, At: new Vector3(73.5787f, 98.2255f, 20.005f))),
             "shoichi" => (new CellFrame(0xDC3C0011, new AcFrame(new Vector3(59.72f, 10.774f, 18.958f), Quaternion.Identity)), (Guid: 0x7DA3B03Au, Cell: 0xDA3B0116u, At: new Vector3(110.636f, 77.923f, 6.805f))),
