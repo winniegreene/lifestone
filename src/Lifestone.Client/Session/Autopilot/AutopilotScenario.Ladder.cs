@@ -1044,7 +1044,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The creation's plan for her role, its costs read from the dats at the first call: the credit order of each spend and the plan's next step come from it. Null while the journey has no dats.</summary>
     private MageTemplate.ClimberCreationPlan? LadderCreation(IGameSessionView session) =>
-        _ladderCreation ??= _context.Dats is { } dats ? ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot) : null; // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
+        _ladderCreation ??= _context.Dats is { } dats ? ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot) : null; // the order is the buff bot's option's: a character keeps what she trained, and the plan skips it
 
     /// <summary>The <c>trained=</c> stop of a train that failed: <c>failed:rung-train:&lt;skill&gt;</c> (a ladder stop before any station: no recall first).</summary>
     /// <param name="skill">The skill whose train failed.</param>
