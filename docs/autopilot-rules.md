@@ -110,10 +110,17 @@ its figures are [hazzard.md](hazzard.md).
 - **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
   wield and the best shield, by one rule ("What his hands hold"). A sword, or the dirk his Academy made, goes before any
   other weapon of that skill, and that dirk is never sold or dropped. He keeps one wand in the pack where she keeps two.
-- **He takes a better sword off a corpse, whatever it sells for,** and has it in hand before the next fight. Better is one
-  that fells the creatures of his ground faster ("What his hands hold"). `found_weapons` in his settings file turns it off.
+- **He takes a better sword or shield off a corpse, whatever it sells for,** and has it in hand before the next fight.
+  Better is a sword that fells the creatures of his ground faster, and a shield that stops more of a blow there ("What his
+  hands hold"). One better sword that he can wield within ten levels is kept for then. `found_weapons` in his settings file
+  turns all of it off.
 - **His first armour is the starting chest's plate** ("His first armour"). The robe and the leather set are hers. A piece of
-  it goes when a better one is worn in its place, and no part of him is left bare for it ("What he wears").
+  it goes when a better one is worn in its place, and no part of him is left bare for it ("What he wears"). It then goes
+  back to the man who gave it.
+- **He wears what his own fight gains by,** and nothing for its lines alone: a line that changes nothing in his fight is
+  worth nothing, on a free finger too. The loot, the town trip, the keep and the sale ask that one question ("What he wears").
+- **He carries no spare gear.** He banks nothing, so what he does not wear is sold on the next trip. A great piece that covers a
+  part of the body better than his whole piece there waits for its other half.
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
   shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs or a
   scroll: a visit made for another reason buys what those buffs burn, and nothing for a bolt or for mana. The Platinum Scarab

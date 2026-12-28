@@ -1892,6 +1892,8 @@ at 24.8 attacks a minute in `fight-sim matchup 11540 --her Qwinnie`). Whether th
 - **Every judgment says which:** where the terms are not at hand, each verdict the judges used with the option off make
   carries the reason (`outfit score (report): not judged: the reference pack of <ground> is being worked out; ...`;
   `GearContext.OutfitAbsent`), so a report run's judgments each show the score's verdict or why it has none.
+- **One who swings has no other judge** (`WearTerms.FightsAlone`): the judges used with the option off price a mage's
+  casts. Where the terms are not at hand he keeps what he wears, and each verdict says why.
 - **The judges** (`WearScore`, when `GearContext.Outfit` is set): the refusals stand (unappraised, pinned, wield, the
   load's stop, a part left bare, the lore review). The great-cantrip guard, the family order, cantrips first and the
   robe guard are not asked. The single piece's judge takes `Fast`: in a free slot any gain is worn; a swap that gains
@@ -1964,6 +1966,8 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
 - **Free places.** For the top `CoversFilled` covers and her own, the search fills bare body parts, underwear and
   jewellery greedily by the positive gain over the current outfit. It then tries single replacements, including each
   body piece of the same coverage now that jewellery may duplicate a line. Pins stay put.
+  A mage's free place also takes a piece that only lights a line and lowers nothing. For one who swings it asks a gain
+  (`OutfitTerms.FillsOnGain`), so a line his fight does not feel fills nothing.
   The cover limit and greedy fill bound the work, so the result can miss an improvement requiring several simultaneous
   changes.
 - **Her empty places:** what she wears, its free places filled the same way with no replacement, is scored too
@@ -2148,6 +2152,10 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   (`GearKeepPiece.WouldLetGo`), and its line and the discard list say it would be let go; so does a spare the slot's
   limit lets go. With `off` no stand-in is
   kept.
+- **With no store** (`GearSpareTerms.Carried`: one who swings and banks nothing) a spare would ride in the pack for good.
+  So the only stand-in held is part of a better set: a great piece that covers less than the planned piece and gives as
+  much alone (a share of 1). It waits for a piece that covers the rest. No fantastic piece and none past the
+  horizon is held. The rule acts with `report` too, for a report run lets nothing go.
 - **The let-go order** (`GearKeep.LetGoOrder`): never lights, too far off, dominated, worth 0, utility whose job
   ended, spare (the lowest share first), growth (the lowest worth a point of lore first), then the lowest worth;
   inside a class the balance comes first (below), then that key, then a piece not held, then the guid. `RankOf` is 1
@@ -2234,7 +2242,8 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   search ran, or it was not appraised when the search began) is kept for the next search before a sale
   (`SaleContext.OutfitUnweighed`, `GearKeepMemory.Unweighed`, row `outfit-held`). Every piece she owns when a search
   begins counts as weighed, whether the search finishes or not (late, or its terms not at hand), so a piece is held for
-  one search at most. A piece the keep released or trimmed for the target is sold. Before a keep is made the sale says
+  one search at most. For one who swings a piece is held so only at a visit whose search was made
+  (`GearKeepMemory.SearchStands`), so a search that never runs keeps nothing. A piece the keep released or trimmed for the target is sold. Before a keep is made the sale says
   so once (`sale: the outfit search has made no keep of her outfits this session yet`).
 - **Two searches a visit.** The search before the sale decides what she keeps. The equip pass searches again after the
   sale and the buys, with her load read then (`EquipPass`, `WithWearTerms`), for what she wears. The first search reads

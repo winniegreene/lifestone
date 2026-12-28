@@ -9984,7 +9984,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
 | | `fight_group_rule` | `on` \| `off` (default `on`; for a character that fights with a weapon: the group rule at the hunt's pick, [hazzard.md](hazzard.md), "How a hunt goes") |
 | | `stamina_from_health` | `on` \| `off` (default `on`; for a character that fights with a weapon: Health to Stamina Self and a heal in place of a rest, [hazzard.md](hazzard.md), "His stamina") |
-| | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword on a corpse is taken whatever it sells for, and goes into the hand between two fights, [hazzard.md](hazzard.md), "What his hands hold") |
+| | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword or shield on a corpse is taken whatever it sells for, and goes into the hand between two fights; one better sword it may wield within ten levels is kept for then, [hazzard.md](hazzard.md), "What his hands hold") |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
 | | `look` | `none` \| `auburn-pigtails` (default `none`; read when she is created, `ClimberLooks.All`) |
 | | `gates` | `check` \| `ignore` |
