@@ -35,7 +35,7 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
     /// His Run, Jump and health under the bot's round at the levels the quest's band begins and ends with (tools\fight-sim.ps1 her on the build of docs/hazzard.md, <c>--build-buffs bot</c>). Jump is half of his Strength and Coordination
     /// there and the 45 the round adds to it as to Run.
     /// </summary>
-    private static readonly IReadOnlyDictionary<int, (int Run, int Jump, int Health)> Sheets = new Dictionary<int, (int, int, int)> { [25] = (182, 249, 127), [59] = (297, 303, 205) };
+    private static readonly IReadOnlyDictionary<int, (int Run, int Jump, int Health)> Sheets = new Dictionary<int, (int, int, int)> { [22] = (166, 240, 115), [59] = (297, 303, 205) };
 
     /// <summary>How near its goal a walk to a creature or a chest must end, and how near a portal one to it, in metres (<see cref="PortalKeepOff.TouchMetres"/> is the portal's own).</summary>
     private const float AtTheGoalMetres = 1.5f;
@@ -55,7 +55,7 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
         var rows = new TheoryData<string, int>();
         foreach (var name in AllNames())
         {
-            rows.Add(name, 25);
+            rows.Add(name, 22);
             if (name.StartsWith("The Carved Cave", StringComparison.Ordinal) || name.StartsWith("The Halls", StringComparison.Ordinal))
             {
                 rows.Add(name, 59);

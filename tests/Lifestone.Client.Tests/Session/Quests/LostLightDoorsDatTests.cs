@@ -20,8 +20,8 @@ namespace Lifestone.Client.Tests.Session.Quests;
 /// <summary>The locked doors of the Sword of Lost Light in the plan of a walk: shut without their key, a way with it, and open from behind (docs/wayfinding.md, "Doors she holds the key of").</summary>
 public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
-    /// <summary>His Run and Jump under the bot's round at level 25, the first of the quest's band (<see cref="LostLightWalkDatTests"/>).</summary>
-    private const int Run = 182, Jump = 249;
+    /// <summary>His Run and Jump under the bot's round at level 22, the first of the quest's band (<see cref="LostLightWalkDatTests"/>).</summary>
+    private const int Run = 166, Jump = 240;
 
     private const uint Small = 1421, Odd = 1422, Rusty = 1423, Old = 1424, Plain = 1425, Strange = 1426, Carved = 2617, SmallCarved = 2618, Silvery = 3610;
 
