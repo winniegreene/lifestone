@@ -27,7 +27,8 @@ public sealed partial class RoleHandsTests
     [InlineData("Academy Dirk", "Broad Sword", 2, 44, 30, 200, 0, false, "'Academy Dirk': damage 9 to 18")] // it hits harder and swings slower
     [InlineData("Academy Dirk", "Broad Sword", 2, 44, 18, 15, 0, false, "'Academy Dirk'")]
     [InlineData("Flaming Cestus", "Broad Sword", 2, 44, 20, 15, 0, true, "'Flaming Cestus'")]
-    [InlineData("Flaming Cestus", "Broad Sword", 2, 44, 19, 15, 0, false, "'Flaming Cestus'")]
+    [InlineData("Flaming Cestus", "Broad Sword", 2, 44, 4, 200, 0, true, "'Flaming Cestus'")] // weaker and slower, and a sword all the same
+    [InlineData("Flaming Cestus", "Broad Sword", 2, 44, 60, 15, 250, false, "250")]
     [InlineData("Academy Dirk", "Atlan Sword", null, 44, 60, 15, 0, true, "damage 30 to 60")] // the world's data names no kind for it
     [InlineData("Academy Dirk", "Broad Sword", 2, 44, 60, 15, 250, false, "250")]
     [InlineData("Academy Dirk", "Nekode", 1, 44, 60, 15, 0, false, "no sword")]

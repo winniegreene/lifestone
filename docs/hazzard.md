@@ -736,10 +736,11 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   in both.
 - **A better sword on a corpse is his, whatever it sells for** (`RoleHands.JudgeFound`; `found_weapons` in the settings
   file, on). He has the server read each one-handed melee weapon there. He takes a sword of his skill that he may wield now
-  and that fells his creatures faster than what he holds; while he holds neither a sword nor his dirk, one that is as
-  fast will do. The hunt and a quest's kills ask the same rule. A better shield is taken the same way.
+  and that fells his creatures faster than the sword or the dirk he holds. While he holds neither, he takes the first he may
+  wield, however slow: he is a swordsman, and the next better one takes its place. The hunt and a quest's kills ask the
+  same rule. A better shield is taken the same way.
 - **One sword for later stays in the pack** (`RoleHands.ForLater`): one he may not wield yet, whose level or raw weapon
-  skill he reaches within ten levels, and that beats what he holds. The skill ten levels on is worked out from the share
+  skill he reaches within ten levels, and that beats the sword or the dirk he holds. The skill ten levels on is worked out from the share
   of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
   stays and the other is sold.
 - **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing

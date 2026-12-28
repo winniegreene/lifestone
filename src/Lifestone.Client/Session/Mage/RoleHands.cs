@@ -235,11 +235,12 @@ public static class RoleHands
 
     /// <summary>
     /// The one weapon worth a place in the pack until the role may wield it: one it takes before any other, whose level or skill it reaches within <see cref="OutfitSearch.ReachLevels"/> levels, and that beats
-    /// <paramref name="now"/>, the best it may wield. Null for none.
+    /// <paramref name="now"/>, the best it may wield, when that is such a one too. Null for none.
     /// </summary>
     private static (GearCandidate Item, double Gain, string Why)? ForLater(GameState state, GearCandidate? now, IEnumerable<GearCandidate> weapons)
     {
         const int Levels = OutfitSearch.ReachLevels;
+        now = now is { } hand && ComesFirst(state, hand) ? now : null;
         var skills = new HandsSkills(state.Self.Qualities);
         var later = new HandsSkills(state.Self.Qualities, Levels, skill => WeaponWorth.For(state).PointsAhead(skill, Levels) ?? 0);
         var soon = weapons.Where(c => IsWeapon(c) && c.Appraisal is { IsNotFound: false } a && MayBeOf(c, state.Policy.Role.WeaponSkill) && ComesFirst(state, c)
@@ -264,7 +265,7 @@ public static class RoleHands
     /// <summary>
     /// What the hands say to a weapon or a shield found on a corpse, whatever it sells for: <see cref="SelfEquipKind.Swap"/> when they want it, <see cref="SelfEquipKind.Review"/> with a gain when it is worth keeping until the role may
     /// wield it (<see cref="ForLater"/>), <see cref="SelfEquipKind.None"/> with why when not, null for anything they do not judge. They want a weapon the role takes before any other (<see cref="CharacterRole.TakesSwords"/>) and may wield
-    /// now, when it fells the creatures of the ground no slower than the best the role holds. A sword he holds goes only for a better one, and so does a shield.
+    /// now: the first one whatever it does while it holds none such, and after that one that fells the creatures of the ground faster. A shield goes only for a better one.
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="item">The item on the corpse.</param>
@@ -306,7 +307,7 @@ public static class RoleHands
 
         var scale = new WeaponScale(state, [held, find], quickness);
         var (found, now) = (scale.Of(find)!.Value, scale.Of(held)!.Value);
-        var wanted = ComesFirst(state, held) ? found.Score > now.Score : found.Score >= now.Score;
+        var wanted = !ComesFirst(state, held) || found.Score > now.Score;
         return Say(wanted ? SelfEquipKind.Swap : SelfEquipKind.None, $"{found.Text}; '{held.Name}': {now.Text}");
 
         SelfEquipChoice Say(SelfEquipKind kind, string why) => new(kind, item.Guid, item.Name, IsShield(find) ? ShieldSlot : OneHanded, 0, why);
