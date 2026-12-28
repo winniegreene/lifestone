@@ -80,7 +80,7 @@ public static class QuestOffer
 
         if (SkillsOf(quest).Where(s => !role.MayTrain(s)).ToList() is { Count: > 0 } lacking)
         {
-            return $"it asks for {string.Join(" and ", lacking.Select(s => GameExaminePanel.SkillName((int)s)))}, a skill that is never trained";
+            return $"it asks for {string.Join(" and ", lacking.Select(s => GameExaminePanel.SkillName((int)s)))}, {(lacking.Count == 1 ? "a skill that is" : "skills that are")} never trained";
         }
 
         if (role.CastsInTheField)
@@ -88,8 +88,20 @@ public static class QuestOffer
             return null;
         }
 
+        bool StopsTo(QuestTrapStop stop) => quest.Steps.Any(s => s.Traps?.Any(t => t.Stop == stop) == true);
         return quest.Steps.Any(s => s.Kind == QuestStepKind.Recall) ? "one of its steps is a recall by spell, and no spell is cast in the field"
-            : quest.Steps.Any(s => s.Traps?.Any(t => t.Stop == QuestTrapStop.Heal) == true) ? "one of its walks stops for a heal by spell, and no spell is cast in the field"
+            : StopsTo(QuestTrapStop.Heal) ? "one of its walks stops for a heal by spell, and no spell is cast in the field"
+            : StopsTo(QuestTrapStop.Rebuff) ? "one of its walks stops to cast the buffs again, and no spell is cast in the field"
             : null;
+    }
+
+    /// <summary>
+    /// The quests of <paramref name="catalog"/> that take what <paramref name="quest"/> fetches: a step of theirs names the item it is done with. Empty for a quest that awards experience, which is run for its own sake.
+    /// </summary>
+    public static IReadOnlyList<Quest> TakersOf(Quest quest, IEnumerable<Quest> catalog)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(catalog);
+        return quest is { Experience: null, Done.Item.Wcid: { } item } ? [.. catalog.Where(q => q.Key != quest.Key && q.Steps.Any(s => s.Item?.Wcid == item))] : [];
     }
 }
