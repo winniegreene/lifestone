@@ -375,7 +375,9 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         long Everything(DoraCopySheet s) => s.AvailableXp + s.Attributes.Concat(s.Vitals).Concat(s.Skills).Sum(x => (long)x.Spent);
         foreach (var level in new[] { 32, 40, 60 })
         {
-            var (plain, used) = (Grown(level).Sheet, Used(level).Sheet);
+            var (plain, grown) = (Grown(level).Sheet, Used(level));
+            var used = grown.Sheet;
+            Assert.All(grown.Growth.Plan.Targets.Where(t => t.Kind == MageStatKind.Skill), t => Assert.Equal(grown.Growth.Creation.ClassOf(t.Id) == HeadlessCharacter.SpecializedSkill, t.Specialized));
             var (before, after) = (plain.Skills.Single(s => s.Id == FighterTemplate.Shield), used.Skills.Single(s => s.Id == FighterTemplate.Shield));
             output.WriteLine($"level {level}: Shield {before.Ranks} ranks for {before.Spent:N0} trained, {after.Ranks} for {after.Spent:N0} specialized; credits {plain.SkillCredits} -> {used.SkillCredits}");
             Assert.Equal((HeadlessCharacter.TrainedSkill, 0u, HeadlessCharacter.SpecializedSkill, 10u), (before.Class, before.Init, after.Class, after.Init));
