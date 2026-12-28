@@ -1023,8 +1023,8 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 ## His goals
 
 **Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
-a quest is for"). He is given 30 of the 35 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
-level. His steps are walks, talks, uses, gifts, pick-ups and fights: no spell, no roll and no lock. Two of the files are his
+a quest is for"). He is given 31 of the 36 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
+level. His steps are walks, talks, uses, gifts, pick-ups and fights: no spell, no roll and no lock to pick. Two of the files are his
 ladder's first steps, the way out of the Academy and the Pathwarden chest ("Where he climbs"). The others are these:
 
 | Quest | How it starts | His levels |
@@ -1032,6 +1032,7 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
 | Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
 | Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
+| The Sword of Lost Light | by himself, once, under the buff bot's round | 25 to 59 |
 | The Minor Smoldering Stone | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
 | The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
@@ -1050,6 +1051,31 @@ keeps its words.
 - The Atlan Wand: its reward asks for War Magic, which he never trains.
 - Burun History, the Diamond Heart trade, Lady Aerfalle and the Repaired Shadow Stone: one of their steps is a recall by
   spell, and he casts no spell in the field.
+
+**The Sword of Lost Light** is the first sword his ladder brings him. Six creatures in the dungeons of Holtburg, Yaraq,
+Yanshi, Shoushi, Samsur and Rithwic carry a key each. Three chests in the Carved Cave near Zaikhal hold three more, the second
+and the third behind the door of the one before. They open the Halls of the Lost Light, whose Guardian carries the Superior
+Shield and the sword. Each goes to his hands as he takes it, and the dirk stays in his packs ("What his hands hold"). What he
+holds decides where he goes on after a death, a restart or a trip, and the doors on his way are planned by his keys
+([session.md](session.md) section 58, "A quest of keys and locked doors"). `LostLightWalkDatTests` walks every way of it.
+
+- **From level 25,** the first at which he dies in under one of a hundred halls. Each figure below is his death chance in
+  percent over the whole hall: 2,000 fights at each of the ten stops where the maps' tour wakes something (`fight-sim packs`,
+  his build at the level with the dirk, the Round Shield and his first plate). The last stop is the Guardian's room: he, two
+  Lich Lords and three Liches. The simulator plays no kit in a fight, so the kits were put into its loop by hand, with
+  `HealPick`'s facts for a Handy Healing Kit: 50 health and his skill, under 60% of his health, 2.33 s each.
+
+| Level | 20 | 25 | 28 | 30 | 32 | 35 |
+|---|---|---|---|---|---|---|
+| The bot's round and his kits | 1.70 | 0.20 | 0.10 | 0.00 | 0.00 | 0.00 |
+| The bot's round, no kit | 99.55 | 89.75 | 72.15 | 52.10 | 32.45 | 17.25 |
+| His own buffs and his kits | 100 | 100 | 100 | 100 | 100 | 100 |
+
+- **Only under the bot's round.** Each walk in the cave and the Halls asks for as much of it as twice the walks and the fights
+  up to the Guardian's death: 1,700 s before the cave, 500 s before the Guardian (`round_seconds`). With less he goes home
+  for it and on from the keys he holds. A run that does not visit the bot leaves the quest alone.
+- **The six keys ask for no round.** On his own buffs at 25 he loses none of 2,000 fights against each of the largest packs
+  there: seven drudges, eleven rats, three Hunter Shreths and three Shrethlets.
 
 **What a reward asks is bought.** An errand of his ladder that names the skill its reward asks makes it a goal of his
 experience ([session.md](session.md) section 131). A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT

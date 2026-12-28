@@ -310,8 +310,8 @@
         "stamp": null,
         "item": null
       },
-      "round_seconds": 1900,
-      "source": "landblock_instance guid 0x7018F02C (weenie_Class_Id 2613): cell and origin; round_seconds: twice the 556 s of its walks up to the Guardian's death (LostLightWalkDatTests, the body at its Run without the round) and the 353 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
+      "round_seconds": 1700,
+      "source": "landblock_instance guid 0x7018F02C (weenie_Class_Id 2613): cell and origin; round_seconds: twice the 472 s of its walks up to the Guardian's death (LostLightWalkDatTests, his body at level 25 under the round) and the 353 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
       "todo": null
     },
     {
@@ -357,7 +357,7 @@
         "item": null
       },
       "round_seconds": 1000,
-      "source": "landblock_instance guid 0x7018F02F (weenie_Class_Id 2614): cell and origin; round_seconds: twice the 157 s of its walks up to the Guardian's death (LostLightWalkDatTests, the body at its Run without the round) and the 302 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
+      "source": "landblock_instance guid 0x7018F02F (weenie_Class_Id 2614): cell and origin; round_seconds: twice the 149 s of its walks up to the Guardian's death (LostLightWalkDatTests, his body at level 25 under the round) and the 302 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
       "todo": null
     },
     {
@@ -403,7 +403,7 @@
         "item": null
       },
       "round_seconds": 700,
-      "source": "landblock_instance guid 0x7018F009 (weenie_Class_Id 3609): cell and origin; round_seconds: twice the 96 s of its walks up to the Guardian's death (LostLightWalkDatTests, the body at its Run without the round) and the 225 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
+      "source": "landblock_instance guid 0x7018F009 (weenie_Class_Id 3609): cell and origin; round_seconds: twice the 92 s of its walks up to the Guardian's death (LostLightWalkDatTests, his body at level 25 under the round) and the 225 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
       "todo": null
     },
     {
@@ -449,7 +449,7 @@
         "item": null
       },
       "round_seconds": 500,
-      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin; round_seconds: twice the 53 s of its walks up to the Guardian's death (LostLightWalkDatTests, the body at its Run without the round) and the 186 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
+      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin; round_seconds: twice the 50 s of its walks up to the Guardian's death (LostLightWalkDatTests, his body at level 25 under the round) and the 186 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
       "todo": null
     },
     {
@@ -496,7 +496,7 @@
         "item": null
       },
       "round_seconds": 500,
-      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin; round_seconds: twice the 53 s of its walks up to the Guardian's death (LostLightWalkDatTests, the body at its Run without the round) and the 186 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
+      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin; round_seconds: twice the 50 s of its walks up to the Guardian's death (LostLightWalkDatTests, his body at level 25 under the round) and the 186 s of the fights they wake (fight-sim packs on him at level 25 under the round)",
       "todo": null
     },
     {

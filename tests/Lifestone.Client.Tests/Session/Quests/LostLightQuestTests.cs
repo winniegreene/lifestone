@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
@@ -104,7 +105,7 @@ public sealed class LostLightQuestTests
     /// <summary>With the six keys of the towns' dungeons in his pack the next walk is the Carved Cave's. With less of the round left than it asks he does not set out, and the errand ends by name.</summary>
     [Theory]
     [InlineData(0, "he needs Koji's buffs for what waits there.")]
-    [InlineData(-90, "Koji's buffs last 30 more minutes, too short for what waits there.")]
+    [InlineData(-90, "Koji's buffs last {0} more minutes, too short for what waits there.")]
     [InlineData(100, null)]
     public void The_walk_to_the_cave_is_made_only_under_a_round_that_lasts(int beyond, string? why)
     {
@@ -129,6 +130,7 @@ public sealed class LostLightQuestTests
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Empty(SetsOut());
         Assert.StartsWith($"{walk.Index}:go: {QuestRun.RoundShort}: every line of 'sword' stands for ", run.Failure, StringComparison.Ordinal);
+        why = string.Format(CultureInfo.InvariantCulture, why, (walk.RoundSeconds + beyond) / 60);
         Assert.Equal($"Not going {walk.What} yet: {why}", HisWords.Of(((IStationSays)run).Said!.Value.Text));
     }
 
