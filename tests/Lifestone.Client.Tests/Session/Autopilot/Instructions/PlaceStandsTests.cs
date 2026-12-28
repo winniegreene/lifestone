@@ -123,6 +123,13 @@ public sealed class PlaceStandsTests
         }
     }
 
+    /// <summary>The chests of a quest's own dungeon carry their weenie in the key, and the Chest an order may already name keeps its plain one.</summary>
+    [Fact]
+    public void A_thing_in_a_quests_own_places_leaves_the_plain_key_to_its_namesake()
+    {
+        Assert.Equal(["chest", "chest-2613", "chest-2614"], new[] { 5192u, 2613u, 2614u }.Select(wcid => PlaceStands.Targets.Single(t => t.Wcid == wcid).Key));
+    }
+
     [Fact]
     public void The_sellers_of_a_ware_come_home_first_in_profile_order()
     {

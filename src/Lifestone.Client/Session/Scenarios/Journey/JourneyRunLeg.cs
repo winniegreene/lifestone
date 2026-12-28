@@ -379,9 +379,9 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
             JourneyLegPlanner.CrossBesideFurniture(source, session.State.Policy.Role);
             var legs = planner.GiveDungeonLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory)
                 ?? planner.GiveBuildingLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory);
-            var doors = planner.ShutLockedDoors(source, session);
-            log.Info(body.LogCategory, "the leg's path source", new LogField("leg", name), new LogField("from", $"0x{from.CellId:X8}"),
-                new LogField("to", $"0x{JourneyLegPlanner.GoalCellOf(goal):X8}"), new LogField("rooms", source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why), new LogField("legs", legs), new LogField("doors", doors));
+            LogField[] doors = planner.ShutLockedDoors(source, session) is { } shut ? [new LogField("doors", shut)] : [];
+            log.Info(body.LogCategory, "the leg's path source", [new LogField("leg", name), new LogField("from", $"0x{from.CellId:X8}"),
+                new LogField("to", $"0x{JourneyLegPlanner.GoalCellOf(goal):X8}"), new LogField("rooms", source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why), new LogField("legs", legs), .. doors]);
         }
         catch (Exception e) when (e is InvalidOperationException or AggregateException)
         {

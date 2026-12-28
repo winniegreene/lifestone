@@ -197,7 +197,7 @@ public sealed record CharacterRole
     public required bool HomeByCommand { get; init; }
 
     /// <summary>
-    /// True when a quest's walk that no other way takes to its goal may also jump from sill to sill over a shaft (<see cref="Grounds.Maps.DatSpotWorld.SillJumps"/>). False for the mage: her stones' dungeon 0x0153 would gain three
+    /// True when any walk of it that no other way takes to its goal may also jump from sill to sill over a shaft (<see cref="Grounds.Maps.DatSpotWorld.SillJumps"/>). False for the mage: her stones' dungeon 0x0153 would gain three
     /// ways by it, and her walks there are made without them.
     /// </summary>
     public required bool JumpsSills { get; init; }
