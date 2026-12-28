@@ -52,7 +52,7 @@ public sealed record MapTourStop(int Candidate, uint Cell, Vector3 Point, IReadO
 /// <param name="Reason">One line: what the figure is made of.</param>
 public sealed record MapTour(IReadOnlyList<MapTourStop> Stops, int Slots, double WalkMetres, double RoundSeconds, double KillsPerHour, double XpPerHour, string Reason)
 {
-    /// <summary>The most creatures of one pack it was judged with: where she stands at its stops, and where the ways to them and between them put her.</summary>
+    /// <summary>The most creatures at once it was judged with: where she stands at its stops, what each shot or walk from there brings with it, and where the ways to them and between them put her.</summary>
     internal int LargestPack { get; init; }
 }
 
@@ -144,17 +144,17 @@ public static partial class SpotRanking
             var reason = bestCount == 1
                 ? string.Create(CultureInfo.InvariantCulture, $"no round beats the best spot: {best.Xp:N0} XP an hour standing at it")
                 : string.Create(CultureInfo.InvariantCulture, $"walks {bestCount} stops over {slots} slots ({kinds}); a round is {metres:0} m and {best.Round:0} s, {100 * best.Walking / best.Round:0}% of it walking at {speed * her.Pace.WalkSpeedShare:0.0} m/s; {best.Kills:0} kills and {best.Xp:N0} XP an hour");
-            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason) { LargestPack = LargestPack([.. kept.Select(k => k.Stand.C)]) };
+            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason) { LargestPack = LargestPack([.. kept.Select(k => k.Stand)]) };
         }
 
         private readonly Dictionary<int, Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>> _from = [];
 
-        private int LargestPack(IReadOnlyList<MapCandidate> stops)
+        private int LargestPack(IReadOnlyList<Stand> stops)
         {
-            var most = Math.Max(stops.Max(c => Standing(c).Count), OnTheWay(Walk(), stops[0]));
+            var most = Math.Max(stops.Max(s => s.Worst), OnTheWay(Walk(), stops[0].C));
             for (var i = 0; i < stops.Count; i++)
             {
-                most = Math.Max(most, OnTheWay(From(stops[i]), stops[(i + 1) % stops.Count]));
+                most = Math.Max(most, OnTheWay(From(stops[i].C), stops[(i + 1) % stops.Count].C));
             }
 
             return most;

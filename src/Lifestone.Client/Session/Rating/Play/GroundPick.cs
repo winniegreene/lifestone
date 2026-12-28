@@ -41,7 +41,7 @@ public sealed record RatedGround(string Key, string Name, double? XpPerHour, dou
     /// <summary>True when the ranking scores a spot or a round of it for her: at <see cref="GroundPickRule.DeathBar"/> it scores only those whose packs she survives, judged strict (docs/rating.md section 4).</summary>
     public bool Survives => XpPerHour > 0;
 
-    /// <summary>The most creatures of one pack the figure was judged with (<see cref="MapTour.LargestPack"/>); null for a ground with no map.</summary>
+    /// <summary>The most creatures at once the figure was judged with (<see cref="MapTour.LargestPack"/>); null for a ground with no round.</summary>
     internal int? LargestPack { get; init; }
 }
 
@@ -195,8 +195,7 @@ public static class GroundPickRule
         var row = tour is not null && tour.XpPerHour >= (spot?.XpPerHour ?? 0)
             ? new RatedGround(ground.Key, ground.Name, tour.XpPerHour, tour.KillsPerHour, open, generated, "its round: " + tour.Reason)
             : new RatedGround(ground.Key, ground.Name, spot!.XpPerHour, 0, open, generated, "its best spot: " + spot.Reason);
-        row = row with { LargestPack = tour?.LargestPack ?? SpotRanking.StandingPack(map.Map, her, spot!).Count }; // a round holds its best spot too
-        return Net(row, her.Level, her.RunMetresPerSecond, route.Route, measured);
+        return Net(row with { LargestPack = tour?.LargestPack }, her.Level, her.RunMetresPerSecond, route.Route, measured); // a round holds its best spot too
     }
 
     // Each walk_m ends at its portal. Include detours to scripted transports and the walk beyond the last drop.

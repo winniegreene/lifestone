@@ -123,6 +123,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var paid = lower.Where(r => r.Open && r.Survives).MaxBy(r => r.XpPerHour);
         Assert.Equal((false, best), (rated[Rung(level)].Survives, paid?.Key));
         Assert.Equal(kills, paid!.KillsPerHour, 1.0);
+        Assert.All(rated.Values.Where(r => r.Survives && r.LargestPack is not null), r => Assert.InRange(r.LargestPack!.Value, 1, 12)); // one that notices him nowhere is a pack of one when he goes to it
         var file = AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman());
         Assert.NotNull(Pick(sheet, body, key => file.Refusal(key, GroundTaker.Rating, level) is null).Pick.Best);
     }

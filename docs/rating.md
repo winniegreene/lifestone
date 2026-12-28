@@ -2409,7 +2409,8 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
   at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. A mage's
   has one start.
-- **The largest pack** of that round, at its stops and on the ways to them (`MapTour.LargestPack`), is given to his hunt
+- **The largest pack** of that round, at its stops, with what he goes to from them, and on the ways to them
+  (`MapTour.LargestPack`), is given to his hunt
   with the kinds. He goes to none that is larger (`FightOptions.MostTogether`): it is no part of what he was promised.
 - **Not read:** what his kits cost, and that he runs out of them before the next stop in town; the load he carries, which
   his fight counts in a blow (`DefenceRead.LoadFactor`); and his stamina drinks. His fight counts those he holds
@@ -2433,5 +2434,5 @@ bought for it. Massein's Mosswart Townsfolk (35389) may hold armour, so it has n
 | `rating-swing-gear` | The armour, the shield or the item for its Melee Defense that a build of the kind may hold. |
 | `rating-swing-unknown` | The bestiary lacks the kind's armour, health or Melee Defense. |
 | `rating-no-swing`, `rating-no-swing-sheet` | The dats hold no swing of what is in his hand, or a figure every swing reads is not known. No kind is rated. |
-| `rating-shield-behind` | Where the others of a pack stand. |
+| `rating-shield-behind` | Where the others of a pack stand. A blow from behind passes his shield. Of the plain hits on him 25 of 109 and 78 of 300 in the Tusker Cave were that large (4 points and more, where his shield leaves 1 to 3), and 34 of 233 in the Tusker Lodge. |
 | `rating-sheet-stand-in` | A saved sheet was written with another weapon or shield in his hands than the save holds. The save's are read. |
