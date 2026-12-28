@@ -65,7 +65,7 @@ public sealed partial class AutopilotScenario
         if (stopOwed)
         {
             _log.Info(LogCategory, $"autopilot quest: key={key}: errand home: check before: it starts from home and she stands at home before the town stop has run: the stop's sale and the bot's stop first; the errand from home at her way out");
-            _story.Add(_clock, AutopilotPlain.TownStopFirst(QuestPlain(key)));
+            _story.Add(_clock, AutopilotPlain.TownStopFirst(QuestPlain(key), Banks));
             status = EnterKnown($"{why}: the town stop first, the errand {key} from home after it");
             return true;
         }

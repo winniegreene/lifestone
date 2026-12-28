@@ -183,6 +183,7 @@ public sealed class AutopilotDressLineTests(ITestOutputHelper output)
         var trip = Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Logistics);
         Assert.Equal(JourneyPlans.TripForced, trip.Arguments[JourneyPlans.TripArgument]); // only the floor is short: the counters would skip an unforced trip
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot audit floor: gear floor: 1 caster(s) held, 2 wanted: 1 x Wand at Archmage Cindrue for 270; fix=a trip to ", StringComparison.Ordinal));
+        Assert.Contains("Left Black Spawn Den: to buy a wand, orb or staff to cast with.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot audit kit: short: the gear floor is short (", StringComparison.Ordinal) && l.Contains("forced: only the gear floor is short", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot audit kit: still short after the audit's trip: ", StringComparison.Ordinal) && l.Contains("TODO(m6-floor-needs-loot)", StringComparison.Ordinal)); // the rig's loot is off
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot audit caster: ", StringComparison.Ordinal) && l.Contains("fix=stop", StringComparison.Ordinal));
