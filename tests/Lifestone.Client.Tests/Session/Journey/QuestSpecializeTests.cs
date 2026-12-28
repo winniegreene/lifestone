@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Tests.Shared.Net;
 
@@ -178,6 +179,22 @@ public sealed class QuestSpecializeTests
         var (unseen, _) = deaf.Run();
         Assert.True(unseen.FailName == "specialize:not-seen", deaf.Dump);
         Assert.False(SpecializeSkills.IsRefusal(unseen.FailName));
+    }
+
+    /// <summary>From home the way is four portals, none of which asks for a quest or a level, and back it is the lifestone's; with no lifestone to go back to, the trip is refused before a step is walked.</summary>
+    [Fact]
+    public void The_way_to_the_warden_is_four_portals_from_home_and_the_lifestone_is_the_way_back()
+    {
+        var routes = TravelRoutes.Default;
+        Assert.All(SpecializeSkills.Quests, quest =>
+        {
+            var candidate = QuestRun.TripCandidate(quest, quest.Steps[0], quest.Start, routes);
+            var trip = TownNetworkTrip.Judge(candidate, new TownTripInput("holtburg", 1, KnowsLifestoneRecall: true, HomeIsTravelStart: true), routes, LeverDoors.Default);
+            Assert.True(trip.Plan is not null, trip.Why);
+            Assert.Equal(["holtburg-to-network", "network-to-eastham", "eastham-to-asherons-island", "asherons-island-to-castle"], trip.Plan!.Hops.Select(h => h.Key));
+            Assert.Equal(TownNetworkTrip.HomeByRecall, trip.Plan.Home);
+            Assert.Equal("no-way-back", TownNetworkTrip.Judge(candidate, new TownTripInput("holtburg", 1, KnowsLifestoneRecall: false, HomeIsTravelStart: true), routes, LeverDoors.Default).Refusal);
+        });
     }
 
     [Fact]
