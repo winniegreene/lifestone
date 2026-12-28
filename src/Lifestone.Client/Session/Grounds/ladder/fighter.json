@@ -9,7 +9,7 @@
     "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
     "vitals": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "plan_buff_chance": "war-mage.json's value and its source: the rule reads the same facts for either role.",
-    "corpse_coin": "war-mage.json's values and their source, and fetch_hunted_cells true: a ground's corpse_fetch list was measured for the war mage's fights (tusker-lodge.json: only its front rooms), and he dies where his rating sent him to hunt, so his body anywhere on the ground outside its keep-out is walked to, as in the Tusker Cave, which has no list.",
+    "corpse_coin": "coin_on_corpse, min_coin, min_item_value, trip_stall_seconds and trip_stall_metres are war-mage.json's. fetch_hunted_cells true: a ground's corpse_fetch list was measured for the war mage's fights (tusker-lodge.json: only its front rooms), and he dies where his rating sent him to hunt, so his body anywhere on the ground outside its keep-out is walked to, as in the Tusker Cave, which has no list.",
     "big_pack": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "first_scrolls": "none: his first scrolls are his own armour lines, bought by the learn plan in its own order.",
     "rung_gate": "none: a gate asks for a caster's lines. What holds him is the portal's level and his fight's own lines.",

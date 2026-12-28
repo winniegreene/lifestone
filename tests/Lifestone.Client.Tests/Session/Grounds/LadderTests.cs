@@ -104,6 +104,7 @@ public sealed class LadderTests
         Assert.NotEmpty(taken);
         Assert.All([.. taken, "top_level"], section => Same(his, hers, section));
         Assert.All(["max_percent", "grace_xp"], cap => Same(his["stat_cap"]!, hers["stat_cap"]!, cap));
+        Assert.All(["coin_on_corpse", "min_coin", "min_item_value", "trip_stall_seconds", "trip_stall_metres"], part => Same(his["corpse_coin"]!, hers["corpse_coin"]!, part));
     }
 
     /// <summary>The swordsman's ladder: a climber's first quests, the Redoubt on foot from Holtburg, then the tusker grounds. Every level of a band has a route and an entry that admit it: the island's own portal (43002) refuses a character under 10.</summary>

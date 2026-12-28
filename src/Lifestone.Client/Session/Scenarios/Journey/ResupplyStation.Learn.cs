@@ -282,18 +282,21 @@ public sealed partial class ResupplyRun
 
         var load = Fighter.LootContext.Of(S.State);
         buys.Add(new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1));
-        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {MageLootThresholds.LoadLineOf(ground, trip: true)}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
+        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {FocusLoadLine(ground)}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
     }
 
     /// <summary>Why the load of now has no room for a focus, or null when it has: with it the load is over the line a trip is called at.</summary>
     private string? FocusOverLoad(HuntingGround ground, ScrivenerFocus focus)
     {
         var load = Fighter.LootContext.Of(S.State);
-        var line = MageLootThresholds.LoadLineOf(ground, trip: true);
+        var line = FocusLoadLine(ground);
         return load.Capacity > 0 && (long)(load.Burden + focus.Burden) * 100 > (long)load.Capacity * line
             ? Text($"the load {load.Burden} and the focus' {focus.Burden} are over {line}% of the capacity {load.Capacity}")
             : null;
     }
+
+    /// <summary>The load line a focus must stay under, in percent of the capacity: the one a trip is called at.</summary>
+    private static int FocusLoadLine(HuntingGround ground) => MageLootThresholds.LoadLineOf(ground, trip: true);
 
     /// <summary>
     /// M6 item 1 e (D4, the VII rule; closes the learn half of <c>TODO(m6-scroll-read)</c>): a scroll the pack holds that <see cref="ScrollKeepRule"/> keeps (looted, so no learn line named it: the plan's next level of the rung's bolt or debuff line that the book lacks and ACE lets the character read, a VII always) is read after the walk like a bought one. Check: the scroll is held and the rule keeps it on the live book and skills; act and after-check:
