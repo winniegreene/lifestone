@@ -36,6 +36,9 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
     /// </summary>
     public int? PilotHealth { get; init; }
 
+    /// <summary>The character's run-by-default option (<see cref="MovementOptions.RunByDefault"/>), on as in retail's default options: a run key held down walks.</summary>
+    public bool RunByDefault { get; init; } = true;
+
     /// <summary>Called once with the map after the start's landblocks are attached and before the first plan: a planted fault for the checks of the checker itself (null: none).</summary>
     public Action<NavMap>? TamperAfterAttach { get; init; }
 
@@ -253,7 +256,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         var now = 0.0;
         using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, request.Name);
         var walker = OfflineWalker.Create(dats, world, log, new OfflinePlayerWeenie(request.RunSkill, request.JumpSkill), geometry, animations, sink: audit,
-            options: dungeonLegs || request.PilotHealth is not null ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null);
+            options: new MovementOptions { RunByDefault = request.RunByDefault, SteadyStepSeconds = dungeonLegs || request.PilotHealth is not null ? MovementOptions.SteadyStep : 0.0 });
         session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
         world.UseTime(0.0);
         if (!walker.Place(request.Start))

@@ -772,8 +772,9 @@ Indoors only, as the hub walk's.
 A leg of a route that is no walk (`PilotLegs`, `Movement/Wayfinding/PilotLegs.cs`) is planned key by key on the ghost of her body before the
 first key, as the pilot plans a walk, then played on the body with each physics step's place checked against the plan's (1 mm, 0.05
 degrees). It is walked only when the body ends at rest in the far room: on its floor's height within the step-up for a jump, a step or a
-leap, anywhere on the far room's floor below the brink for a drop. The keys are a player's: forward, the turn keys, the run key and the
-jump key, whose press charges the bar (`ClientCombatSystem::CommenceJump`, 11.6096 0x0056BCD0, `PlayerMovementController.CommenceJump`)
+leap, anywhere on the far room's floor below the brink for a drop. The plan says of each step whether she runs or walks, and the run key is
+up or down for it as the character's run-by-default option has it (`IRunByDefaultSource`; retail's default options have it on, and a held
+key then walks). The keys are a player's: forward, the turn keys, the run key and the jump key, whose press charges the bar (`ClientCombatSystem::CommenceJump`, 11.6096 0x0056BCD0, `PlayerMovementController.CommenceJump`)
 and whose release jumps with the bar's level (`ClientCombatSystem::DoJump`, 0x0056BE50). A walking or running body is held at a brink by
 retail's edge slide (`CTransition::edge_slide`, 0x0050BEA0), and a jump leaves with the motion's state velocity
 (`CMotionInterp::get_leave_ground_velocity`, 0x00528CD0), so a body held at the brink with run forward down jumps at its run's speed.
@@ -792,6 +793,9 @@ retail's edge slide (`CTransition::edge_slide`, 0x0050BEA0), and a jump leaves w
   three holds in a row that land is the plan's, else the first that lands; when none does, the key goes down with the first step as above.
   Over the Carved Cave's shaft holds of 1 to 3 steps land from the planks at Run 182 to 297. With the key down from the first step 11 of
   27 walks were refused at that brink (nine places beside the chest before it, at Run 182, 206 and 297), and none with the late key.
+  A walk that finds the jump refused from the leg's start plans it again from 0.4 and 0.8 m nearer and farther along the line
+  (`PilotLegs.PlanWhereSheStands`): the turn rests up to 3 degrees off the line, and from some places the run-up then strikes a jamb. Of
+  480 rests round the shaft's two starts 6 were refused at Run 166 and Jump 240, 25 at Run 249 and Jump 347, and none with the other starts.
 - **A standing jump** (over pressure plates, `PlateJumps`): the jump key alone at rest, then run forward held (the standing long jump),
   let go at each bar from full down; the first whose first touch of the ground is past the plates' far walls and that comes to rest
   in the far room.
@@ -839,10 +843,10 @@ Check, act, check:
   `leg-settle`). A hostile creature whose awareness disc holds her on her storey refuses the leg before a key (`leg-in-a-fight`): no jump is taken
   in a fight, and the fight's rule comes first. Her position, facing, Run and Jump (`JumpReachMetres`) and health (`NavRunnerOptions.Health`, the
   journeys' hosts read the session's vitals) are read and logged. The plan is made on the game thread on ghosts of her live weenie in the pilot's
-  mirror (`PilotLegs.PlanOn`; the walk pilot's frozen `PilotWeenie` answers no jump). A fall that does damage is not taken with her health unknown
+  mirror (`PilotLegs.PlanWhereSheStands`; the walk pilot's frozen `PilotWeenie` answers no jump). A fall that does damage is not taken with her health unknown
   (`leg-health-unknown`) or when it would leave her under `SpotRanking.FallHealthShare` of it (`leg-fall-health`).
-- **The plan's line** (`leg: planned on her ghost`): her heading and the take-off's, the bar, the run key, the flight, the fall, the landing speed,
-  the planned falling damage and where the plan rests.
+- **The plan's line** (`leg: planned on her ghost`): her heading and the take-off's, the bar, whether she runs, the flight, the fall, the landing
+  speed, the planned falling damage and where the plan rests.
 - **Act.** The plan's keys one physics step at a time through the player's keys (`ChargeJump` and `Jump` for the jump key), each step's place
   checked (1 mm, 0.05 degrees). A step off the plan lets every key go (a charging bar is dropped, never released) and she is judged where she rests.
   The jump bar is read at the host's frame time and the ghost's at its physics step, so a flight may differ from the plan by a millimetre; the

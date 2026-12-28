@@ -299,7 +299,7 @@ public static partial class SpotRanking
             var fall = proof.FallDamage > 0 || proof.FallMetres > CellRoutePlanner.StepUpMetres
                 ? string.Create(CultureInfo.InvariantCulture, $", a fall of {proof.FallMetres:0.#} m landing at {proof.LandingSpeed:0.0} m/s: falling damage {proof.FallDamage:0} of her {(her.MaxHealth is { } h ? h.ToString("0", CultureInfo.InvariantCulture) : "unknown")} health (ACE HandleFallingDamage)")
                 : string.Empty;
-            var keys = string.Create(CultureInfo.InvariantCulture, $"{proof.Plan.Count} physics steps of keys planned on the ghost of her body and played on it, {proof.Differences} off the plan{(proof.Bar > 0f ? $"; jump bar {proof.Bar:0.00}, {(proof.RunKey ? "running" : "walking")}" : string.Empty)}{(proof.FlightMetres > 0f ? $", a flight of {proof.FlightMetres:0.0} m" : string.Empty)}");
+            var keys = string.Create(CultureInfo.InvariantCulture, $"{proof.Plan.Count} physics steps of keys planned on the ghost of her body and played on it, {proof.Differences} off the plan{(proof.Bar > 0f ? $"; jump bar {proof.Bar:0.00}, {(proof.Runs ? "running" : "walking")}" : string.Empty)}{(proof.FlightMetres > 0f ? $", a flight of {proof.FlightMetres:0.0} m" : string.Empty)}");
             if (!proof.Walked)
             {
                 return $"{WayName(way)}: her body refuses it: {proof.Why} ({keys}{fall})";

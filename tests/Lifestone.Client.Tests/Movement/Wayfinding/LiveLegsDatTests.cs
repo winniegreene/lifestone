@@ -45,10 +45,12 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
     private static readonly CellFrame East = new(0x02ED011F, new AcFrame(new Vector3(56.4f, -10.6f, -120f), Quaternion.Identity));
 
     /// <summary>The leg is planned on her ghost and played on her body: she walks to its start, jumps the shaft and walks on in the far room; every step where the plan put it, the plan's numbers logged.</summary>
-    [RequiresDatsFact]
-    public void A_leg_is_played_on_the_plan_made_on_her_ghost_and_reached()
+    [RequiresDatsTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_leg_is_played_on_the_plan_made_on_her_ghost_and_reached(bool runByDefault)
     {
-        var walk = Walk([Shaft], InWest);
+        var walk = Walk([Shaft], InWest, runByDefault: runByDefault);
         Assert.Equal(NavRunState.Arrived, walk.State);
         Assert.Equal((1, 1, 0), (walk.Runner.LegsTaken, walk.Runner.LegsLanded, walk.Runner.LegsMissed));
         Assert.Equal(0x02ED0118u, walk.EndCell);
@@ -132,7 +134,7 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Contains("walk-only", walk.Runner.FailureReason, StringComparison.Ordinal);
     }
 
-    private Result Walk(IReadOnlyList<PilotLeg> legs, NavGoal goal, bool stopInAir = false, INavCreatureFeed? feed = null, bool walkOnly = false)
+    private Result Walk(IReadOnlyList<PilotLeg> legs, NavGoal goal, bool stopInAir = false, INavCreatureFeed? feed = null, bool walkOnly = false, bool runByDefault = true)
     {
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
@@ -143,7 +145,7 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
         var time = new SimulatedTime();
         using var session = GameSession.Offline(_ => { }, time, NullLogSink.Instance);
         var now = 0.0;
-        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(HerRun, HerJump), geometry, new DatAnimationSource(dats), options: new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep });
+        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(HerRun, HerJump), geometry, new DatAnimationSource(dats), options: new MovementOptions { RunByDefault = runByDefault, SteadyStepSeconds = MovementOptions.SteadyStep });
         session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
         world.UseTime(0.0);
         Assert.True(walker.Place(East));

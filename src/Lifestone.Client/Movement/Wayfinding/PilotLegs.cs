@@ -82,7 +82,7 @@ public sealed record PilotLeg(PilotLegKind Kind, string Name, uint FromCell, Vec
 /// <summary>The keys held for one physics step of a leg's plan.</summary>
 /// <param name="Forward">Forward held.</param>
 /// <param name="Turn">-1 left, 1 right, 0 none.</param>
-/// <param name="Run">The run key down.</param>
+/// <param name="Run">She runs, not walks; the character's run-by-default option says whether the run key is down for it (<see cref="IRunByDefaultSource"/>).</param>
 /// <param name="Jump">The jump key down (its press charges the bar, its release jumps).</param>
 public readonly record struct LegKeys(bool Forward, sbyte Turn, bool Run, bool Jump);
 
@@ -104,13 +104,13 @@ public readonly record struct LegStep(LegKeys Keys, CellFrame After);
 /// <param name="LandingSpeed">Her speed down as she touched the ground, in metres a second: the larger of the body's own and a fall from the highest point.</param>
 /// <param name="FallDamage">ACE's falling damage for that landing (<see cref="FallingDamage.AtSpeed"/>).</param>
 /// <param name="Bar">The jump bar at the release (0 without a jump).</param>
-/// <param name="RunKey">Whether the run key was down for the leg's run.</param>
-public sealed record LegProof(PilotLeg Leg, bool Walked, string Why, IReadOnlyList<LegStep> Plan, uint EndCell, Vector3 End, int Differences, float FlightMetres, float FallMetres, float LandingSpeed, double FallDamage, float Bar, bool RunKey)
+/// <param name="Runs">Whether she runs the leg, not walks it.</param>
+public sealed record LegProof(PilotLeg Leg, bool Walked, string Why, IReadOnlyList<LegStep> Plan, uint EndCell, Vector3 End, int Differences, float FlightMetres, float FallMetres, float LandingSpeed, double FallDamage, float Bar, bool Runs)
 {
     /// <summary>One line for the logs and the reports: the outcome and its numbers.</summary>
     public string Line => string.Create(
         CultureInfo.InvariantCulture,
-        $"{Leg.Kind} {Leg.Name}: {(Walked ? "walked" : "refused")}: {Why}; {Plan.Count} steps planned on the ghost, {Differences} off the plan on the body; flight {FlightMetres:0.00} m, fall {FallMetres:0.0} m at {LandingSpeed:0.00} m/s, falling damage {FallDamage:0}{(Bar > 0f ? $", bar {Bar:0.00}" : string.Empty)}, {(RunKey ? "running" : "walking")}; ended 0x{EndCell:X8} ({End.X:0.00}, {End.Y:0.00}, {End.Z:0.00})");
+        $"{Leg.Kind} {Leg.Name}: {(Walked ? "walked" : "refused")}: {Why}; {Plan.Count} steps planned on the ghost, {Differences} off the plan on the body; flight {FlightMetres:0.00} m, fall {FallMetres:0.0} m at {LandingSpeed:0.00} m/s, falling damage {FallDamage:0}{(Bar > 0f ? $", bar {Bar:0.00}" : string.Empty)}, {(Runs ? "running" : "walking")}; ended 0x{EndCell:X8} ({End.X:0.00}, {End.Y:0.00}, {End.Z:0.00})");
 }
 
 /// <summary>A leg's plan made on ghosts of her body (<see cref="PilotLegs.PlanOn"/>), and what its replay on a ghost did; nothing yet played on the body.</summary>
@@ -118,13 +118,13 @@ public sealed record LegProof(PilotLeg Leg, bool Walked, string Why, IReadOnlyLi
 /// <param name="Refused">The refusal's line (its name first) when no plan lands her in the far room, else null.</param>
 /// <param name="Steps">The keys, step by step, and where the ghost was after each.</param>
 /// <param name="Bar">The jump bar at the release (0 without a jump).</param>
-/// <param name="RunKey">Whether the run key was down for the leg's run.</param>
+/// <param name="Runs">Whether she runs the leg, not walks it.</param>
 /// <param name="End">Where the replay came to rest.</param>
 /// <param name="FlightMetres">From leaving the ground to the first touch, seen from above.</param>
 /// <param name="FallMetres">From the highest point down to the rest.</param>
 /// <param name="LandingSpeed">Her speed down at the touch, metres a second.</param>
 /// <param name="FallDamage">ACE's falling damage for that landing (<see cref="FallingDamage.AtSpeed"/>).</param>
-public sealed record LegPlan(PilotLeg Leg, string? Refused, IReadOnlyList<LegStep> Steps, float Bar, bool RunKey, CellFrame End, float FlightMetres, float FallMetres, float LandingSpeed, double FallDamage)
+public sealed record LegPlan(PilotLeg Leg, string? Refused, IReadOnlyList<LegStep> Steps, float Bar, bool Runs, CellFrame End, float FlightMetres, float FallMetres, float LandingSpeed, double FallDamage)
 {
     /// <summary>A refused plan from where she stands.</summary>
     internal static LegPlan Refuse(PilotLeg leg, string why, in CellFrame at) => new(leg, why, [], 0f, false, at, 0f, 0f, 0f, 0);
@@ -176,6 +176,9 @@ public static class PilotLegs
 
     /// <summary>The longest a late charge holds the jump key, in physics steps: past it the fill from the first step is tried. Not retail: Lifestone's own.</summary>
     public const int LateHoldSteps = 5;
+
+    /// <summary>Where a sill jump refused from its own start is planned again, in metres along the leg from that start (<see cref="PlanWhereSheStands"/>). Not retail: Lifestone's own.</summary>
+    public static readonly float[] LateStarts = [-0.4f, 0.4f, -0.8f, 0.8f];
 
     /// <summary>The bar levels a standing jump tries, highest first (the longest flight under the ceilings). Not retail: Lifestone's own.</summary>
     public static readonly float[] StandingBars = [1f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f];
@@ -260,7 +263,7 @@ public static class PilotLegs
             ? string.Create(CultureInfo.InvariantCulture, $"she stands in 0x{end.CellId:X8} at z {end.Frame.Origin.Z:0.00} (the far floor {leg.Landing.Z:0.00})")
             : differences > 0 ? string.Create(CultureInfo.InvariantCulture, $"leg-off-plan: {differences} steps of the playback were not where the ghost's plan put them") : standingNeed ?? miss;
         return new LegProof(leg, ok, line, plan, end.CellId, end.Frame.Origin, differences, track.Flight, track.FallMetres(end.Frame.Origin.Z), track.LandingSpeed(end.Frame.Origin.Z),
-            FallingDamage.AtSpeed(track.LandingSpeed(end.Frame.Origin.Z)), made.Bar, made.RunKey);
+            FallingDamage.AtSpeed(track.LandingSpeed(end.Frame.Origin.Z)), made.Bar, made.Runs);
     }
 
     /// <summary>
@@ -304,7 +307,42 @@ public static class PilotLegs
 
         var end = fork.Position;
         var z = end.Frame.Origin.Z;
-        return new LegPlan(leg, null, plan, planner.Bar, planner.RunKey, end, track.Flight, track.FallMetres(z), track.LandingSpeed(z), FallingDamage.AtSpeed(track.LandingSpeed(z)));
+        return new LegPlan(leg, null, plan, planner.Bar, planner.Runs, end, track.Flight, track.FallMetres(z), track.LandingSpeed(z), FallingDamage.AtSpeed(track.LandingSpeed(z)));
+    }
+
+    /// <summary>
+    /// <see cref="PlanOn"/> for a walk that stands at the leg. A sill jump (<see cref="PilotLeg.LateCharge"/>) refused from the leg's start is planned again from each of <see cref="LateStarts"/>: her turn
+    /// rests up to <see cref="AlignDegrees"/> off the leg's line, some of those run-ups strike a doorway's jamb, and a walk to another start ends in another facing.
+    /// </summary>
+    /// <param name="ghosts">Makes a ghost of her body in the world the trunk steps in.</param>
+    /// <param name="trunk">A ghost holding her body's state now.</param>
+    /// <param name="leg">The leg.</param>
+    /// <param name="flightMetres">Her full-bar running jump on level ground, or null when not known.</param>
+    public static LegPlan PlanWhereSheStands(Func<GhostBody> ghosts, GhostBody trunk, PilotLeg leg, float? flightMetres)
+    {
+        ArgumentNullException.ThrowIfNull(ghosts);
+        ArgumentNullException.ThrowIfNull(trunk);
+        ArgumentNullException.ThrowIfNull(leg);
+        var here = ghosts();
+        here.CopyFrom(trunk);
+        var own = PlanOn(ghosts, trunk, leg, flightMetres);
+        if (own.Refused is null || !leg.LateCharge)
+        {
+            return own;
+        }
+
+        var line = leg.Direction;
+        foreach (var along in LateStarts)
+        {
+            trunk.CopyFrom(here);
+            var other = PlanOn(ghosts, trunk, leg with { Start = leg.Start + new Vector3(line * along, 0f), Heading = line }, flightMetres);
+            if (other.Refused is null)
+            {
+                return other;
+            }
+        }
+
+        return own;
     }
 
     /// <summary>
@@ -369,12 +407,15 @@ public static class PilotLegs
         body.SetHoldRun(false);
     }
 
+    /// <summary>Where the run key is for <paramref name="body"/> to run, or to walk: the run-by-default option inverts it.</summary>
+    private static bool RunKeyFor(PlayerMovementController body, bool run) => run != body.RunByDefault;
+
     /// <summary>The keys changed from <paramref name="held"/> to <paramref name="want"/> in a player's order: the run key, forward, the turn keys, the jump key.</summary>
     private static void Press(PlayerMovementController body, ref LegKeys held, LegKeys want, double now)
     {
-        if (want.Run != held.Run)
+        if (body.HoldRun != RunKeyFor(body, want.Run))
         {
-            body.SetHoldRun(want.Run);
+            body.SetHoldRun(RunKeyFor(body, want.Run));
         }
 
         if (want.Forward != held.Forward)
@@ -412,9 +453,9 @@ public static class PilotLegs
 
     private static void Press(GhostBody ghost, ref LegKeys held, LegKeys want)
     {
-        if (want.Run != held.Run)
+        if (ghost.Controller.HoldRun != RunKeyFor(ghost.Controller, want.Run))
         {
-            ghost.SetHoldRun(want.Run);
+            ghost.SetHoldRun(RunKeyFor(ghost.Controller, want.Run));
         }
 
         if (want.Forward != held.Forward)
@@ -573,7 +614,7 @@ public static class PilotLegs
 
         public float Bar { get; private set; }
 
-        public bool RunKey { get; private set; }
+        public bool Runs { get; private set; }
 
         private static int Steps(double seconds) => (int)Math.Ceiling(seconds / FrameSeconds);
 
@@ -810,7 +851,7 @@ public static class PilotLegs
         private string? RunningJump()
         {
             var brink = leg.Brink ?? leg.Start;
-            RunKey = true;
+            Runs = true;
             if (leg.LateCharge && ReleasedLate(brink))
             {
                 return null;
@@ -951,7 +992,7 @@ public static class PilotLegs
         /// <summary>The standing long jump over plates: at rest, the jump key alone; then run forward held; the release at each bar tried, highest first; the first that lands is the plan's.</summary>
         private string? StandingJump()
         {
-            RunKey = true;
+            Runs = true;
             string lastMiss = "none tried";
             foreach (var bar in StandingBars)
             {
@@ -1031,7 +1072,7 @@ public static class PilotLegs
                         continue;
                     }
 
-                    RunKey = run;
+                    Runs = run;
                     var keys = new LegKeys(true, 0, run, false);
                     var still = 0;
                     var moving = false;

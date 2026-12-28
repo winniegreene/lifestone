@@ -236,7 +236,7 @@ public sealed partial class NavRunner
         var weenie = host.Live.Player.Weenie!;
         var trunk = new GhostBody(host.Mirror.World, host.Live, weenie);
         trunk.CopyFrom(host.Live);
-        var plan = PilotLegs.PlanOn(() => new GhostBody(host.Mirror.World, host.Live, weenie), trunk, leg, _body.JumpReachMetres);
+        var plan = PilotLegs.PlanWhereSheStands(() => new GhostBody(host.Mirror.World, host.Live, weenie), trunk, leg, _body.JumpReachMetres);
         run.Plan = plan;
         run.HealthBefore = before;
         var fields = LegPlanFields(run, position, before);
@@ -404,7 +404,7 @@ public sealed partial class NavRunner
     /// <summary>The keys of one plan step, in a player's order: the run key, forward, the turn keys, the jump key (its press charges the bar, its release jumps).</summary>
     private void PressLeg(LegKeys keys)
     {
-        SetRunKey(keys.Run);
+        SetRunKey(keys.Run != _move.RunByDefault);
         SetForward(keys.Forward);
         SetTurn(keys.Turn);
         if (keys.Jump != _legJumpDown)
@@ -477,7 +477,7 @@ public sealed partial class NavRunner
             new("health", health is { } h ? $"{h.Current}/{h.Max}" : "unknown"),
             new("steps", plan.Steps.Count),
             new("bar", plan.Bar.ToString("0.00", CultureInfo.InvariantCulture)),
-            new("run_key", plan.RunKey),
+            new("runs", plan.Runs),
             new("flight_m", plan.FlightMetres.ToString("0.00", CultureInfo.InvariantCulture)),
             new("fall_m", plan.FallMetres.ToString("0.0", CultureInfo.InvariantCulture)),
             new("landing_speed", plan.LandingSpeed.ToString("0.00", CultureInfo.InvariantCulture)),

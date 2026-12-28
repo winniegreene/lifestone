@@ -75,6 +75,58 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
     }
 
     /// <summary>
+    /// The turn at the jump's start rests up to 3 degrees off its line, and from some places the run-up then strikes a jamb of the doorway. Planned again a little nearer or farther along the line, one of them lands from every
+    /// rest: nine places round each sill jump's start and two beside the shaft where a walk has ended, faced every 15 degrees, at the skills of the quest's first level and of level 41 under the bot's round.
+    /// </summary>
+    [RequiresDatsTheory]
+    [Trait("Tier", "Exhaustive")]
+    [InlineData(Run, Jump)]
+    [InlineData(249, 347)]
+    public void The_jump_over_the_shaft_is_planned_from_wherever_he_rests(int run, int jump)
+    {
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var animations = new DatAnimationSource(fixture.Dats);
+        var cave = new LandblockCollisionBuilder(fixture.Dats, geometry).Build(new LandblockCoord(0x01, 0x8F));
+        var weenie = new OfflinePlayerWeenie(run, jump);
+        var options = new MovementOptions { RunByDefault = true };
+        var (tried, again) = (0, 0);
+        foreach (var leg in new DungeonLegs(fixture.Dats) { SillJumps = true }.For(0x018F, run, jump, out _).Where(l => l.LateCharge))
+        {
+            var (ahead, aside) = (new Vector3(leg.Direction, 0f), new Vector3(-leg.Direction.Y, leg.Direction.X, 0f));
+            List<Vector3> rests = [.. from a in new[] { -1f, 0f, 1f } from b in new[] { -1f, 0f, 1f } select leg.Start + (ahead * a) + (aside * b)];
+            if (leg.FromCell == 0x018F0227u)
+            {
+                rests.AddRange([new Vector3(22.661f, -16.653f, 0.005f), new Vector3(23.436f, -18.54f, 0.005f)]);
+            }
+
+            foreach (var rest in rests)
+            {
+                for (var facing = 0; facing < 360; facing += 15)
+                {
+                    var physics = new PhysicsWorld();
+                    physics.Attach(cave);
+                    var walker = OfflineWalker.Create(fixture.Dats, physics, NullLogSink.Instance, weenie, geometry, animations, options: options);
+                    physics.UseTime(0.0);
+                    if (!walker.Place(new CellFrame(leg.FromCell, new AcFrame(rest, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, facing * MathF.PI / 180f)))))
+                    {
+                        continue;
+                    }
+
+                    GhostBody Ghost() => new(walker.World, walker.Controller, walker.Weenie);
+                    var trunk = Ghost();
+                    trunk.CopyFrom(walker.Controller);
+                    var plan = PilotLegs.PlanWhereSheStands(Ghost, trunk, leg, null);
+                    Assert.True(plan.Refused is null, $"0x{leg.FromCell:X8} {rest} facing {facing}: {plan.Refused}");
+                    tried++;
+                    again += plan.Leg.Start == leg.Start ? 0 : 1;
+                }
+            }
+        }
+
+        Assert.True(tried > 0 && again > 0, $"{tried} rests planned, {again} of them from another start");
+    }
+
+    /// <summary>
     /// A door that shuts behind him opens again for one who comes from inside, whatever its lock (ACE Door.cs <c>ActOnUse</c>): from the Guardian's room to the portal to the surface before its door he needs no key, and back he does.
     /// </summary>
     [RequiresDatsFact]
