@@ -643,6 +643,7 @@ public static class JourneyStations
         private readonly IReadOnlyList<CommandLineArgument> _arguments;
         private readonly DatSet? _dats;
         private readonly string? _kitAccount;
+        private readonly bool _castsInTheField;
 
         private bool _formulaWarned;
 
@@ -715,6 +716,7 @@ public static class JourneyStations
         public Factory(JourneyPlan plan, IReadOnlyList<CommandLineArgument> arguments, DatSet? dats, string? kitAccount, Grounds.HuntingGround? ground, CharacterPolicy policy)
         {
             (_plan, _arguments, _dats, _kitAccount) = (plan, arguments, dats, kitAccount);
+            _castsInTheField = policy.Role.CastsInTheField;
             _buff = BuffOptions.FromArguments(arguments);
             Refuse(_buff.Errors, "--buff-*");
             _fight = FightOptions.FromArguments(arguments);
@@ -873,7 +875,7 @@ public static class JourneyStations
                     var pass = BesideBotOptions(spec, options, c.Character);
                     return fighter is not null
                         ? new BuffScenario(fighter, c.Spells, pass, c.Log, endSession: false) { EndPass = endPass }
-                        : new BuffScenario(c.Spells, KitAccount(c.Log), pass, c.Log, endSession: false, bars: new MageSpellBars(c.Log), noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile) { EndPass = endPass }; // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
+                        : new BuffScenario(c.Spells, KitAccount(c.Log), pass, c.Log, endSession: false, bars: _castsInTheField ? new MageSpellBars(c.Log) : null, noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile) { EndPass = endPass }; // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
                 },
                 s => ((BuffScenario)s).VerdictFields() + judgesReported,
                 (s, status) =>
