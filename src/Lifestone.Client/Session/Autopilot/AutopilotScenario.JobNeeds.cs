@@ -269,8 +269,8 @@ public sealed partial class AutopilotScenario
     private readonly HashSet<string> _weaponWaitTold = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or a creature of its stone's cave is one he cannot beat alone with
-    /// the weapon in his hand, by the villa's own rule (<see cref="CaveGuardsBeaten"/>). Only a find ends such a wait, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>). Null for a role that swings
+    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or a creature of the cave of a stone it still fetches is one he cannot beat
+    /// alone, by the villa's own rule (<see cref="CaveGuardsBeaten"/>). Only a find ends such a wait, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>). Null for a role that swings
     /// no weapon.
     /// </summary>
     /// <param name="key">The errand's quest key.</param>
@@ -288,9 +288,9 @@ public sealed partial class AutopilotScenario
             (creature, wait) = hunt;
             says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
         }
-        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && !CaveGuardsBeaten(session, cave))
+        else if (HerQuests.FirstOrDefault(q => q.Key == key) is { } quest && WritFacts.CaveAhead(quest, w => GearInventory.CountOf(session.State, _huntScratch, w)) is { } cave && !CaveGuardsBeaten(session, cave))
         {
-            creature = Bestiary.Find(_cavesClosedBy[key])?.Identity.Name ?? "creature";
+            creature = Bestiary.Find(_cavesClosedBy[cave.QuestKey])?.Identity.Name ?? "creature";
             (wait, says) = ($"the {creature} of the cave of the {cave.StoneName} is one he cannot beat alone with the weapon in his hand", AutopilotPlain.WaitsForCave(QuestPlain(key), creature));
         }
         else

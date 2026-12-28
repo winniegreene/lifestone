@@ -355,11 +355,12 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// False while one of the creatures in <paramref name="cave"/> is one she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. Each change is logged once.
+    /// False while one of the creatures in <paramref name="cave"/> is one she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. One that nothing in his hand hurts closes no cave
+    /// while a weapon of his packs hurts it: the walk to the stone takes that weapon in hand first (<c>QuestStation.HandsForCave</c>), and the walls are read again with it. Each change is logged once.
     /// </summary>
     private bool CaveGuardsBeaten(IGameSessionView session, StoneCave cave)
     {
-        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: _context.Facts.Walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null);
+        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: _context.Facts.Walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null && !RoleHands.OnlyPackHurts(session, g.Guard));
         if (_cavesClosedBy.GetValueOrDefault(cave.QuestKey) != guard)
         {
             _cavesClosedBy[cave.QuestKey] = guard;

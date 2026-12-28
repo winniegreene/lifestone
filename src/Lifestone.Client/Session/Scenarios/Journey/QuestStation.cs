@@ -773,6 +773,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
         finally
         {
+            if (_caveStated)
+            {
+                Fighter.WeaponWorth.For(S.State).Back(); // the sale after the run keeps what is best on his ground
+            }
+
             CurrentStep = null; // a run cut in a step (disposed) names no step after it
             Emit();
         }
@@ -1091,6 +1096,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         RoundForTheWalk(step, place);
+        foreach (var h in HandsForCave(step)) { yield return h; }
+
         LastPlace = place;
         var via = new List<string>();
         var foughtBefore = WalkFightBacks;
@@ -1182,6 +1189,33 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({wcid}) is not in view yet: the walk goes to his point in 0x{cell:X8}, and its goal becomes him once he is in view (within {SearchMetres:0} m of it) or ends on a contact with him (m6-quest-person-reach)"));
         return new TravelPerson(step.Target.Name, wcid, () => WorldObjectNear(wcid, cell, point, SearchMetres), UseRange);
     }
+
+    /// <summary>
+    /// The walk to a stone in a cave is made with the weapon and the shield his hands choose for the creatures there, taken before he sets out: one that nothing in his hand hurts is a wall to the walk's plan. They count until the run
+    /// ends, so no fight on the way puts the other weapon back. Nothing for any other walk, and nothing for a role that casts.
+    /// </summary>
+    private IEnumerable<ActionHandle?> HandsForCave(QuestStep step)
+    {
+        if (S.State.Policy.Role.Attack != RoleAttack.Swing || Housing.WritFacts.Caves.FirstOrDefault(c => c.StoneWcid == step.Target?.Wcid) is not { Guards.Count: > 0 } cave)
+        {
+            yield break;
+        }
+
+        Fighter.WeaponWorth.For(S.State).OnCreatures(cave.Guards, S.Dats, S.SkillTable);
+        _caveStated = true;
+        if (RoleHands.BetterInPack(S.State) is not { } better)
+        {
+            yield break;
+        }
+
+        foreach (var h in DefendIfAttacked()) { yield return h; }
+
+        var exchange = new WeaponExchange(Log, text => Warn(Stage, text));
+        _ = exchange.Begin(S.State, better, "hands", $"for the creatures of the cave of the {cave.StoneName}", Autopilot.AutopilotPlain.WeaponForGround(better.Name, $"the cave of the {cave.StoneName}"));
+        while (exchange.Step(S, S.Clock.Now)) { yield return null; } // bounds itself (HandsRun.MaxSeconds)
+    }
+
+    private bool _caveStated; // the hands are judged on a cave's creatures until the run ends
 
     /// <summary>M6 14: the step after <paramref name="step"/> is a pick-up of <paramref name="wcid"/>.</summary>
     private bool NextPicksUp(QuestStep step, uint wcid) => Next(step) is { Kind: QuestStepKind.PickUp, Item.Wcid: { } item } && item == wcid;

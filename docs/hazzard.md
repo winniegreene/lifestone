@@ -1267,9 +1267,8 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
   sword then stays in his pack, where no sale takes it (every quest's done item is kept), and the panel says why. Once his
   base Heavy Weapons is 325 his hands take it between two fights, on any ground where it fells the creatures fastest.
 - **The Smoldering Stone is an errand of its own from 75,** with the sword made or not, as it is for a war mage. A stone left
-  over goes into a writ for the villa. The errand asks what the villa's fetch asks ("The villa beside Qwinnie's"): it waits
-  while a creature of the cave is one he cannot beat alone with the weapon in his hand. A Gout takes nothing from the sword's
-  fire.
+  over goes into a writ for the villa. Both errands ask of the cave what the villa's fetch asks ("The villa beside Qwinnie's").
+  A Gout takes nothing from the sword's fire, so he goes there with another weapon.
 
 ### The villa beside Qwinnie's
 
@@ -1314,9 +1313,11 @@ three at the mouth stand 16.8 to 17.2 m from two of the room's four, and 23.7 to
 sees him within 22 m: where the five Mosswarts stand, six to nine of the eleven do.
 
 **A cave is passed by while one of its creatures is one he cannot beat alone** (`StoneCave.Guards`), by the measure that
-makes a creature a wall to his walks (`UnbeatableWalls.WhyNotAlone`). The rule is every climber's. A Gout takes nothing
-from fire, so with a fire weapon in his hand the Smoldering cave stays closed to him, to the villa's fetch and to his errand
-alike.
+makes a creature a wall to his walks (`UnbeatableWalls.WhyNotAlone`). The rule is every climber's, for
+every errand that still fetches the cave's stone (`WritFacts.CaveAhead`). A Gout takes nothing from fire. With a fire weapon
+in his hand the Smoldering cave is open while a weapon of his packs hurts a Gout, his dirk or another sword
+(`RoleHands.OnlyPackHurts`): the walk to the stone takes that one in hand before he sets out (`QuestStation.HandsForCave`),
+and his hands are judged on the cave's creatures until the errand ends. The walls are then read again with it.
 
 ## Starting him
 
