@@ -907,6 +907,18 @@ public static partial class AutopilotPlain
     /// <param name="creature">The creature's name.</param>
     public static string WaitsForCave(string what, string creature) => $"Putting off {what}: the {creature} there is too much for her with the weapon she holds. She sets out once she can beat one.";
 
+    /// <summary>A quest makes its piece with a trade skill that would fail her too often yet.</summary>
+    public static string WaitsForRoll(string what, string skill) => $"Putting off {what}: her {skill} is too low for what she has to make there. She sets out once it has grown.";
+
+    /// <summary>A quest makes a piece she could not use yet.</summary>
+    public static string WaitsForWield(string what) => $"Putting off {what}: she could not use what it makes yet. She sets out once she can.";
+
+    /// <summary>A quest's walk asks for longer buffs than she has on.</summary>
+    /// <param name="what">The quest, in words.</param>
+    /// <param name="visits">True when she visits the buff bot on this run.</param>
+    public static string WaitsForWalkBuffs(string what, bool visits) =>
+        $"Putting off {what}: she needs fresh buffs from {KojiName} for the way" + (visits ? ". She sets out with the next ones." : ", and she is not visiting him for now.");
+
     /// <summary>A quest with a fight in it waits for the buff bot's round.</summary>
     public static string WaitsForRound(string what) => $"Putting off {what}: she needs fresh buffs from {KojiName} for its fights. She sets out with the next ones.";
 

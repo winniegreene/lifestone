@@ -118,11 +118,15 @@ public sealed partial class AutopilotScenario
                 + (quest.FetchesWhatIsMissing ? quest.Steps.Count(s => s.Kind == QuestStepKind.PickUp && s.Item?.Wcid is { } thing && GearInventory.CountOf(session.State, _huntScratch, thing) > 0) : 0)
             : 0;
 
+    private readonly HashSet<string> _roundWaitTold = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Why <paramref name="quest"/> is not called now although it is due: a walk it still has to make asks for more of the buff bot's round than stands on her (<see cref="QuestStep.RoundSeconds"/>). On a run that visits him that is the
     /// next walk, as a later visit renews the round for the later ones; on a run that does not, any of them. Null when it lasts, or no round is asked for. Read again at every pick, so her next visit to him frees it.
     /// </summary>
-    private string? RoundWait(Quest quest)
+    /// <param name="quest">The errand's quest.</param>
+    /// <param name="tell">True to say it in the story, once for each quest.</param>
+    private string? RoundWait(Quest quest, bool tell = false)
     {
         if (_session is not { } session)
         {
@@ -137,6 +141,11 @@ public sealed partial class AutopilotScenario
         }
 
         var left = BuffBotRule.SecondsLeft(BotProfile, session.State.Self.Qualities, session.Clock.Now);
+        if (tell && left < seconds && _roundWaitTold.Add(quest.Key))
+        {
+            _story.Add(_clock, AutopilotPlain.WaitsForWalkBuffs(QuestPlain(quest.Key), visits));
+        }
+
         return left >= seconds ? null : string.Create(CultureInfo.InvariantCulture,
             $"the walk {walk.What} asks for {seconds} s of the buff bot's round, and {left:0} s are left: {(visits ? "her next visit to him renews it" : "this run does not visit him")}");
     }
@@ -235,7 +244,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool ErrandWaitsForRoll(string key)
     {
-        if (ErrandRoll(key)?.Wait is not { } wait || _session is not { } session)
+        if (ErrandRoll(key) is not var (skill, wait) || _session is not { } session)
         {
             return false;
         }
@@ -244,6 +253,7 @@ public sealed partial class AutopilotScenario
         if (_rollWaitNoted.Add(key + ":" + level.ToString(CultureInfo.InvariantCulture)))
         {
             _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for its roll (m6-audit-roll-floor): {wait}; the level-up spend buys toward it");
+            _story.Add(_clock, AutopilotPlain.WaitsForRoll(QuestPlain(key), MageTemplate.SkillName(skill)));
         }
 
         return true;
@@ -371,6 +381,7 @@ public sealed partial class AutopilotScenario
         if (_wieldWaitNoted.Add(key + ":" + level.ToString(CultureInfo.InvariantCulture)))
         {
             _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for its wield rule (m6-wand-waits-wield): {wait}; the level-up spend buys toward it");
+            _story.Add(_clock, AutopilotPlain.WaitsForWield(QuestPlain(key)));
         }
 
         return true;
