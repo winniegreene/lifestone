@@ -863,6 +863,7 @@ public sealed class JourneyContext
             Facts = Facts,
             OrderQuests = OrderQuests,
             Dungeon = ground,
+            Role = Role,
             Routes = Routes,
             WindowFrames = WindowFrames,
             Grounds = Grounds,
@@ -908,8 +909,14 @@ public sealed class JourneyContext
     /// </summary>
     public HuntingGround Dungeon { get; init; } = GroundCatalog.Get(FightOptions.DefaultGround);
 
-    /// <summary>The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own.</summary>
-    public TravelRoutes Routes { get => field ?? TravelRoutes.Default; init; }
+    /// <summary>The role whose quests' places the <see cref="Routes"/> hold, or null for the travel file's alone.</summary>
+    public CharacterRole? Role { get; init; }
+
+    /// <summary>
+    /// The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own. Read anew each time, as
+    /// <see cref="Grounds"/> are: a ground published during the run (<see cref="GroundLibrary"/>) has its routes at once.
+    /// </summary>
+    public TravelRoutes Routes { get => field ?? (Role is { } role ? TravelRoutes.For(role) : TravelRoutes.Default); init; }
 
     /// <summary>M6 5 Q2: the character's quest timers (<see cref="QuestTimers"/>), loaded once from <see cref="QuestStore"/> by <see cref="JourneyScenario.NewContext"/>; null when the host keeps none (then <see cref="CompleteQuest"/> keeps them in memory).</summary>
     public QuestTimers? Quests { get; init; }
