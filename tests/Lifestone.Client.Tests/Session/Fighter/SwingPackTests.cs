@@ -198,6 +198,35 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     }
 
     /// <summary>
+    /// A long fight takes drink after drink, and in the seconds of each he only loses health. He heals it back: the race of the fight he is in counts that, and so does the way home's. The group rule, which can still leave a creature
+    /// alone, is asked on the same figures and does not.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(11540, 3, 30, true, true)]
+    [InlineData(11540, 3, 40, true, false)]
+    [InlineData(11540, 3, 50, true, false)]
+    [InlineData(22520, 14, 50, true, false)]
+    [InlineData(11540, 4, 50, false, false)] // his drinks are gone before the last of them falls
+    public void What_his_drinks_cost_him_is_healed_back_in_the_fight_he_is_in(uint wcid, int count, uint hit, bool inIt, bool before)
+    {
+        var (rig, view, guard) = Him(35, staminaRanks: true, stamina: 45);
+        rig.HoldsKit(Pack, 200);
+        rig.HoldsStaminaDrinks(0x80000C11, 18, 25);
+        var name = Bestiary.Find(wcid)!.Identity.Name;
+        for (var i = 0u; i < count; i++)
+        {
+            rig.Meets(First + i, wcid, name, 2);
+        }
+
+        rig.Struck(name, hit);
+        Assert.True(guard.Race(view, view.Clock.Now, out var race, out var answer));
+        Assert.True(guard.RaceWithRunners(view, view.Clock.Now, out _, out var home));
+        var apart = LosingRace.Decide(in race);
+
+        Assert.True((inIt, inIt, before) == (answer.LivesToTheEnd, home.LivesToTheEnd, apart.LivesToTheEnd), LosingRace.Words(in race, in answer));
+    }
+
+    /// <summary>
     /// With an empty bar and a kit, which heals nothing then. The spell is in the race where he falls without it. The guard calls for it where it lets him live to the last kill, and where he falls either way and can not get home. Where he
     /// can, he leaves without it.
     /// </summary>

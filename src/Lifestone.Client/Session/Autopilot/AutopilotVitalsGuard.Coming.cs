@@ -119,7 +119,7 @@ internal sealed partial class AutopilotVitalsGuard
             input = AsTheyCome.With(in input, who, incoming, one.LargestHit, one.Health ?? 0, one.KillSeconds ?? double.PositiveInfinity, one.Stamina);
         }
 
-        answer = alone ? answer : LosingRace.Decide(in input);
+        answer = alone ? answer : InTheFight(in input);
         return true;
     }
 

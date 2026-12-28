@@ -98,6 +98,50 @@ public sealed class RaceStaminaTests
         Assert.Equal((Lasts, 25, Lasts), (walk.GoneAt, Math.Round(walk.KillSeconds, 9), walk.FallsAt));
     }
 
+    /// <summary>
+    /// He stands at the 60 he heals at, and the next kit would take the last of his 5 stamina. A drink gives 22 and takes 3 s, in which he loses 15. The rest of a drink's stamina holds him for 5.5 s of swings, 11 s by the clock, but
+    /// the third drink takes him under the largest hit. Healed back, the 15 are a use and a half: 3 s and 6 stamina. The other 16 hold him for 4 s of swings, so he needs a fifth drink, and he lives.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 48, 30)]
+    [InlineData(true, 66, Lasts)]
+    public void What_a_drink_cost_him_is_healed_back_in_the_fight_he_is_in(bool back, double killed, double falls)
+    {
+        var his = new RaceStamina(5, 100, 0, new StaminaCost(36, 0, 9, 40)) { Drinks = new StaminaDrinks(10, 22, 3), Heals = new HealStock(100, 20, 2, 60), HealsBack = back };
+        var walk = his.Walk(60, 5, 20, 0, 10, 1, 18);
+
+        Assert.Equal((killed, falls), (Math.Round(walk.KillSeconds, 9), Math.Round(walk.FallsAt, 9)));
+    }
+
+    /// <summary>
+    /// He left five Tusker Redeemers at 146 of 148 health with 233 uses of 54.1 health and 18 stamina drinks in his pack: over the drinks of 122 s of swings the race had him fall. Played 400 times on such figures, he died on the way
+    /// home in 6 and in no fight he stayed in.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    public void He_stays_in_a_long_fight_whose_drinks_his_kits_make_good(bool back, bool lost, bool lives)
+    {
+        var fight = new LosingRaceInput(146, 3.4, 21, 24.2, RemedyTimes.KitInCombat, RemedyTimes.Lifestone)
+        {
+            TrendPerSecond = -5.6,
+            WayOutBinds = true,
+            Attackers = 5,
+            AttackersHealth = 1210,
+            KillPerSecond = 10.9,
+            HealPaid = true,
+            Stamina = new RaceStamina(45, 186, 0.3, new StaminaCost(64.2, 1.82, 14, 183) { InPeace = new(5.27, 13.29, 18) })
+            {
+                Drinks = new StaminaDrinks(18, 36.7, RemedyTimes.Drink(CombatModes.Melee).Whole),
+                Heals = new HealStock(233, 54.1, RemedyTimes.KitInCombat, 89),
+                HealsBack = back,
+            },
+        };
+        var answer = LosingRace.Decide(in fight);
+
+        Assert.True((lost, lives) == (answer.Lost, answer.LivesToTheEnd), LosingRace.Words(in fight, in answer));
+    }
+
     [Theory] // the part of his heals that kits give, his stamina; how long he lives
     [InlineData(1, 4, 12.5)] // a kit would take the last of it, so he lives on the 50 he has over the hit
     [InlineData(0, 4, Lasts)] // a drink takes none

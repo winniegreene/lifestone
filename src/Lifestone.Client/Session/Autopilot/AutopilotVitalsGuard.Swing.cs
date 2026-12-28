@@ -94,7 +94,7 @@ internal sealed partial class AutopilotVitalsGuard
     // The one answer of the race, for a hunt and for a walk. The spell is called for where it lets him live, or gets him nearest to that with no way out left; else he leaves without it
     private LosingRaceAnswer Decide(in LosingRaceInput input, double clock)
     {
-        var answer = LosingRace.Decide(in input);
+        var answer = InTheFight(in input);
         if (answer.StaminaCasts > 0 && (answer.LivesToTheEnd || answer.NoWayOut))
         {
             _wind?.Call(clock);
@@ -102,6 +102,9 @@ internal sealed partial class AutopilotVitalsGuard
 
         return answer;
     }
+
+    // The race of a fight that is on: to leave it costs him too, so it counts all that his heals give back (RaceStamina.HealsBack)
+    private static LosingRaceAnswer InTheFight(in LosingRaceInput input) => LosingRace.Decide(input with { Stamina = input.Stamina is { } his ? his with { HealsBack = true } : null });
 
     private readonly List<uint> _packScratch = [];
     private readonly List<Remedy> _drinksHeld = [];

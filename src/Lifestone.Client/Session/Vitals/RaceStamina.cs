@@ -75,6 +75,12 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     public StaminaSpell Spell { get; init; }
 
     /// <summary>
+    /// Whether he heals back what a drink or the spell cost him before he swings on, up to the health he heals at. He does, and the fight he is in counts it. One that he can still leave alone does not: that loss is its reserve for
+    /// bad luck.
+    /// </summary>
+    public bool HealsBack { get; init; }
+
+    /// <summary>
     /// The fight walked kill by kill: they fall one after another, each after its share of the kills' seconds. His health lasts while it holds two things. All of them hitting him to the end leave him a largest hit: that is the
     /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand. Each of the two is a fight of its own, with the heals it takes. The spell counts only where he falls
     /// without it: with the fewest casts that let him live to the last kill, or else with those that bring him nearest to it. With his bar empty he often kills sooner than a cast takes, and a cast costs him his shield and half his
@@ -129,7 +135,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
             while (rest > 0)
             {
                 var loss = incoming * share;
-                if (drinks > 0 && left <= (stock is { } needed && uses > 0 && now <= needed.From ? kept : 0)) // before a kit that waits for it, as FieldHeal.Choose has it
+                if (drinks > 0 && left <= (stock is { } needed && uses > 0 && now - needed.From <= Rounding ? kept : 0)) // before a kit that waits for it, as FieldHeal.Choose has it
                 {
                     drinks--;
                     Pass(Drinks.Seconds, loss, HealStretch.None);
@@ -152,6 +158,15 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     gone = Math.Min(gone, at);
                     Pass(kills ? OnHim.KillSeconds / count * rest : double.PositiveInfinity, Math.Max(incoming, OnHim.Incoming) * share, HealStretch.None);
                     break;
+                }
+
+                if (HealsBack && stock is { } back && left - kept > Rounding && uses > Rounding && back.From - now > Rounding && back.Gift - (loss * back.Seconds) is > 0 and var worth)
+                {
+                    var costs = (struck * back.Seconds) + (back.Gift * FieldHeal.StaminaShare * back.KitShare);
+                    var used = Math.Min(Math.Min(uses, (back.From - now) / worth), costs > 0 ? (left - kept) / costs : double.PositiveInfinity);
+                    Pass(used * back.Seconds, loss, new HealStretch(0, back.Gift / back.Seconds, 1 / back.Seconds, 1));
+                    left = Math.Min(Most, left - (costs * used));
+                    continue;
                 }
 
                 var heals = stock is not { } pack ? HealStretch.None with { Heal = heal } : left > kept ? HealStretch.Of(in pack, uses, now, loss) : HealStretch.None;
@@ -190,6 +205,8 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
         }
     }
 
+    private const double Rounding = 1e-6; // what is left of a health, a use or a stamina by the division that spent it
+
     /// <summary>A stretch of a fight in which his heals do one thing; each figure is for a second of his swings.</summary>
     /// <param name="Swings">The seconds of his swings until they do another.</param>
     /// <param name="Heal">The health they give.</param>
@@ -197,8 +214,6 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     /// <param name="Clock">The seconds that go by, those of the uses with them.</param>
     private readonly record struct HealStretch(double Swings, double Heal, double Uses, double Clock)
     {
-        private const double Rounding = 1e-6; // what is left of a health or a use by the division that spent it
-
         public static HealStretch None => new(double.PositiveInfinity, 0, 0, 1);
 
         /// <summary>
