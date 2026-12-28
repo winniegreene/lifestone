@@ -1,7 +1,10 @@
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -12,6 +15,7 @@ using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -149,16 +153,50 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(0u, trip.Bare);
     }
 
+    [GeneratedRegex("^(Flame|Frost|Acid|Force|Lightning|Shock|Whirling) (Bolt|Stream|Wave|Blade) (I|II|III|IV|V|VI)$")]
+    private static partial Regex MageBolt();
+
+    /// <summary>The robe of the starting chest, a mage's first armour (weenie 40439; the SELECTs of <see cref="SwordsmanSheet.Worn"/>).</summary>
+    private static readonly HandItem Robe = new("Pathwarden Robe", 40439, 0x4, (EquipMask)98048, 200, ArmorLevel: 50)
+    {
+        Coverage = 32513,
+        Protections = [1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f],
+        Spells = [1328, 1350, 1422, 1446, 1482],
+        Ints = new Dictionary<uint, int> { [33] = 1, [107] = 1000, [108] = 1000, [114] = 1 },
+    };
+
+    /// <summary>A war mage at a level. Her figures are this test's own, for what it holds is that the verdicts on them stay.</summary>
+    private static PlayerDescriptionMsg MageAt(int level)
+    {
+        SkillDesc Skill(uint id, int ranks, bool specialised = false) => new(id, (ushort)ranks, 1, specialised ? SkillRules.SpecializedClass : SkillRules.TrainedClass, 0, specialised ? 10u : 5u, 0, 0);
+        uint[] attributes = [40, 40, 40, 40, 100, 100];
+        var (body, mind) = (40u + (uint)level, 100u + (uint)level);
+        return new PlayerDescriptionMsg
+        {
+            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, level),
+            Attributes = [.. attributes.Select((start, i) => new AttributeDesc((uint)i + 1, 0, start + (uint)level, 0))],
+            Vitals = [new(1, (uint)level, 0, 0, (uint)level + (body / 2)), new(3, (uint)level, 0, 0, (uint)level + body), new(5, (uint)level, 0, 0, (uint)level + mind)],
+            Skills =
+            [
+                Skill(MageTemplate.WarMagic, 20 + (3 * level), specialised: true), Skill(MageTemplate.LifeMagic, 3 * level), Skill(MageTemplate.ItemEnchantment, 3 * level), Skill(MageTemplate.CreatureEnchantment, 3 * level),
+                Skill(MageTemplate.ManaConversion, 2 * level), Skill(MageTemplate.ArcaneLore, 2 * level), Skill(MageTemplate.MagicDefense, 2 * level),
+            ],
+        };
+    }
+
     private sealed class GearWorld(DatSet dats)
     {
         public RatingTables Tables { get; } = RatingTables.FromDats(dats, string.Empty);
 
         public IReadOnlyDictionary<uint, SpellInfo> Spells { get; } = SpellTableData.Load(dats).Spells;
 
+        /// <summary>Every spell of a mage's buff lines and of the seven bolts.</summary>
+        public IReadOnlyList<uint> MageBook => field ??= [.. CharacterRole.WarMage.Buffs.BuffOrder.SelectMany(l => l.Spells).Select(s => s.Id), .. Spells.Where(s => MageBolt().IsMatch(s.Value.Name)).Select(s => s.Key).Order()];
+
         public DatSet Dats => dats;
     }
 
-    /// <summary>One town trip of the swordsman at a level, in his plate with his dirk and shield. The rating's work is done where it is asked for, so nothing waits on the machine.</summary>
+    /// <summary>One town trip at a level: the swordsman's in his plate with his dirk and shield, or a mage's in her robe. The rating's work is done where it is asked for, so nothing waits on the machine.</summary>
     private sealed class GearTrip
     {
         private const uint Corpse = 0x80000201;
@@ -171,23 +209,24 @@ public sealed partial class ResupplyStationTests
 
         /// <param name="round">The buff bot's round stands on him; without it he has his own lines, and knows every spell of them.</param>
         /// <param name="silent">A piece of his plate that casts nothing on him, by name: only its Impenetrability II, which goes on the piece.</param>
-        /// <param name="rated">His fights can be rated.</param>
-        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true)
+        /// <param name="rated">The wearer's fights can be rated.</param>
+        /// <param name="mage">The trip is a mage's, and she fights two of the ground's first kind at once.</param>
+        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true, bool mage = false)
         {
             _world = world;
             _home = new Home(level switch { 10 => "tusker-lodge", 20 or 30 => "tusker-abode", _ => "tusker-barracks" }, 1000);
-            State.Policy = Policies.Swordsman();
-            _home.Vendor.H.Describe(SwordsmanSheet.At(level));
+            State.Policy = mage ? Policies.Climber() : Policies.Swordsman();
+            _home.Vendor.H.Describe(mage ? MageAt(level) : SwordsmanSheet.At(level));
             BuffBotCover.For(State).Set(round, "test", State.Policy.Role.BuffBotRound);
             State.Self.Spellbook.IsKnown = true;
-            foreach (var spell in round ? [] : State.Policy.Role.Buffs.BuffOrder.SelectMany(l => l.Spells))
+            foreach (var spell in mage ? world.MageBook : round ? [] : State.Policy.Role.Buffs.BuffOrder.SelectMany(l => l.Spells).Select(s => s.Id))
             {
-                State.Self.Spellbook.Learn(spell.Id);
+                State.Self.Spellbook.Learn(spell);
             }
 
             _home.PlaceNpc(ThorolfGuid, "Pathwarden Thorolf", Thorolf, 2f);
             _hands = new HandsServer(_home.Vendor.R);
-            foreach (var piece in SwordsmanSheet.Worn.Append(SwordsmanSheet.Dirk).Append(SwordsmanSheet.Shield))
+            foreach (var piece in mage ? [Robe, .. SwordsmanSheet.Worn.Skip(SwordsmanSheet.Plate.Count)] : SwordsmanSheet.Worn.Append(SwordsmanSheet.Dirk).Append(SwordsmanSheet.Shield))
             {
                 Read(_hands.Wear(piece.Name == silent ? piece with { Spells = [1482] } : piece));
             }
@@ -208,7 +247,9 @@ public sealed partial class ResupplyStationTests
             _desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => _home.Stations.View.Clock.Now, search: GearJudgeMode.On, keep: GearJudgeMode.On, spares: GearJudgeMode.Report);
             _desk.Rating = new RatingDesk(world.Dats, null, string.Empty, NullLogSink.Instance, Inline, TimeProvider.System, Inline);
             _desk.Rating.MakeTables();
-            _desk.Use(world.Tables, (ground, him, _, done) => done(OutfitScore.Lone(him, ground, world.Tables.Times, world.Tables.Paces)));
+            _desk.Use(world.Tables, (ground, sheet, _, done) => done(mage
+                ? new OutfitPack(ground.Key, [(Bestiary.Find(ground.TargetWcids().First())!, 2)], "the test's")
+                : OutfitScore.Lone(sheet, ground, world.Tables.Times, world.Tables.Paces)));
         }
 
         private GameState State => _home.Vendor.State;
@@ -250,7 +291,16 @@ public sealed partial class ResupplyStationTests
         /// <summary>The piece is in his pack, read.</summary>
         public void Gives(HandItem item) => _loot[Read(_hands.Give(item))] = item;
 
-        public bool CallsBetter(HandItem item) => Judge().Judge(SelfEquipJudge.CandidateOf(State, Of(item)), SelfEquipJudge.Worn(State), new QualitiesSkills(State.Self.Qualities)).IsUpgrade;
+        /// <summary>The piece is out of his pack again.</summary>
+        public void Forgets(HandItem item)
+        {
+            _hands.Lose(GuidOf(item));
+            _loot.Remove(GuidOf(item));
+        }
+
+        public bool CallsBetter(HandItem item) => Says(item).IsUpgrade;
+
+        public SelfEquipChoice Says(HandItem item) => Judge().Judge(SelfEquipJudge.CandidateOf(State, Of(item)), SelfEquipJudge.Worn(State), new QualitiesSkills(State.Self.Qualities));
 
         /// <summary>What the piece adds to the experience an hour in place of <paramref name="worn"/>, in percent.</summary>
         public double GainOf(HandItem item, HandItem worn)
@@ -282,7 +332,7 @@ public sealed partial class ResupplyStationTests
         }
 
         /// <summary>Why the keep holds the piece, or null when it lets it go.</summary>
-        public GearKeepReason? Kept(HandItem item) => GearKeepMemory.For(State).Plan!.Of(GuidOf(item))!.Reason;
+        public GearKeepReason? Kept(HandItem item) => GearKeepMemory.For(State).Plan?.Of(GuidOf(item))?.Reason;
 
         public bool Sold(HandItem item) => SoldGuids.Contains(GuidOf(item));
 
