@@ -9774,7 +9774,9 @@ Of the packs themselves, with her heals against the bar of 1 fight in 100 not wo
 **A quest's own places.** The places and portals only one quest needs can stand in its file instead (`travel`: `places` and `edges`, in the travel file's own format). `TravelRoutes.For(role)` is the travel file with those of the quests
 given to the role merged in (`QuestPlaces.Merge`), and a run's travel reads the routes of its role, so nobody else's trips change. A place of the quest whose first landblock a place already there holds is that place, and gains the
 landblocks it lacks; a portal already there is not added again. `TravelRoutes.OfQuests` names the landblocks only quests hold. A corpse in one is off every ground's route, so the ladder's corpse trip goes there by the quest's portals from
-where the character comes to life (`RungRoute.TripRoute`; `LostLightQuestTests`). Each way of such a file is walked by the body in its quest's walk test (`LostLightWalkDatTests`).
+where the character comes to life (`RungRoute.TripRoute`; `LostLightQuestTests`). No ground says whether its cell is safe: the trip is made when it holds something she needs and the buff bot's round lasts as long as the quest asks for its
+own walks on that way (the most `round_seconds` of any step into a quest's place the portals lead through, `TravelRoutes.OfQuestsOnTheWayTo`). The keys of the way are the walk's own question. The death's visit to the bot comes before the question. With less left the corpse is left as `trip_abort=round-short`, a failed try like any other
+(`CorpseCoinRule.DecideTrip`; `DeathHandlerTests.QuestPlaces`). For coin alone no such trip is made. Each way of such a file is walked by the body in its quest's walk test (`LostLightWalkDatTests`).
 
 **The command.**
 
