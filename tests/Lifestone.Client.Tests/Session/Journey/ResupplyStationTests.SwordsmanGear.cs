@@ -80,6 +80,44 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(HisVerdicts.ToDictionary(v => v.Key, v => v.Value[at].ToString()), read);
     }
 
+    /// <summary>
+    /// The same pieces and a war mage in her robe, at levels 10, 30 and 60: what becomes of each, and the equipment points it gains her where the gear phase calls it better. Left: the loot does not take it for her.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> HerVerdicts = new Dictionary<string, string>
+    {
+        [LootRows.Hauberk.Name] = "left, kept; left, kept; left, kept",
+        [LootRows.ShirtOfMail.Name] = "left, kept; left, kept; left, kept",
+        [LootRows.Bracers.Name] = "left, kept; left, kept; kept 266.2",
+        [LootRows.AncientGauntlets.Name] = "left, sold; left, sold; worn 13.6",
+        [LootRows.PlateGauntlets.Name] = "worn 11.7; worn 11.7; worn 11.7",
+        [LootRows.StuddedBoots.Name] = "worn 10.5; worn 10.5; worn 10.5",
+        [LootRows.LeatherBoots.Name] = "worn 9.4; worn 9.4; worn 9.4",
+        [LootRows.Helm.Name] = "kept 566.2; left, kept; kept 566.2",
+        [LootRows.PoetsShirt.Name] = "sold 101.3; sold 101.3; sold 101.3",
+        [LootRows.ProwessRing.Name] = "worn 603.6; worn 603.6; worn 603.6",
+        [LootRows.ManaBangle.Name] = "worn 392.7; worn 392.7; worn 392.7",
+        [LootRows.ManaNecklace.Name] = "left, sold; worn 0.8; worn 0.8",
+        [LootRows.QuicknessRing.Name] = "left, sold; worn 0.8; worn 0.8",
+    };
+
+    /// <summary>A mage's gear is judged by her points and her hour. No rule of the swordsman's moves a verdict or a point of hers.</summary>
+    [RequiresDatsFact]
+    public void A_mages_gear_is_judged_by_her_own_points()
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        string Verdict(int level, HandItem piece)
+        {
+            var trip = new GearTrip(world, level, mage: true);
+            var found = trip.Finds(piece);
+            var gain = trip.Says(piece).UpgradeGain;
+            trip.Runs();
+            return string.Create(CultureInfo.InvariantCulture, $"{(found ? string.Empty : "left, ")}{(trip.Wears(piece) ? "worn" : trip.Sold(piece) ? "sold" : "kept")}{(gain is null ? string.Empty : " ")}{gain:0.0}");
+        }
+
+        Assert.Equal(HerVerdicts, LootRows.All.ToDictionary(p => p.Name, p => string.Join("; ", new[] { 10, 30, 60 }.Select(level => Verdict(level, p)))));
+    }
+
     /// <summary>A shirt of mail and a pair of bracers cover together what his plate hauberk covers. The hauberk then comes off, and since no vendor pays for it and ACE lets nobody drop it, it goes back to the man who gave it.</summary>
     [RequiresDatsTheory]
     [InlineData(10)]
@@ -332,7 +370,7 @@ public sealed partial class ResupplyStationTests
         {
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, level),
             Attributes = [.. attributes.Select((start, i) => new AttributeDesc((uint)i + 1, 0, start + (uint)level, 0))],
-            Vitals = [new(1, (uint)level, 0, 0, (uint)level + (body / 2)), new(3, (uint)level, 0, 0, (uint)level + body), new(5, (uint)level, 0, 0, (uint)level + mind)],
+            Vitals = [new(1, 100u + (3u * (uint)level), 0, 0, 100u + (3u * (uint)level) + (body / 2)), new(3, (uint)level, 0, 0, (uint)level + body), new(5, (uint)level, 0, 0, (uint)level + mind)],
             Skills =
             [
                 Skill(MageTemplate.WarMagic, 20 + (3 * level), specialised: true), Skill(MageTemplate.LifeMagic, 3 * level), Skill(MageTemplate.ItemEnchantment, 3 * level), Skill(MageTemplate.CreatureEnchantment, 3 * level),
@@ -383,7 +421,7 @@ public sealed partial class ResupplyStationTests
         /// <param name="round">The buff bot's round stands on him; without it he has his own lines, and knows every spell of them.</param>
         /// <param name="silent">A piece of his plate that casts nothing on him, by name: only its Impenetrability II, which goes on the piece.</param>
         /// <param name="rated">The wearer's fights can be rated.</param>
-        /// <param name="mage">The trip is a mage's, and she fights two of the ground's first kind at once.</param>
+        /// <param name="mage">The trip is a mage's, and she fights one of the ground's first kind at a time.</param>
         /// <param name="weapon">What he holds in place of his dirk.</param>
         /// <param name="map">A ground whose own map gives the fights and the hour, as in the game, and the ones of his ladder after it for the keep. Null: the ground of his level, one creature at a time.</param>
         /// <param name="health">The health key among outfits of the same hour, <c>outfit_armour</c>.</param>
@@ -425,7 +463,7 @@ public sealed partial class ResupplyStationTests
             }
 
             _desk.Use(world.Tables, (ground, sheet, _, done) => done(mage
-                ? new OutfitPack(ground.Key, [(Bestiary.Find(ground.TargetWcids().First())!, 2)], "the test's")
+                ? new OutfitPack(ground.Key, [(Bestiary.Find(ground.TargetWcids().First())!, 1)], "the test's")
                 : OutfitScore.Lone(sheet, ground, world.Tables.Times, world.Tables.Paces)));
         }
 
