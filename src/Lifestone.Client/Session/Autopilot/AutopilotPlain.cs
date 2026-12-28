@@ -894,6 +894,11 @@ public static partial class AutopilotPlain
     public static string KeepsUntilSkill(string item, string skill, int need, int held) =>
         string.Create(CultureInfo.InvariantCulture, $"Keeping the {item} in her pack for now: it asks for {need} {skill} before any buff, and she has {held}. She takes it in hand once she gets there.");
 
+    /// <summary>A quest's hunt meets a creature that no weapon in her packs hurts: it waits for one that does.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="creature">The creature's name.</param>
+    public static string WaitsForWeapon(string what, string creature) => $"Putting off {what}: no weapon she has can hurt the {creature}. She sets out once she finds one that does.";
+
     /// <summary>A quest's chest holds a piece that would make her pack too heavy: she leaves it.</summary>
     /// <param name="item">The piece's name.</param>
     /// <param name="chest">The chest's name.</param>

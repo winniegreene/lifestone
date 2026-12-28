@@ -58,7 +58,8 @@ public sealed partial class FightScenario
     /// <param name="Him">Where he stood, when it was in his reach then.</param>
     /// <param name="Until">When he looks at it again though nothing changed.</param>
     /// <param name="Times">How often in a row it was set aside without a swing at it.</param>
-    private sealed record SwingAside(string Why, CellFrame? At, CellFrame? Him, double Until, int Times);
+    /// <param name="Weapon">The weapon in his hand that does nothing to it, or 0. No move changes that, another weapon does.</param>
+    private sealed record SwingAside(string Why, CellFrame? At, CellFrame? Him, double Until, int Times, uint Weapon = 0);
 
     private readonly HashSet<string> _passedOver = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, SwingAside> _swingAside = [];
@@ -303,7 +304,7 @@ public sealed partial class FightScenario
                 return ArmingStep(session, clock);
             }
 
-            return LeaveAlone(session, clock, _target, "no swing of his hurts it");
+            return LeaveAlone(session, clock, _target, "no swing of his hurts it", weapon: CombatModeGuard.Read(session.State).Other?.Guid ?? 0);
         }
 
         SwingNow = answer;
@@ -531,14 +532,14 @@ public sealed partial class FightScenario
     /// Sets a creature aside, with the reason in the log, for <see cref="SwingAsideSeconds"/> at most. One out of his reach is looked at again when it stands in his reach or has moved; one in his reach that he could not swing at, when
     /// it or he has moved.
     /// </summary>
-    private ScenarioStatus LeaveAlone(IGameSessionView session, double clock, uint guid, string why, bool moved = false)
+    private ScenarioStatus LeaveAlone(IGameSessionView session, double clock, uint guid, string why, bool moved = false, uint weapon = 0)
     {
         var times = moved ? MaxAsidesByPlace : (_swingAside.TryGetValue(guid, out var before) ? before.Times : 0) + 1;
         CellFrame? at = session.State.Objects.TryGet(guid, out var it) ? session.Live.OnServer(it) : null;
         var inReach = SwingReach.Read(session, guid).InReach;
-        _swingAside[guid] = new SwingAside(why, at, inReach ? session.State.Self.Position : null, clock + SwingAsideSeconds, times);
+        _swingAside[guid] = new SwingAside(why, at, inReach ? session.State.Self.Position : null, clock + SwingAsideSeconds, times, weapon);
         SwingAsides++;
-        var until = times >= MaxAsidesByPlace && !inReach ? "until it stands in his reach" : inReach ? "until it or he moves" : "until it moves or stands in his reach";
+        var until = weapon != 0 ? "until his hand holds another weapon" : times >= MaxAsidesByPlace && !inReach ? "until it stands in his reach" : inReach ? "until it or he moves" : "until it moves or stands in his reach";
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"swing: {NameOfTarget(session, guid)} 0x{guid:X8} is set aside: {why}; {until}, or for {SwingAsideSeconds:0} s"));
         return LeaveTarget();
     }
@@ -548,6 +549,11 @@ public sealed partial class FightScenario
         if (!_swingAside.TryGetValue(guid, out var aside) || clock >= aside.Until)
         {
             return false;
+        }
+
+        if (aside.Weapon != 0)
+        {
+            return RoleHands.InHand(session.State, aside.Weapon);
         }
 
         var itMoved = session.State.Objects.TryGet(guid, out var it) && session.Live.OnServer(it) is { } at && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > SwingHand.MovedMetres);

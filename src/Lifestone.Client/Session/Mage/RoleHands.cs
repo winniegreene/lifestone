@@ -222,7 +222,7 @@ public static class RoleHands
 
     /// <summary>
     /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, the weapon its Academy made it, the better one it may wield soon
-    /// (<see cref="ForLater"/>), and every one that is not read yet. A refused wield or a pinned piece in the way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
+    /// (<see cref="ForLater"/>), the one an errand's hunt needs (<see cref="ForHunts"/>), and every one that is not read yet. A refused wield or a pinned piece in the way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
     /// </summary>
     /// <param name="state">The read model.</param>
     internal static IReadOnlyDictionary<uint, string> Keeps(GameState state)
@@ -261,6 +261,11 @@ public static class RoleHands
         if (ForLater(state, pick.Weapon, candidates) is { } later)
         {
             keeps.TryAdd(later.Item.Guid, later.Why);
+        }
+
+        foreach (var hunt in ForHunts(state, pick.Weapon, Wieldable(state)))
+        {
+            keeps.TryAdd(hunt.Item.Guid, hunt.Why);
         }
 
         if (candidates.Where(c => IsHisOwn(state, c)).MaxBy(c => c.Appraisal?.WeaponDamage ?? 0) is { } own)
@@ -306,8 +311,26 @@ public static class RoleHands
     }
 
     /// <summary>
+    /// For each creature whose item an errand hunts (<see cref="WeaponWorth.Quarry"/>), the one of <paramref name="weapons"/> that fells it soonest, unless that is <paramref name="best"/>, the best on the ground he is on: it waits in the
+    /// pack until the hunt puts it in the hand.
+    /// </summary>
+    private static IEnumerable<(GearCandidate Item, double Gain, string Why)> ForHunts(GameState state, GearCandidate? best, IEnumerable<GearCandidate> weapons)
+    {
+        var worth = WeaponWorth.For(state);
+        foreach (var (wcid, name) in worth.Quarry)
+        {
+            var fell = weapons.Select(w => (Item: w, Seconds: worth.SecondsAKill(w, wcid) ?? double.PositiveInfinity)).Where(w => double.IsFinite(w.Seconds))
+                .OrderBy(w => w.Seconds).ThenByDescending(w => w.Item.Guid == best?.Guid).ThenBy(w => w.Item.Burden).ThenBy(w => w.Item.Guid).Take(2).ToList();
+            if (fell.Count > 0 && fell[0].Item.Guid != best?.Guid)
+            {
+                yield return (fell[0].Item, fell.Count == 1 ? 100 : 100 * ((fell[1].Seconds / fell[0].Seconds) - 1), string.Create(CultureInfo.InvariantCulture, $"kept for the hunt of the {name}: a kill of it in {fell[0].Seconds:0.0} s"));
+            }
+        }
+    }
+
+    /// <summary>
     /// What the hands say to a weapon or a shield found on a corpse, whatever it sells for: <see cref="SelfEquipKind.Swap"/> when they want it, <see cref="SelfEquipKind.Review"/> with a gain when it is worth keeping until the role may
-    /// wield it (<see cref="ForLater"/>), <see cref="SelfEquipKind.None"/> with why when not, null for anything they do not judge. They want a weapon the role takes before any other (<see cref="CharacterRole.TakesSwords"/>) and may wield
+    /// wield it (<see cref="ForLater"/>) or for an errand's hunt (<see cref="ForHunts"/>), <see cref="SelfEquipKind.None"/> with why when not, null for anything they do not judge. They want a weapon the role takes before any other (<see cref="CharacterRole.TakesSwords"/>) and may wield
     /// now: the first one whatever it does while it holds none such, and after that one that fells the creatures of the ground faster. A shield goes only for a better one.
     /// </summary>
     /// <param name="state">The read model.</param>
@@ -350,8 +373,14 @@ public static class RoleHands
 
         var scale = new WeaponScale(state, [held, find], quickness);
         var (found, now) = (scale.Of(find)!.Value, scale.Of(held)!.Value);
-        var wanted = !ComesFirst(state, held) || found.Score > now.Score;
-        return Say(wanted ? SelfEquipKind.Swap : SelfEquipKind.None, $"{found.Text}; '{held.Name}': {now.Text}");
+        if (!ComesFirst(state, held) || found.Score > now.Score)
+        {
+            return Say(SelfEquipKind.Swap, $"{found.Text}; '{held.Name}': {now.Text}");
+        }
+
+        return ForHunts(state, held, Wieldable(state).Append(find)).FirstOrDefault(h => h.Item.Guid == item.Guid) is { Item: not null } hunt
+            ? Say(SelfEquipKind.Review, hunt.Why) with { UpgradeGain = hunt.Gain }
+            : Say(SelfEquipKind.None, $"{found.Text}; '{held.Name}': {now.Text}");
 
         SelfEquipChoice Say(SelfEquipKind kind, string why) => new(kind, item.Guid, item.Name, IsShield(find) ? ShieldSlot : OneHanded, 0, why);
 

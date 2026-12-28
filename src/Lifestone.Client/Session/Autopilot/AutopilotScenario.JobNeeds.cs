@@ -154,18 +154,18 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
         JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current
-            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = session.State.Policy.Role.RaisesRollsToWorth ? RollAgain(session.State, roll.Quest) : null }
+            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = session.State.Policy.Role.RaisesRollsToWorth ? RollAgain(session, roll.Quest) : null }
             : null;
 
     /// <summary>
     /// The experience a lost roll of <paramref name="quest"/> costs: the hours his own weapon takes for its materials again (<see cref="Fighter.SwingHunt"/>), at the experience an hour he measures. What the hunt itself earns is not
     /// taken off. Null, said once, while one of the two is not known.
     /// </summary>
-    private double? RollAgain(GameState state, string quest)
+    private double? RollAgain(IGameSessionView session, string quest)
     {
         var (rate, why) = MeasuredXpPerHour();
         if (QuestCatalog.Get(quest).Steps.FirstOrDefault(s => s is { Kind: QuestStepKind.HuntUntil, Carriers.Count: > 0 }) is { Ground: { } key } hunt && GroundCatalog.TryGet(key) is { } ground && rate is { } perHour
-            && Fighter.SwingHunt.Of(state, ground, hunt, hunt.Count ?? 1, out why) is { } price)
+            && Fighter.SwingHunt.Of(session, ground, hunt, hunt.Count ?? 1, out why) is { } price)
         {
             return price.Hours * perHour;
         }
@@ -230,6 +230,47 @@ public sealed partial class AutopilotScenario
         return chance >= RecipeChance.RollFloor
             ? null
             : (skill, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) + MasteryWords(session, skill) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)})"));
+    }
+
+    private readonly HashSet<string> _weaponWaitNoted = new(StringComparer.Ordinal);
+
+    /// <summary>A ladder errand waits while no weapon of his hurts what carries its hunt's item (<see cref="ErrandWeapon"/>); said once for each creature.</summary>
+    private bool ErrandWaitsForWeapon(string key)
+    {
+        if (ErrandWeapon(key) is not var (creature, wait))
+        {
+            return false;
+        }
+
+        if (_weaponWaitNoted.Add(key + ":" + creature))
+        {
+            _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for a weapon: {wait}");
+            _story.Add(_clock, AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature));
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The creature whose item the ladder errand <paramref name="key"/> still hunts and that no weapon he holds hurts (<see cref="Fighter.SwingHunt.Unhurt"/>), with the wait in words, or null. It logs nothing: the finish rule reads it
+    /// too.
+    /// </summary>
+    private (string Creature, string Wait)? ErrandWeapon(string key)
+    {
+        if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest)
+        {
+            return null;
+        }
+
+        foreach (var hunt in quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null))
+        {
+            if (QuestCombineChain.HuntHeld(quest, hunt, w => GearInventory.CountOf(session.State, _huntScratch, w)) < hunt.Count && Fighter.SwingHunt.Unhurt(session, hunt) is { } creature)
+            {
+                return (creature, $"no weapon he holds hurts the {creature} that carries the {hunt.Item!.Name} it hunts");
+            }
+        }
+
+        return null;
     }
 
     private readonly HashSet<string> _wieldWaitNoted = new(StringComparer.Ordinal);

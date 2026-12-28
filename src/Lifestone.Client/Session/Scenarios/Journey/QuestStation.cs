@@ -1934,7 +1934,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
         Require(Verify(unusable is null, $"hunt-until: {step.Ground} may not be hunted by this run: {unusable}"), "hunt-until:ground-unknown");
         var ground = known!;
-        Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {(S.State.Policy.Role.Attack == RoleAttack.Swing ? Fighter.SwingHunt.Line(S.State, ground, step, count - held) : QuestStation.HuntGrind(step, count - held))}");
+        Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {(S.State.Policy.Role.Attack == RoleAttack.Swing ? Fighter.SwingHunt.Line(S, ground, step, count - held) : QuestStation.HuntGrind(step, count - held))}");
+        var unhurt = Fighter.SwingHunt.Unhurt(S, step);
+        Require(Verify(unhurt is null, $"hunt-until: no weapon he holds hurts the {unhurt} that carries it"), "hunt-until:no-weapon-hurts");
         foreach (var h in ToGround(ground, "hunt-until", beforeFight: true)) { yield return h; }
 
         var carriers = step.Carriers?.Select(c => new WantCarrier(c.Wcid, item, c.Shade, step.Item.Name)).ToList(); // M6 14 want loot: their corpses are walked to whatever the distance

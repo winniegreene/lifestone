@@ -63,6 +63,34 @@ public sealed partial class RoleHandsTests
     }
 
     /// <summary>
+    /// A sword of lightning that is worse than his own on the ground he is on fells the golem of the motes sooner. While his errand hunts it he takes such a sword from a corpse, whatever it sells for, and no sale takes it; without the
+    /// errand it is loot like any other.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_sword_the_errands_hunt_needs_stays_in_his_pack(bool hunts)
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.At(60));
+        w.Hands.Wear(Broad("Broad Sword", 0x3));
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        var worth = WeaponWorth.For(w.State);
+        worth.On(GroundCatalog.Get("tusker-barracks"), dats, SkillTableData.Load(dats));
+        worth.Quarry = hunts ? [(23082, "Nubilous Golem")] : [];
+        var lightning = Broad("Lightning Broad Sword", 0x40) with { Damage = 40 };
+
+        var find = w.OnACorpse(lightning);
+        Assert.Equal(hunts ? [find] : [], w.Plan().Kept);
+
+        var held = w.Hands.Give(lightning);
+        w.Reads(held);
+        Assert.Null(RoleHands.BetterInPack(w.State));
+        Assert.Equal(hunts, RoleHands.Keeps(w.State).TryGetValue(held, out var why) && why.StartsWith("kept for the hunt of the Nubilous Golem: a kill of it in ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Made before his base Heavy Weapons is 325, the Minor Smoldering Atlan Sword lies in his pack: no choice of his hands takes it, and no sale does. The points that bring him there put it in his hand between two fights, for it fells
     /// the guards of his ground faster than what he holds.
     /// </summary>

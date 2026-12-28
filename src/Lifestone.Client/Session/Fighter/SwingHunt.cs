@@ -6,7 +6,7 @@ using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Fighter;
 
-/// <summary>What a hunt for an item costs a role that swings (<see cref="SwingHunt.Of"/>).</summary>
+/// <summary>What a hunt for an item costs a role that swings (<see cref="SwingHunt"/>).</summary>
 /// <param name="Weapon">The weapon it is priced with.</param>
 /// <param name="Carrier">The creature that carries the item.</param>
 /// <param name="KillSeconds">The seconds of swings until one of them falls.</param>
@@ -24,6 +24,41 @@ internal sealed record SwingHuntPrice(string Weapon, string Carrier, double Kill
 /// </summary>
 internal static class SwingHunt
 {
+    /// <summary>What <paramref name="missing"/> more items cost, or null with why. The swings' figures are read first, so a hunt has its price before he has fought at all.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="ground">The hunt's ground.</param>
+    /// <param name="hunt">The hunt-until step, with its carriers.</param>
+    /// <param name="missing">The items still wanted.</param>
+    /// <param name="why">Why there is no price.</param>
+    public static SwingHuntPrice? Of(IGameSessionView session, HuntingGround ground, QuestStep hunt, int missing, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        WeaponWorth.For(session.State).Read(session.Dats, session.SkillTable);
+        return Of(session.State, ground, hunt, missing, out why);
+    }
+
+    /// <summary>
+    /// The creature that carries the hunt's item, by name, when no weapon he holds and may wield hurts it: nothing is found there then. Null when one does, for a role that swings no weapon, for a hunt that names no carrier, and while the
+    /// figures of a weapon are not known.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="hunt">The hunt-until step.</param>
+    public static string? Unhurt(IGameSessionView session, QuestStep hunt)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(hunt);
+        var state = session.State;
+        if (state.Policy.Role.Attack != RoleAttack.Swing || hunt.Carriers is not { Count: > 0 } carriers)
+        {
+            return null;
+        }
+
+        var worth = WeaponWorth.For(state);
+        worth.Read(session.Dats, session.SkillTable);
+        var weapons = RoleHands.Wieldable(state);
+        return weapons.Count > 0 && carriers.All(c => weapons.All(w => worth.SecondsAKill(w, c.Wcid) is double.PositiveInfinity)) ? carriers[0].Name : null;
+    }
+
     /// <summary>What <paramref name="missing"/> more items cost, or null with why.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="ground">The hunt's ground.</param>
@@ -54,6 +89,18 @@ internal static class SwingHunt
         why = string.Empty;
         var kill = worth.SecondsAKill(weapon, carrier.Wcid)!.Value;
         return new SwingHuntPrice(weapon.Name, carrier.Name, kill, Math.Max(kill + kinds.Sum(k => k.Share * worth.SecondsAKill(weapon, k.Wcid)!.Value), RespawnSeconds(ground, carrier.Wcid)), missing / carrier.Shade);
+    }
+
+    /// <summary>The hunt's price for the log, with the swings' figures read first.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="ground">The hunt's ground.</param>
+    /// <param name="hunt">The hunt-until step.</param>
+    /// <param name="missing">The items still wanted.</param>
+    public static string Line(IGameSessionView session, HuntingGround ground, QuestStep hunt, int missing)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        WeaponWorth.For(session.State).Read(session.Dats, session.SkillTable);
+        return Line(session.State, ground, hunt, missing);
     }
 
     /// <summary>The hunt's price for the log.</summary>

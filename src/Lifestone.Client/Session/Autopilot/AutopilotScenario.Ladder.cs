@@ -3078,6 +3078,11 @@ public sealed partial class AutopilotScenario
             return null; // her base skill is under what the made item asks to be wielded: the caller's way goes on, and the next way home asks again
         }
 
+        if (ladder && ErrandWaitsForWeapon(key))
+        {
+            return null; // nothing he holds hurts what stands on its hunt's ground: the caller's way goes on, and the next way home asks again
+        }
+
         if (ladder && WaitsForVitae(key))
         {
             return null; // her last failure of it was her death and vitae is still on her: not walked into again weaker; the next call asks again

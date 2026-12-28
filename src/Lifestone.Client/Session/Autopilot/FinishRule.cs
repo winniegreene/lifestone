@@ -58,6 +58,9 @@ public enum FinishEnd
 /// <param name="WaitsForLevel">With the quests on, the settings file's first level for the errand when it is above hers (<see cref="AutopilotQuestPicks.WaitsForLevel"/>), or null.</param>
 public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null, int? WaitsForLevel = null)
 {
+    /// <summary>The creature of the errand's hunt that no weapon in his packs hurts, in words, or null.</summary>
+    public string? WeaponWait { get; init; }
+
     /// <summary>The goal the weapon is (<see cref="FinishRule.WeaponOf"/>).</summary>
     public FinishGoals Goal { get; init; } = FinishGoals.Wand;
 
@@ -186,6 +189,9 @@ public static class FinishRule
 
     /// <summary>The weapon's reason token while it is due and its start waits for the base skill the weapon asks to be wielded: the hold owes a spend to each cycle's check, as for the roll.</summary>
     public const string WaitsForWield = "waits-for-wield";
+
+    /// <summary>The weapon's reason token while it is due and its start waits for a weapon that hurts what its hunt meets: no spend brings one, a corpse does.</summary>
+    public const string WaitsForWeapon = "waits-for-weapon";
 
     /// <summary>The stop line's word for a goal still open when the run was stopped.</summary>
     public const string Undone = "undone";
@@ -347,6 +353,11 @@ public static class FinishRule
             if (wand.WieldWait is { } wield)
             {
                 return End(FinishEnd.Open, WaitsForWield, $"due, and its start waits for its wield rule: {wield}; her level-ups and her experience buy toward it");
+            }
+
+            if (wand.WeaponWait is { } weapon)
+            {
+                return End(FinishEnd.Open, WaitsForWeapon, $"due, and its start waits for a weapon: {weapon}; one she finds ends the wait");
             }
 
             return wand.RollWait is { } roll

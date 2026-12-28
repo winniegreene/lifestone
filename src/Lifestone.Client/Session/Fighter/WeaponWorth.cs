@@ -38,6 +38,9 @@ internal sealed class WeaponWorth
         return PerSession.GetValue(state, static s => new WeaponWorth(s));
     }
 
+    /// <summary>The creatures whose items the errands he may start still hunt. Of his weapons the one that fells one of them soonest is kept for it (<see cref="RoleHands.Keeps"/>), whatever it does on the ground he is on.</summary>
+    public IReadOnlyList<(uint Wcid, string Name)> Quarry { get; set; } = [];
+
     /// <summary>The tables the figures are worked out from. With them alone one creature and any named ground can be asked for, whether he has fought yet or not; the ground that counts stays.</summary>
     public void Read(DatSet? dats, SkillTableData? skills) => (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
 

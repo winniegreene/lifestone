@@ -18,7 +18,7 @@ public sealed class FightHandsTests(DatSetFixture dats) : IClassFixture<DatSetFi
     private const uint Golem = 0x80001001, NubilousGolem = 23082, Fire = 0x10, SlashAndThrust = 0x3;
 
     /// <summary>
-    /// A Nubilous Golem takes nothing from fire and a tenth of a slash (weenie_properties_float 64 and 68 of 23082). He comes with a sword of fire in his hand and an Academy Dirk in his pack: the dirk is in his hand before the first
+    /// A Nubilous Golem takes nothing from fire and a tenth of a slash (weenie_properties_float 67 and 64 of 23082). He comes with a sword of fire in his hand and an Academy Dirk in his pack: the dirk is in his hand before the first
     /// stance, or before his first swing when a golem is on him already.
     /// </summary>
     [RequiresDatsTheory]
@@ -56,7 +56,25 @@ public sealed class FightHandsTests(DatSetFixture dats) : IClassFixture<DatSetFi
         Assert.Equal(kills, rig.LineCount("is set aside: no swing of his hurts it") == 0);
     }
 
-    private HuntScriptRig AtTheGolems(bool errand, bool attacked, uint type, bool dirk)
+    /// <summary>
+    /// No swing of his hurts the golem on him, and its blows go on. He fells the wisp beyond it all the same (weenie_properties_float 67 of 7126 is 0.3): a creature he can do nothing to does not hold him to the spot, however he moves.
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_creature_that_nothing_he_holds_hurts_does_not_keep_him_from_the_next()
+    {
+        const uint Wisp = 0x80001002, CursedWisp = 7126;
+        using var rig = AtTheGolems(errand: false, attacked: true, Fire, dirk: false, r =>
+        {
+            r.PlaceCreature(Wisp, "Cursed Wisp", 14, 100, CursedWisp);
+            r.AttacksPlayer(Wisp);
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Kills > 0, 60), rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Wisp, a.Target));
+        Assert.Equal(1, rig.LineCount("is set aside: no swing of his hurts it"));
+    }
+
+    private HuntScriptRig AtTheGolems(bool errand, bool attacked, uint type, bool dirk, Action<HuntScriptRig>? also = null)
     {
         var step = QuestCatalog.Get("atlan-sword").Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
         var (hunt, mote) = (new FightOptions { Seconds = 300, Loot = false }, step.Item!.Wcid!.Value);
@@ -78,6 +96,8 @@ public sealed class FightHandsTests(DatSetFixture dats) : IClassFixture<DatSetFi
             {
                 r.AttacksPlayer(Golem);
             }
+
+            also?.Invoke(r);
         });
     }
 }
