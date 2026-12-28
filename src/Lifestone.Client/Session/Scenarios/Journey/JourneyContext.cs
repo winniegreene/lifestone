@@ -463,6 +463,9 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<bool>? MinutesStopDue { get; set; }
 
+    // Polled only at settled boundaries on the automated journey out.
+    internal Func<bool>? ReturnForOrder { get; set; }
+
     /// <summary>
     /// M6 audit (finding 9, the owner's decision of 2026-11-19): at the logistics trip's end at home, the reason the buff pass must run here before the way back (more lines to cast than the ladder's
     /// <c>pass_home_over_lines</c>), else null; the autopilot sets it for the level up job. Live 2026-11-19, runs 2 to 4 at level 9: the trip learned 43 to 45 spells, walked 456 to 461 m back to the Redoubt, read
@@ -534,6 +537,9 @@ public sealed class JourneyFacts
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
 
+    /// <summary>Recheck consent for the permanent faction choice after reading the character's live flags.</summary>
+    public Func<int, bool>? AllowWhisperingBladeJoin { get; set; }
+
     /// <summary>
     /// True while the buff bot's bank serves the run though his buffs may not (the option on, the level up job, the bot's town her home): past the self-buff cut-over <see cref="BuffBotOn"/> is false, and a trip whose armour
     /// set waits on a piece in his bank still stops at him for the bank alone (<see cref="BuffBotStation"/>'s bank-only stop). Null (a plain journey): no stop.
@@ -594,6 +600,8 @@ public sealed class JourneyFacts
     /// M6 item 14 (the den run): the travel lines an order adds to the learn plan, read first (<c>ScrivenerLearnPlan.LinesFor</c>): Primary Portal Tie and Primary Portal Recall while the den run is ordered, else none.
     /// </summary>
     public IReadOnlyList<string> LearnTravelLines { get; set; } = [];
+
+    internal UpperLevelReturn? UpperReturn { get; set; }
 
     // Read at the counter so a new level, changed quest setting or completed round takes effect immediately.
     internal Func<IReadOnlyList<DailySpell>>? DailySpells { get; set; }
@@ -689,8 +697,10 @@ public sealed class JourneyFacts
 
     // A standalone walk has no ground spell plan. A job supplies the same cap it gives its hunt.
     private FightOptions _combatOptions = new() { LiveCap = true };
+
+    internal void Retune(Autopilot.AutopilotTuning tuning) => _combatOptions = tuning.Apply(_combatOptions);
     internal Func<int>? LadderBoltCap { get; set; }
-    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
+    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth, bool KillTask)>? HuntPlan { get; set; }
 
     /// <summary>True while the rating behind <see cref="HuntPlan"/> is still being made.</summary>
     internal Func<bool>? HuntPlanPending { get; set; }
@@ -818,7 +828,7 @@ public sealed class JourneyContext
     private readonly IJourneyTravel _travel = null!;
 
     /// <summary>M6 4 F1 (4-R3): the grounds the travel reads to find the ground whose landblocks hold the body (<see cref="RungRoute.BodyGroundOf"/>); the catalog's by default, a test's own otherwise.</summary>
-    public IReadOnlyList<HuntingGround> Grounds { get; init; } = GroundCatalog.All;
+    public IReadOnlyList<HuntingGround> Grounds { get => field ?? GroundCatalog.All; init; }
 
     /// <summary>
     /// M6 4 F1 (4-R1): this context with <paramref name="ground"/> as its <see cref="Dungeon"/>, every other member the same (the same facts, travel and routes): the rung change out to a ground the journey's travel enters that is not the
@@ -890,7 +900,7 @@ public sealed class JourneyContext
     public HuntingGround Dungeon { get; init; } = GroundCatalog.Get(FightOptions.DefaultGround);
 
     /// <summary>The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own.</summary>
-    public TravelRoutes Routes { get; init; } = TravelRoutes.Default;
+    public TravelRoutes Routes { get => field ?? TravelRoutes.Default; init; }
 
     /// <summary>M6 5 Q2: the character's quest timers (<see cref="QuestTimers"/>), loaded once from <see cref="QuestStore"/> by <see cref="JourneyScenario.NewContext"/>; null when the host keeps none (then <see cref="CompleteQuest"/> keeps them in memory).</summary>
     public QuestTimers? Quests { get; init; }

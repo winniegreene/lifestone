@@ -220,8 +220,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     private readonly GearScenario? _gear;
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
-    private readonly BuffOptions _buffOptions;
-    private readonly FightOptions _options;
+    private BuffOptions _buffOptions;
+    private FightOptions _options;
     private readonly IFightWalk? _walk;
     private readonly bool _endSession;
     private readonly FightStages _stages;
@@ -235,8 +235,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private Func<WorldObject, string?> KeepScrollHook(string groundKey, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
         var hook = ScrollKeepRule.HookFor(() => _hookSession!.State, groundKey, spells);
+        hook = CragLoot(groundKey, _wantRefused, hook,
+            wcid => Mage.GearInventory.CountOf(_hookSession!.State, _wantScratch, wcid));
         return WantHook(_options.Want, _wantRefused, item => _hookSession is null ? null : hook(item), _options.Until is null ? WantHeld : null); // M6 sprint: with no until, one held is the want met
     }
+
+    internal static Func<WorldObject, string?> CragLoot(string ground, IReadOnlySet<uint> refused,
+        Func<WorldObject, string?> next, Func<uint, int> held) =>
+        Quests.CrystallineCrag.OnCrag(ground)
+            ? WantHook(Quests.CrystallineCrag.Shards, refused, next, wcid => held(wcid) >= Quests.CrystallineCrag.Limit(wcid))
+            : next;
 
     private readonly List<uint> _wantScratch = [];
 
@@ -318,7 +326,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private ActionHandle? _pending;
     private ActionHandle? _health;
     private readonly SeamLeg _seam;
-    private readonly LootStep? _loot; // M5 item 3 m2 (D38): null with --fight-loot off, so nothing of the loot step exists
+    private LootStep? _loot;
+    private LootStep? _pausedLoot;
+    private LootStep? LootHistory => _loot ?? _pausedLoot;
     private string? _seenName; // the target's name and position as last seen (the loot step's, kept only with looting on)
     private CellFrame? _seenAt;
     private CellFrame? _seenReportedAt;
@@ -543,7 +553,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _gear = (stages & FightStages.Gear) != 0 ? new GearScenario(kit, log, arrivalSeconds, endSession: false, cast: false, spells) { Account = buff.AccountName } : null; // M6 1 w: the first cast's floor on the account's formula
         _seam = new SeamLeg(travel);
         // M6 1 F2 (e's wiring, 1-R2): a scroll of the plan's next level, or any VII, is kept aside (ScrollKeepRule); the loot step's keep-aside record is the sale's skip (SaleDesk.Memory.KeptAside).
-        _loot = fight.Loot ? new LootStep(log, new MageLootRules(fight.EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells), UntrainedScroll = item => _hookSession is null ? null : CarriedScrolls.UntrainedReason(item, _hookSession.State.Self.Qualities, spells) }, spells), this) : null;
+        // PlanRules lays the current floors over the ground defaults. Removing an INI line must also undo its old floor.
+        _loot = fight.Loot ? MakeLoot(fight, log, spells) : null;
         if (_loot is not null && fight.EffectiveLootThresholds.KeepAside is { } keepAside)
         {
             foreach (var missing in keepAside.NamesMissingFrom(spells))
@@ -1217,6 +1228,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         _disposed = true;
         EndSwings();
+        if (_view is { } session)
+        {
+            EndSlide(session, session.Clock.Now);
+        }
         _tally.Dispose();
         _diedSubscription?.Dispose();
         _createdSubscription?.Dispose();
@@ -1228,7 +1243,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         DisposeHeals(); // M5 7 F19
         _healthPicture?.EndLedger(this);
         _walk?.Dispose();
-        _loot?.Dispose();
+        LootHistory?.Dispose();
     }
 
     private ScenarioStatus BuffsCheck(IGameSessionView session, double clock)
@@ -1591,6 +1606,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         var walkStatus = _walk?.Tick(session, now) ?? FightWalkStatus.Idle;
+        if (_slide is not null || _incomingBolts.Count != 0)
+        {
+            SlideStep(session, clock);
+        }
         if (!_options.ArenaHere)
         {
             NoteStorey(session.State.Self.Position?.CellId ?? 0);
@@ -1737,6 +1756,18 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return ScenarioStatus.Running; // M5 3 m2: the kill's corpse first (the walk, the open, the rule's pick-ups, the close), then the next target
                 }
 
+                // This phase also runs between casts against the same creature. Wait for the
+                // target to finish, but never for a whole hunt or an empty radar.
+                if (BeforeNextTarget is { } read && (_target == 0 || TargetDeadOrGone(_target)) &&
+                    !LootBusy && !SplashPending && _killPendingAt < 0 && !PullRunning && _stopRequest is null)
+                {
+                    BeforeNextTarget = null;
+                    if (read(session, this))
+                    {
+                        return ScenarioStatus.Running; // the owner checks new stop rules before another pick
+                    }
+                }
+
                 if (BeginSalvage(session, clock) is { } salvaging)
                 {
                     return salvaging; // between kills, safe: what the sale would sell and her settings want salvaged
@@ -1817,7 +1848,20 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return ScenarioStatus.Running;
 
             case Phase.Walk:
-                if (EmergencyDropsWalk(session, clock) || DefenceDropsWalk(session, clock) || RefreshDropsWalk(session, clock) || SightDropsWalk(session, clock))
+                if (EmergencyDropsWalk(session, clock))
+                {
+                    _cornerPull = null;
+                    LegAskDropped(clock);
+                    return ScenarioStatus.Running;
+                }
+
+                if (_cornerPull is { } pull)
+                {
+                    StepCornerPull(session, clock, walkStatus, pull);
+                    return ScenarioStatus.Running;
+                }
+
+                if (DefenceDropsWalk(session, clock) || RefreshDropsWalk(session, clock) || SightDropsWalk(session, clock))
                 {
                     LegAskDropped(clock); // M6 sprint (m6-walk-after-action): a leg still waiting for ACE's end is not begun
                     return ScenarioStatus.Running; // M5 7 F4: an attacker is in range with a clear line now; D126 (a): a line under the hard floor is recast before the walk goes on; M6 7 Y: a target came into range and line
@@ -1977,7 +2021,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return StartDefenceWalk(session, clock, defender); // M6 6 B2 (m5-defend-walk-to): a leg toward it, to a spot with range and a line; else the tour's next leg, named (FightScenario.SelfDefence.cs)
         }
 
-        if (defence == DefenceMove.Life)
+        if (defence == DefenceMove.Life || (defence == DefenceMove.None && _covered is not null && FinishFromCover(session, clock, here)))
         {
             if (HealDecide(session, clock))
             {
@@ -2168,6 +2212,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return pulled; // M6 7 AX: the wanted trophy's pull, before the tour walks on (FightScenario.Pull.cs)
             }
 
+            if (!leaving && _covered is not null && ContinueFromCover(session, clock, here))
+            {
+                return ScenarioStatus.Running;
+            }
+
             if (_groupLeftForNow && PullRestBegins(session, clock, in here, forGroup: true))
             {
                 return ScenarioStatus.Running;
@@ -2331,6 +2380,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             if (_options.IgnoreLine || LineIsClear(session, in here, guid))
             {
+                if (RetryRoom is not null && TryCornerPull(session, clock, here, guid))
+                {
+                    return true;
+                }
+
                 _walk?.Abandon();
                 (_sightSaw, _sightSawStep) = (guid, _fightSteps); // M6 sprint (m6-sight-one-read): this read decides the pick right after the drop (FightScenario.SightRead.cs)
                 _log.Info(LogCategory, $"sight: the walk is dropped; 0x{guid:X8} is in range with a clear line");
@@ -2346,8 +2400,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     }
 
     /// <summary>True when the walker finds the line from the player to creature <paramref name="guid"/> clear (true when there is no walker or a position is unknown).</summary>
+    internal bool ClearAttackLine(IGameSessionView session, uint guid) =>
+        _options.IgnoreLine || session.State.Self.Position is not { } here || LineIsClear(session, in here, guid);
+
+    /// <summary>The current fight walker tests the shot against the room walls.</summary>
     private bool LineIsClear(IGameSessionView session, in CellFrame here, uint guid) =>
-        _walk is null || !session.State.Objects.TryGet(guid, out var o) || StandsAt(session, o) is not { } at || _walk.HasClearLine(in here, in at);
+        _walk is null || !session.State.Objects.TryGet(guid, out var o) || StandsAt(session, o) is not { } at ||
+        (AtCover(session, here, guid) ? CoverLine(session, here, guid, at, o.Weenie.WeenieClassId) : _walk.HasClearLine(in here, in at));
 
     /// <summary>M5 7 F27: true when the walker finds the line from <paramref name="here"/> to <paramref name="at"/> clear (the fight's shot line test; true when there is no walker or <c>--fight-ignore-line</c> is on).</summary>
     private bool LineIsClearTo(in CellFrame here, in CellFrame at) => _options.IgnoreLine || _walk is null || _walk.HasClearLine(in here, in at);
@@ -3980,6 +4039,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         _projectiles++;
+        if (_phase == Phase.Cast && o.Position is { } start && _view.Actions.Shots is PhysicsShotCheck shots &&
+            shots.ReachWorld(_view) is { } world && shots.Body(o) is { PhysicsRadius: > 0 } missile)
+        {
+            WatchBolt(_view, e.Guid, start, o.Velocity, world.Player.PhysicsRadius + missile.PhysicsRadius);
+        }
         NoteCreatedSpeed(e.Guid, o.Velocity.Length()); // M6 sprint (m6-bolt-struck): the launch speed, before an impact's VectorUpdate zeroes it
         _log.Info(
             LogCategory,
@@ -4135,17 +4199,52 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// left unlooked (the autopilot sums <c>loot_given_up</c> into the <c>[ladder]</c> line's <c>corpses_given_up=</c>).
     /// </summary>
     public string LootFields() =>
-        _loot is null
+        LootHistory is not { } history
             ? "loot=off looted=0 kept=0 loot_value=0"
-            : string.Create(CultureInfo.InvariantCulture, $"loot=on looted={_loot.Looted} kept={_loot.Kept} loot_value={_loot.Value} loot_opened={_loot.Opened} loot_skipped_unreached={_loot.SkippedUnreached} loot_skipped_hostile={_loot.SkippedHostile} loot_walk_s={_loot.WalkedSeconds:0.#} loot_plan_kept={_loot.PlanKept} loot_plan_left={_loot.PlanLeft} loot_plan_value={_loot.PlanValue} corpses_opened={_loot.Opened} loot_left_aggro={_loot.AggroLeft} loot_left_decayed={_loot.DecayedLeft} worth_a_look={_loot.WorthALook} stack_merges={_loot.StackMerges} loot_busy_waits={_loot.BusyWaits} loot_left_busy={_loot.BusyLeft}{(_loot.GreatTaken + _loot.GreatLeft + _loot.RoomDrops > 0 ? $" great_cantrips_taken={_loot.GreatTaken} great_cantrips_left={_loot.GreatLeft} loot_room_drops={_loot.RoomDrops} loot_room_dropped_value={_loot.RoomDroppedValue}" : string.Empty)}{(_loot.SwapsMade + _loot.SwapsShort > 0 ? $" loot_swaps={_loot.SwapsMade} loot_swaps_short={_loot.SwapsShort}" : string.Empty)}{(_loot.TakenThenDropped + _loot.NextDropLeft > 0 ? $" loot_taken_dropped={_loot.TakenThenDropped} loot_taken_dropped_s={_loot.TakenThenDroppedSeconds:0} loot_next_drop_left={_loot.NextDropLeft} loot_next_drop_missed={_loot.NextDropMissed}" : string.Empty)}{(_loot.GivenUp > 0 ? $" loot_given_up={_loot.GivenUp} loot_left_queued={_loot.Queued} loot_left_unlooked={_loot.UnlookedLeft}" : string.Empty)}");
+            : string.Create(CultureInfo.InvariantCulture, $"loot={(_options.Loot ? "on" : "off")} looted={history.Looted} kept={history.Kept} loot_value={history.Value} loot_opened={history.Opened} loot_skipped_unreached={history.SkippedUnreached} loot_skipped_hostile={history.SkippedHostile} loot_walk_s={history.WalkedSeconds:0.#} loot_plan_kept={history.PlanKept} loot_plan_left={history.PlanLeft} loot_plan_value={history.PlanValue} corpses_opened={history.Opened} loot_left_aggro={history.AggroLeft} loot_left_decayed={history.DecayedLeft} worth_a_look={history.WorthALook} stack_merges={history.StackMerges} loot_busy_waits={history.BusyWaits} loot_left_busy={history.BusyLeft}{(history.GreatTaken + history.GreatLeft + history.RoomDrops > 0 ? $" great_cantrips_taken={history.GreatTaken} great_cantrips_left={history.GreatLeft} loot_room_drops={history.RoomDrops} loot_room_dropped_value={history.RoomDroppedValue}" : string.Empty)}{(history.SwapsMade + history.SwapsShort > 0 ? $" loot_swaps={history.SwapsMade} loot_swaps_short={history.SwapsShort}" : string.Empty)}{(history.TakenThenDropped + history.NextDropLeft > 0 ? $" loot_taken_dropped={history.TakenThenDropped} loot_taken_dropped_s={history.TakenThenDroppedSeconds:0} loot_next_drop_left={history.NextDropLeft} loot_next_drop_missed={history.NextDropMissed}" : string.Empty)}{(history.GivenUp > 0 ? $" loot_given_up={history.GivenUp} loot_left_queued={history.Queued} loot_left_unlooked={history.UnlookedLeft}" : string.Empty)}");
 
     /// <summary>
     /// The guids the loot step picked up and saw held (M5 item 3 c2a): the list the logistics station hands the resupply to sell. Read-only, in the order the items were kept; empty with looting off.
     /// </summary>
-    public IReadOnlyList<uint> LootKeptGuids => _loot?.KeptGuids ?? [];
+    public IReadOnlyList<uint> LootKeptGuids => LootHistory?.KeptGuids ?? [];
 
     /// <summary>The corpses the loot step left without looting (report-only; the log names each): one that did not appear, a walk or an open that failed, one out of reach with no walk on foot, the player's own, one that took too long, one given up to decay and (at the fight's end) one still put off. 0 with looting off.</summary>
-    public int LootCorpsesLeft => _loot?.Left ?? 0;
+    public int LootCorpsesLeft => LootHistory?.Left ?? 0;
+
+    internal Func<IGameSessionView, FightScenario, bool>? BeforeNextTarget { get; set; }
+
+    private LootStep MakeLoot(FightOptions fight, ILogSink log, IReadOnlyDictionary<uint, SpellInfo> spells) =>
+        new LootStep(log, new MageLootRules((fight with { LootFloors = null }).EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells), UntrainedScroll = item => _hookSession is null ? null : CarriedScrolls.UntrainedReason(item, _hookSession.State.Self.Qualities, spells) }, spells), this);
+
+    internal void Retune(Autopilot.AutopilotTuning tuning)
+    {
+        _options = tuning.Apply(_options);
+        _buffOptions = tuning.Apply(_buffOptions, field: true);
+        _cycle?.Retune(tuning, field: true);
+        _refreshCycle?.Retune(tuning, field: true);
+        _drain.Retune(_options.DrainUntilPercent);
+        if (_options.DefendForgetSeconds <= 0)
+        {
+            DisposeDefence();
+            _attackers.Clear();
+            _castableAttackers.Clear();
+        }
+        else if (_view is { } session)
+        {
+            SubscribeDefence(session);
+        }
+
+        if (_options.Loot)
+        {
+            _loot ??= _pausedLoot ?? MakeLoot(_options, _log, _spells);
+            _pausedLoot = null;
+        }
+        else if (_loot is not null)
+        {
+            // No pickup is in flight here. Keep the ledger for totals and a later re-enable.
+            (_pausedLoot, _loot) = (_loot, null);
+        }
+    }
 
     /// <summary>M5 7 D123: the opens of one corpse sent again after "You're too busy!" before the corpse is left (<c>loot_left_busy</c>).</summary>
     public const int LootBusyRetries = LootStep.BusyRetries;
@@ -5668,7 +5767,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         private MageLootRules PlanRules(GameState state)
         {
             var keptFree = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke());
-            return owner._options.LootFloors is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
+            return keptFree.WithLiveFloors(state, owner._ground.Key, owner._options.QuestLoot, owner._options.LootFloors);
         }
 
         private bool Appraise(IGameSessionView session, double clock)
@@ -5690,10 +5789,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             var items = rules.ReadCorpse(state, view, () => LootJudge(session), (item, appraised, cantrips) =>
             {
+                if (item.Weenie.ValidLocations == Quartermaster.GrowingEquipment.CloakSlot && state.Policy.WarLadder)
+                    log.Info(LogCategory, Quartermaster.GrowingEquipment.CloakReview(state, item));
                 if ((item.ItemType & SelfEquipJudge.CasterType) != 0 && Scenarios.WrenCasters.Active(state))
                 {
                     var candidate = Scenarios.WrenCasters.Read(state, item, appraised);
-                    log.Info(LogCategory, $"fire-reserve: 0x{item.Guid:X8} '{item.Name}' work={appraised?.Workmanship} {candidate?.ToString() ?? "ineligible"}");
+                    log.Info(LogCategory, $"caster-reserve: 0x{item.Guid:X8} '{item.Name}' work={appraised?.Workmanship} {candidate?.ToString() ?? "ineligible"}");
                 }
                 if (appraised != null && WrenArmor.Wanted(state, item, appraised))
                 {

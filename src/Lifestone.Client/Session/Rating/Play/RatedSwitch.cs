@@ -294,7 +294,7 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
     }
 
     /// <summary>Her settings file's <c>gates = ignore</c>: the pick was made with no survive verdict (<see cref="GroundPickRule.IgnoredDeathBar"/>), and the lines say so.</summary>
-    public bool GatesIgnored { get; init; }
+    public bool GatesIgnored { get; set; }
 
     private string Numbers(RatedSwitchFacts f, RatedGround? to) => string.Create(CultureInfo.InvariantCulture,
         $"buff_cycle={f.Cycle} from={f.From} from_xp_h={f.FromXpPerHour:0} to={f.To} to_xp_h={f.ToXpPerHour:0} gain={f.Gain * 100:+0;-0}% bar=+{GroundPickRule.LeaveGain * 100:0}% {(GatesIgnored ? "survives=not-judged (gates = ignore in her settings file)" : $"survives=yes (death bar {GroundPickRule.DeathBar}, rated strict)")} generated={(f.Generated ? "yes" : "no")} why={to?.Why ?? "the rating's pick"}");

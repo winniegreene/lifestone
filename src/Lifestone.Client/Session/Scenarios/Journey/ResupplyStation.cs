@@ -965,6 +965,9 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>The focus the arrival purse did not pay, planned as a rest buy (<see cref="PlanFoci"/>), and whether the stock's plan expects a sale (<see cref="PlanStock"/>).</summary>
     private ResupplyBuy? _restFocus;
+
+    /// <summary>The caster the arrival purse did not pay, for a role that fights without one (<see cref="PlanFloor"/>): a rest buy like the focus.</summary>
+    private ResupplyBuy? _restCaster;
     private readonly HashSet<ResupplyBuy> _restFoci = new(ReferenceEqualityComparer.Instance);
     private bool _stockSaleExpected;
 
@@ -1344,6 +1347,12 @@ public sealed partial class ResupplyRun : ShopLeg
             rest.Add(focus); // after every trip line, before every keep and scroll
         }
 
+        if (_restCaster is { } caster && sells)
+        {
+            _restFoci.Add(caster);
+            rest.Add(caster);
+        }
+
         rest.AddRange(keepRest);
         foreach (var scroll in waiting)
         {
@@ -1708,7 +1717,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
             NotesBought += count;
             Log(Text($"purse: bought {count} x {note.Name} at {vendor.Name} for {Math.Max(0, before - Coins())} pyreals ({wirePrice} each; the coin {before} -> {Coins()}, the floor {floor})"));
-            foreach (var h in MergeBought(note.Wcid, heldBefore + count, note.Name, mainPackTarget: true)) { yield return h; }
+            foreach (var h in MergeBought(note.Wcid, heldBefore + count, note.Name)) { yield return h; }
 
             LogNoteStacks(note);
         }
@@ -1725,13 +1734,13 @@ public sealed partial class ResupplyRun : ShopLeg
     /// </summary>
     private int NoteRoom(VendorStockEntry entry) => (int)Math.Min(int.MaxValue, (long)Math.Max(0, PackView.ReceiveRoom(S.State)) * entry.MaxStackSize);
 
-    /// <summary>M5 7 D136: one line of the notes held after a buy: each stack in the main pack with its size, so a live run shows the notes in one stack (<c>TODO(m5-note-merge)</c> closed).</summary>
+    /// <summary>M5 7 D136: one line of the notes held after a buy: each stack with its location and size, so a live run shows the notes in one stack (<c>TODO(m5-note-merge)</c> closed).</summary>
     private void LogNoteStacks(PurseNote note)
     {
         var stacks = new List<string>();
         foreach (var g in HeldOf(note.Wcid).Order())
         {
-            var where = S.State.Self.Inventory.Find(g).Kind == InventoryPlaceKind.MainPack ? "main pack" : "elsewhere";
+            var where = S.State.Self.Inventory.Find(g).Kind == InventoryPlaceKind.MainPack ? "main pack" : "side pack";
             stacks.Add(Text($"0x{g:X8} x{(S.State.Objects.TryGet(g, out var o) ? GearInventory.StackOf(S.State, o) : 0)} ({where})"));
         }
 
@@ -1976,7 +1985,12 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <summary>M6 5 q4 (D57), F1 (review 5-R13): the weenie class ids of every quest's hunt-until item and of the items a quest file names as expected or done items (<see cref="QuestCatalog.All"/>, read once), and (M6 villa) the Writ of Refuge and the Crude Lockpick: the sale never offers them. Not every Bonded item: a bonded item that no quest file names is the sale's to judge (ACE refuses to sell it).</summary>
     internal static IReadOnlySet<uint> QuestItemWcids => QuestItems.Value;
 
-    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf).Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid]).ToHashSet()); // M6 villa: the villa's price and rent items (the writs and the Crude Lockpick) are kept as a quest's are; the minor stones are the stone files' done items
+    // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
+    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
+        .Concat(Quests.CrystallineCrag.Shards)
+        .Concat(Quests.MageMilestones.Reserves)
+        .Concat(MageResearch.Reserves)
+        .Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid, Housing.KnowledgeGemHandIn.GemWcid]).ToHashSet());
 
     /// <summary>The wcids of one quest file the sale keeps: its hunt-until items, the expected items of its steps and its done item.</summary>
     internal static IEnumerable<uint> QuestItemsOf(Quest quest) =>
@@ -1994,6 +2008,17 @@ public sealed partial class ResupplyRun : ShopLeg
     internal static string? QuestKeepReason(WorldObject item, Appraisal? appraisal, IReadOnlySet<uint> questItems)
     {
         var wcid = item.Weenie.WeenieClassId;
+        if (questItems.Contains(wcid) && MageResearch.KeepReason(wcid) is { } research)
+            return research;
+        if (questItems.Contains(wcid) && Quests.MageMilestones.Reserves.Contains(wcid))
+            return wcid switch
+            {
+                Quests.MageMilestones.BlueSigil => "blue Aetheria for reveal and equipment review",
+                Quests.MageMilestones.YellowSigil => "yellow Aetheria for reveal and equipment review",
+                Quests.MageMilestones.Aligned or Quests.MageMilestones.Reveal => "Aetheria quest tool",
+                Quests.BellasAugmentation.Jaw or Quests.BellasAugmentation.Gem => "Bellas access or blank augmentation gem",
+                _ => "Chasing Oswald quest item",
+            };
         if (questItems is QuestKeptWcids materials && materials.ReasonOf(wcid) is { } used)
         {
             return used;
@@ -2008,7 +2033,7 @@ public sealed partial class ResupplyRun : ShopLeg
     internal string? ScrollKeepReason(WorldObject item) =>
         (_scrollKeep ??= ScrollKeepRule.HookFor(() => S.State, Context.Dungeon.Key, Context.Spells, carry: false))(item)
         ?? EverySpellKeepReason(item)
-        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells);
+        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells, S.State.Policy.Role);
 
     private string? SpellNameOf(uint id) => Context.Spells.TryGetValue(id, out var info) ? info.Name : null;
 
@@ -2187,7 +2212,8 @@ public sealed partial class ResupplyRun : ShopLeg
 
             var free = PackView.ReceiveRoom(S.State); // the payout's coin stacks fit any pack (ItemsToReceive.cs 41, Container.cs 214), as every buy's wares do
             // With every pack full, only a main-pack item is dropped to open a slot: dropping a side-pack item frees none the sale counts (live: a kit in the kit pack was dropped and the pack still read 0 free, so the vendor bought nothing).
-            var mainOffer = offer.Where(g => S.State.Self.Inventory.Pack.Any(e => e.Guid == g)).ToList();
+            var mainOffer = offer.Where(g => S.State.Self.Inventory.Pack.Any(e => e.Guid == g)
+                && S.State.Objects.TryGet(g, out var held) && GrowingEquipment.SigilSlotFor(held.Weenie.WeenieClassId) == 0).ToList();
             if (free == 0 && offer.Count > 1 && !droppedForRoom && mainOffer.Count > 0)
             {
                 droppedForRoom = true;
@@ -2242,6 +2268,10 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var h in Until(() => batch.All(g => !S.State.Self.Inventory.Contains(g)), 2)) { yield return h; }
 
             var left = batch.Count(g => !S.State.Self.Inventory.Contains(g));
+            var sigils = batch.Count(g => names[g] == "Aetheria" && !S.State.Self.Inventory.Contains(g));
+            if (sigils > 0) Log(Text($"sale: {sigils} reviewed Aetheria sold to {vendor.Name}"));
+            var sealedBlues = batch.Count(g => names[g] == "Coalesced Aetheria" && !S.State.Self.Inventory.Contains(g));
+            if (sealedBlues > 0) Log(Text($"sale: {sealedBlues} sealed blue cap 1 sold to {vendor.Name}"));
             Sold += left;
             GearKeepSold(batch.Where(g => !S.State.Self.Inventory.Contains(g)), names);
             var earned = sell.Result?.Actual ?? Math.Max(0, Coins() - coinsBefore);
@@ -2250,9 +2280,11 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var g in batch.Where(g => S.State.Self.Inventory.Contains(g)))
             {
                 var name = S.State.Objects.TryGet(g, out var o) ? o.Name : $"0x{g:X8}";
-                var kind = Kind(sell.Outcome?.Detail, "unsellable");
+                // A delayed batch receipt isn't proof an Aetheria cannot be sold.
+                var sigil = o is not null && GrowingEquipment.SigilSlotFor(o.Weenie.WeenieClassId) != 0;
+                var kind = Kind(sell.Outcome?.Detail, sigil ? "unconfirmed" : "unsellable");
                 Refuse(kind, Text($"{name} stayed in the pack: {vendor.Name} did not take it ({Describe(sell)})"));
-                if (kind == "unsellable")
+                if (kind == "unsellable" && (!sigil || batch.Count == 1))
                 {
                     NoteRefusal(g, name, dropping);
                 }
@@ -2490,15 +2522,15 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <summary>
     /// M5 7: ACE never merges a bought stack into a held one (<c>Player_Commerce.cs</c> 59-102 <c>FinalizeBuyTransaction</c> creates each ware as a new object), so every purchase of a stackable (spell components, potions) would take new
     /// pack slots. Waits up to <see cref="BoughtArrivalSeconds"/> for the bought items to be in the model (<paramref name="expectedTotal"/> held in all), then merges the smallest held stack of the weenie into the fullest other one with room (<see cref="StackMerge"/>,
-    /// GameAction 0x0054) until none is left to merge; a refused merge is logged, counted and that stack is left. A ware that does not stack does nothing. M5 7 D136: the trade notes and the coin pass <paramref name="mainPackTarget"/>, so
-    /// they join only a stack in the main pack (D121).
+    /// GameAction 0x0054) until none is left to merge; a refused merge is logged, counted and that stack is left. A ware that does not stack does nothing. Only coin passes <paramref name="mainPackTarget"/>.
+    /// New notes prefer a held side-pack stack.
     /// </summary>
     private IEnumerable<ActionHandle?> MergeBought(uint wcid, int expectedTotal, string name, bool mainPackTarget = false)
     {
         foreach (var h in VendorCounter.Merge(S, new TownTripCounter(this, null, null, null), wcid, expectedTotal, name, BoughtArrivalSeconds, mainPackTarget)) { yield return h; } // M6 16 E5b: the one merge after a buy, the vendor counter's; the trip's lines and counters through its host
     }
 
-    /// <summary>The trade note stacks a buy can change: the main pack's (<see cref="StationLeg.InPack"/>), every one of ACE's ten faces.</summary>
+    /// <summary>The trade note stacks a buy can change: all ten faces in main and side packs.</summary>
     private List<(uint Guid, PurseNote Note)> HeldNotes(HuntingGround ground) =>
         [.. PurseNotes.Read(S.State, ground.Supplies.Purse.Notes).Notes.Select(h => (h.Guid, h.Note))]; // M6 16 E5b: the one read of the purse's notes, the vendor counter's too (M6 7 AU: every one of ACE's ten faces, not only the profile's)
 

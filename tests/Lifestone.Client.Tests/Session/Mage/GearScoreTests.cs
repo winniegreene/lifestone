@@ -30,6 +30,21 @@ public sealed class GearScoreTests
     }
 
     [Fact]
+    public void Bludgeon_rending_counts_on_bludgeon_alone_for_the_spell_and_caster_judges()
+    {
+        var blunt = Caster(2, "Blunt Baton", Bludgeon, 1.04, ints: new() { [179] = 0x20 });
+        var lines = CasterWar.Of(2, blunt.Name, blunt.Appraisal!, CasterFold.None, 288);
+        Assert.Equal(2.08, lines.On("bludgeon"), 6);
+        Assert.Equal(1, lines.On("fire"));
+        Assert.Equal(1, lines.On("acid"));
+        var score = GearScore.Of(blunt, Ground(new Climber(warBase: 288), Bludgeon));
+        Assert.Equal(108, score.WarPercent, 6);
+        Assert.Contains("Bludgeon Rending", score.ToString(), StringComparison.Ordinal);
+        var fire = Caster(3, "Fire Baton", Fire, 1.06, ints: new() { [179] = 0x200 });
+        Assert.Equal(0, GearScore.Of(fire, Ground(new Climber(warBase: 288), Bludgeon)).WarPercent);
+    }
+
+    [Fact]
     public void Rending_works_on_plain_casters_and_takes_the_stronger_of_rend_and_fixed_cleave()
     {
         var plain = Appraised(2, new() { [179] = 512 });
@@ -48,9 +63,9 @@ public sealed class GearScoreTests
         rig.Arrive(id, "Fire Sceptre", 29262, 32768, 5);
         rig.Tick();
         Assert.True(rig.State.Objects.TryGet(id, out var item));
-        var ints = new Dictionary<uint, int> { [45] = 16, [105] = 7, [158] = 2, [159] = 34, [160] = 290 };
-        var floats = new Dictionary<uint, double> { [152] = 1.03, [29] = 1.07, [144] = .05 };
-        var expected = WrenCasters.Rate(id, 29262, 16, 7, 3, 7, 5, 0);
+        var ints = new Dictionary<uint, int> { [45] = 16, [105] = 5, [158] = 2, [159] = 34, [160] = 290 };
+        var floats = new Dictionary<uint, double> { [152] = 1.04, [29] = 1.07, [144] = .05 };
+        var expected = WrenCasters.Rate(id, 29262, 16, 5, 4, 7, 5, 0);
         Assert.NotNull(expected);
         Assert.Equal(expected, WrenCasters.Read(rig.State, item, Appraised(id, ints, floats)));
         foreach (var key in new uint[] { 33, 114, 171, 179, 263 })

@@ -160,14 +160,14 @@ internal sealed partial class AutopilotVitalsGuard
 
     private double BiggestHit(IGameSessionView session, double clock, in IncomingRead read) => Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock));
 
-    private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
+    internal static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
     {
         if (pick.Use is not { } use)
         {
             return (0, 0, false);
         }
 
-        var heal = use.IsKit ? pick.Kit : pick.Drink;
+        var heal = use.IsKit || pick.StaminaFirst ? pick.Kit : pick.Drink;
         return (HealPick.Sustained(in heal), heal.CastSeconds, true);
     }
 }

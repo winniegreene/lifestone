@@ -208,6 +208,14 @@ public sealed partial class AutopilotScenario
 
         var ladder = _subQuestOwedLadder;
         _subQuestOwed = null;
+        if (key == Quests.MageMilestones.Blue && _context.Facts.UpperReturn is { } landing
+            && !landing.Home(_session.State.Self))
+        {
+            _context.Facts.UpperReturn = null;
+            _log.Warn(LogCategory, "blue: last portal uncertain after travel, cancelling the return");
+            OrderQuestDropped(key, HeldToken, "the last portal may have changed");
+            return null;
+        }
         if (AsideNow(key))
         {
             var failed = AsideText(key);

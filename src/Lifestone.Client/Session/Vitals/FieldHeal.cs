@@ -34,6 +34,9 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
     /// <summary>The kit would take the last of his stamina, and is kept back for it (<see cref="FieldHealInput.KeepsStamina"/>).</summary>
     public bool StaminaShort { get; init; }
 
+    /// <summary>What goes now is a drink of stamina, and the kit after it. <see cref="Kit"/> is then the two together.</summary>
+    public bool StaminaFirst { get; init; }
+
     /// <summary>The choice in the log's words.</summary>
     public string Words
     {
@@ -43,6 +46,7 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
             string Of(in HealCandidate x) => x.Name.Length == 0 ? "none" : string.Create(c, $"{x.Name} ({x.Chance:P0} for {x.Heal:0.#} in {x.CastSeconds:0.0} s, {HealPick.Sustained(in x):0.0} a second)");
             var why = Call switch
             {
+                _ when StaminaFirst => "a kit would take the last of his stamina, so a drink of stamina goes before it",
                 HealthDrinkCall.NoneHeld or HealthDrinkCall.NoHealPaid when StaminaShort => "a kit would take the last of his stamina, and his defence with it",
                 HealthDrinkCall.NoneHeld => Use is null ? "nothing to heal with" : "no drink is held",
                 HealthDrinkCall.NextHitKills => "the next hit kills, and a drink is quicker and never fails",
@@ -81,6 +85,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     private readonly List<uint> _scratch = [];
     private readonly List<Remedy> _held = [];
     private readonly HashSet<uint> _unreadable = [];
+    private readonly FieldHeal? _stamina = vital == Remedies.Health ? new FieldHeal(log, category, Remedies.Stamina) : null; // for a kit that waits for stamina
     private IdentifyHandle? _ask;
     private uint _asked;
     private double _learnAt = double.NegativeInfinity;
@@ -94,7 +99,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     private bool _nothingSaid;
 
     /// <summary>True while a kit or a drink is being used: he can not swing, and a second one would be refused.</summary>
-    public bool Pending => _action is not null;
+    public bool Pending => _action is not null || _stamina is { Pending: true };
 
     /// <summary>True while the pack is set aside after <see cref="MaxRefusals"/> refusals: nothing of it can be used now, whatever <see cref="Look"/> names.</summary>
     public bool Aside(double clock) => clock < _asideUntil;
@@ -131,7 +136,10 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     public long Restored { get; private set; }
 
     /// <summary>True when a use that gives <paramref name="gift"/> leaves him some of his stamina. At none every attack lands, and that takes more than the next uses give back (docs/hazzard.md, "How he stays alive").</summary>
-    public static bool Spares(double stamina, double gift) => stamina - (gift * StaminaShare) >= 1;
+    public static bool Spares(double stamina, double gift) => stamina >= StaminaKept(gift);
+
+    /// <summary>The least stamina for a use that gives <paramref name="gift"/>.</summary>
+    public static double StaminaKept(double gift) => (gift * StaminaShare) + 1;
 
     /// <summary>The kit's candidate at <paramref name="i"/>: ACE's chance, the mean of its roll, and its motion's length.</summary>
     public static HealCandidate Kit(in Remedy kit, in FieldHealInput i)
@@ -149,11 +157,13 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
     /// <summary>
     /// Which one to use. Of the kits, the one that heals the most a second and leaves him some stamina under attack. Of the drinks, the biggest that is not wasted in part, or the smallest when every one is. Between them the drink goes when no kit heals him, when the next hit
-    /// kills or when he would not live through the kit's motion; but not where only the kit lifts him over the next hit.
+    /// kills or when he would not live through the kit's motion; but not where only the kit lifts him over the next hit. A kit that waits for stamina has a drink of stamina go first, where he lives through its motion: with none left every
+    /// attack on him lands, and a pack then takes more than a drink of health gives.
     /// </summary>
     /// <param name="held">The health kits and drinks held.</param>
     /// <param name="i">What is read of him.</param>
-    public static FieldHealPick Choose(IReadOnlyList<Remedy> held, in FieldHealInput i)
+    /// <param name="stamina">The drink of stamina he would use now, or null.</param>
+    public static FieldHealPick Choose(IReadOnlyList<Remedy> held, in FieldHealInput i, Remedy? stamina = null)
     {
         var missing = Missing(in i);
         Remedy? kit = null, drink = null;
@@ -190,6 +200,13 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         if (missing <= 0)
         {
             return new FieldHealPick(null, kitCandidate, drinkCandidate, HealthDrinkCall.HealFirst);
+        }
+
+        var motion = RemedyTimes.Drink(i.Mode).Whole;
+        if (spends && kit is { } waits && stamina is not null && kitCandidate.Chance > 0 && kitCandidate.Chance >= i.KitFloor && i.Read.Survives(i.Health, motion))
+        {
+            var rested = Kit(in waits, i with { Stamina = uint.MaxValue });
+            return new FieldHealPick(stamina, rested with { CastSeconds = rested.CastSeconds + motion }, drinkCandidate, HealthDrinkCall.HealFirst) { StaminaShort = true, StaminaFirst = true };
         }
 
         var heals = kit is not null && !spends && HealPick.Sustained(in kitCandidate) > 0 && kitCandidate.Chance >= i.KitFloor;
@@ -237,8 +254,13 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     {
         Remedies.Held(session.State, _scratch, vital, _held, out _);
         var input = Read(session, health, healthMax, in read);
-        return Choose(_held, in input);
+        var pick = Choose(_held, in input);
+        return pick.StaminaShort && _stamina?.LookNow(session) is { } drink ? Choose(_held, in input, drink) : pick;
     }
+
+    // What of the pack would give him stamina now, or null
+    private Remedy? LookNow(IGameSessionView session) =>
+        !Aside(session.Clock.Now) && session.State.Self.Qualities.TryGetVitalLevels(_max, out var now, out var most) ? Look(session, now, most, default).Use : null;
 
     /// <summary>What he would use with stamina to spare, for the race: it counts itself what the uses take of it (<see cref="RaceStamina"/>). Nothing is sent.</summary>
     public FieldHealPick LookRested(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
@@ -263,7 +285,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
     private static HealStock Stock(List<Remedy> held, in FieldHealInput input)
     {
-        var (uses, gift, seconds) = (0, 0.0, 0.0);
+        var (uses, gift, seconds, kits) = (0, 0.0, 0.0, 0.0);
         foreach (var it in held)
         {
             var one = it.IsKit ? Kit(in it, in input) : Drink(in it, in input);
@@ -271,10 +293,11 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             if (given > 0)
             {
                 (uses, gift, seconds) = (uses + it.Left, gift + (it.Left * given), seconds + (it.Left * one.CastSeconds));
+                kits += it.IsKit ? it.Left * given : 0;
             }
         }
 
-        return uses > 0 ? new HealStock(uses, gift / uses, seconds / uses, input.Health) : default;
+        return uses > 0 ? new HealStock(uses, gift / uses, seconds / uses, input.Health) { KitShare = kits / gift } : default;
     }
 
     /// <summary>The seconds until the kit or the drink he would use now gives something back; 0 with nothing to use.</summary>
@@ -338,6 +361,12 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             return false;
         }
 
+        if (pick.StaminaFirst)
+        {
+            log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {_word} {health} of {healthMax}: {pick.Words}"));
+            return _stamina!.Step(session, clock, in read, place);
+        }
+
         Take(session, in use, clock, health, healthMax, in read, pick.Words, place);
         return Pending;
     }
@@ -345,12 +374,17 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     // True while the one in his hands is on its way; one that got no answer in its time is over
     private bool Runs(IGameSessionView session, double clock)
     {
+        if (_action is null)
+        {
+            return _stamina!.Runs(session, clock);
+        }
+
         if (clock < _waitUntil)
         {
             return true;
         }
 
-        Settle(_action!, session);
+        Settle(_action, session);
         return false;
     }
 

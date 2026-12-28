@@ -1,0 +1,35 @@
+{
+  "key": "monroe-stipend",
+  "name": "Monroe's Stipend",
+  "giver": { "wcid": 46424, "name": "Monroe" },
+  "start": { "name": "Monroe in Arwic", "cell": "0xC6A9001C", "point": [79.591, 94.927, 42.005] },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Walk to Monroe in Arwic",
+      "place": { "name": "Monroe in Arwic", "cell": "0xC6A9001C", "point": [79.591, 94.927, 42.005] },
+      "target": { "wcid": 46424, "name": "Monroe" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "ACE World v0.9.296 landblock_instance 0x7C6A9070",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Collect and keep one Stipend",
+      "place": null,
+      "target": { "wcid": 46424, "name": "Monroe" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": { "wcid": 46423, "name": "Stipend" } },
+      "source": "ACE World v0.9.296 weenie_properties_emote_action 144202 and 144254. First and repeat greetings differ. Both give one Stipend.",
+      "todo": null
+    }
+  ],
+  "done": { "stamp": null, "reply": null, "item": { "wcid": 46423, "name": "Stipend" } },
+  "timer_seconds": 518400,
+  "ladder": { "from_level": 1, "before_level": 276, "once": false },
+  "sources": [
+    "ACE World v0.9.296 quest rows 4798-4800. StipendTimer_0812 lasts 518400 seconds. StipendsCollectedInAMonth allows four before StipendTimer_Monthly must expire at 2332800 seconds.",
+    "Monroe use emote 62445 has no level check. The automatic errand covers all player levels through ACE's cap of 275."
+  ]
+}

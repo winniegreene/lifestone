@@ -447,6 +447,7 @@ internal sealed partial class GameStateReducer
         }
 
         var travel = Travel(SelfTravel.TeleportAnnounced);
+        _state.Self.TeleportAnnouncements++;
         Changed();
         Publish(new PlayerTeleportAnnounced(message.TeleportSeq));
         PublishTravel(travel);

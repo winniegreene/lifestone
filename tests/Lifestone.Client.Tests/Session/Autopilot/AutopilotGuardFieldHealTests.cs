@@ -74,6 +74,33 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.Contains("Handy Healing Kit", rig.Used);
     }
 
+    /// <summary>With a drink of stamina in the pack that goes first, then the kit it was for, and the drink of health stays where it is.</summary>
+    [Theory]
+    [InlineData(4u)]
+    [InlineData(0u)]
+    public void Under_attack_a_drink_of_stamina_goes_before_the_kit_that_waits_for_it(uint stamina)
+    {
+        var rig = new FieldHealRig(20, 60, stamina).Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 20).Holds(FieldHealRig.Drink, "Potion of Healing", false, 25, 3)
+            .Holds(FieldHealRig.Tonic, "Stamina Tonic", false, 60, 1, vital: Remedies.Stamina);
+        var (_, guard) = Make(rig);
+        var next = rig.Now + 3; // the notice of the entry is over
+        rig.Run(3, () => { });
+        rig.Run(8, () =>
+        {
+            if (rig.Now >= next)
+            {
+                next = rig.Now + 1;
+                rig.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.01, 1, 4, false, 0));
+            }
+
+            guard.Step(rig.Session, rig.Now, "travel");
+        });
+
+        Assert.Equal(["Stamina Tonic", "Handy Healing Kit"], rig.Used.Take(2));
+        Assert.DoesNotContain("Potion of Healing", rig.Used);
+        Assert.Single(rig.Lines(AutopilotScenario.LogCategory), x => x.Contains("so a drink of stamina goes before it", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// With nothing to heal him the race is read with no heal: two health a second from 60 is lost while his health still lasts the 15.06 seconds of /lifestone, and the leave is asked. With the leave shut the guard says that nothing is
     /// paid. A scratch from the same creature asks neither: an empty pack alone sends him nowhere.

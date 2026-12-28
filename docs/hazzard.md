@@ -23,7 +23,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
 | Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
-| Buffs of his or her own | the climber's lines | the same, without the wand's and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
+| Buffs of his or her own | the climber's lines | the same, without the wand's, the loyalty line and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
@@ -144,7 +144,8 @@ the helm's 15 points are the part that pays them. The log names each level that 
 **The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile
 and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
 recall or a mana line is never planned, whichever rule files the shop's scrolls (`CharacterRole.Casts`,
-`EverySpellVerdict.NotCast`). Each level is due when he lands it three times in four on the skill the round leaves him.
+`EverySpellVerdict.NotCast`), and a scroll of one from a corpse is neither kept nor read (`ScrollKeepRule.OutsideKit`).
+Each level is due when he lands it three times in four on the skill the round leaves him.
 Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the two life lines I at 9, II at 10,
 III at 24 and IV at 38 (`SwordsmanLearnPlanTests`). Heavy Weapon Mastery Self and Health to Stamina Self stand in the
 scrivener catalog as lines only his role learns (`role_lines`).
@@ -355,6 +356,9 @@ health and his stamina as they are then. The walks ask it for what stands in the
 - **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
 - **What attacks him** he fights back, whatever the rule says.
 - An answer stands for a second. The tour does not lead round what he leaves alone.
+- **On his way to one that has not seen him** he asks it again. Others may have come to it since, or come into sight. When
+  they are too much with it, he drops the walk and chooses again.
+- The log says why he goes to a creature, and why he leaves one alone.
 - `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
 
 `SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
@@ -420,10 +424,13 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
   when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
   leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
-- **Under attack no kit takes the last of his stamina** (`FieldHeal.Spares`). At none every attack lands, and that takes more
-  than the next uses give back. With no kit that leaves him a point he takes a health drink, or swings on until a stamina
-  drink or the spell pays for one. With 30 uses and 60% of his health at level 12, seven Crimsonbacks on him killed him in 355
-  of 1,000 fights played offline when he healed to the last of his stamina, and in 63 when he swung on.
+- **Under attack no kit takes the last of his stamina** (`FieldHeal.Spares`). At none every attack lands, and with many on
+  him that takes more than the next uses give back. He swings on. A drink takes no stamina, so it waits for none, and the
+  race holds none back for it (`HealStock.KitShare`).
+- **A stamina drink then goes first, and the kit after it** (`FieldHealPick.StaminaFirst`), before any health drink, where he
+  lives through its motion. With so many on him that more lands at no stamina than a health drink gives, the health drinks
+  only put off his fall. With no stamina drink left he takes a health drink, or swings on until the spell pays for a kit.
+  The fights played for this rule and the one above are in [session-log.md](session-log.md), "The swordsman's heals".
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
@@ -513,12 +520,15 @@ unless it says off). Health to Stamina Self takes half his health, up to the lev
 - **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
   counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
   mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the
-  largest blow of the creatures he saw here, or saw last, as he fights with his shield (`SecondWind.LargestBlow`). Before he
+  largest blow of the creatures he saw here, or saw last, as he fights with his shield (`SecondWind.LargestBlow`). Here is
+  his own landblock, outdoors with the ones around it: the client still knows what stood outside the portal. Before he
   has seen any he casts none. A change of hands is priced at a running average of those he has made, so one slow answer of
   the server does not price the spell out.
-- **Mana.** The lines of his own go first (`BuffPasses.ManaOwed`), and the log says when they stop the spell. Between fights
-  that is what the due ones need and what those that stand will need as they come due, less what comes back until then: each
-  finds the mana it would have found without the spell. In a fight for his life only the due ones go first.
+- **Mana.** The lines of his own that take something off a blow go first (`BuffPasses.ManaOwed`), and so do Rejuvenation and
+  the mastery of his weapon. That is what the due ones need and what those that stand will need as they come due, less what
+  comes back until then: each finds the mana it would have found without the spell. The log says when they stop it. The
+  other lines wait for what is left, since all of them together ask for several times his mana. In a fight for his life
+  nothing goes before the spell.
 - **Before a kit** on a walk, where his stamina is under a fifth of the health he misses: a kit takes that much of it, and at
   none it heals nothing.
 - **What it takes is no hit.** `OwnHealthSpent` keeps the count, and the health trend adds it back. Its readers want three
@@ -541,17 +551,18 @@ With his own buffs, a full bar of health and mana, none of stamina and a Handy H
 | 40 | 158 | 24 | I | 50, 45 | 4.4 | 19.4 s |
 | 60 | 194 | 19 | II | 97, 97 | 5.6 | 43.1 s |
 
-Two hours of hunting by this code under his own buffs, with the 0.97 stamina a second that a live hunt at level 30 took
-(`SwordsmanStaminaHourTests` prints them):
+Two hours of hunting by this code under his own buffs, with 0.97 stamina a second gone in his fights (`SwordsmanStaminaHourTests`
+holds that figure and prints these):
 
 | Level | He fights, with the rest alone | With the spell | Casts an hour | Uses of a kit an hour |
 | --- | --- | --- | --- | --- |
 | 20 | 64.0% of the time | 68.9% | 37 | 37 |
 | 30 | 64.0% | 67.9% | 19 | 19 |
-| 40 | 64.1% | 67.8% | 15.5 | 11.5 |
+| 40 | 64.0% | 66.8% | 12 | 9 |
 
-His lines stand as long either way: Impenetrability on what he wears for 92%, 89% and 86% of the time. The kits there never
-run out. The ten free uses of one Handy Healing Kit last 16 minutes at level 20, 32 at 30 and 52 at 40.
+His lines stand as long either way at 20 and 30: Impenetrability on what he wears for 92% and 89% of the time. At 40 it is
+84% with the spell for 86% without, and a blow then takes 4.20% where it took 4.14%. The kits there never run out. The ten
+free uses of one Handy Healing Kit last 16 minutes at level 20, 32 at 30 and 67 at 40.
 
 **In a fight the race decides.** With his bar empty his defense counts as 0 and no kit heals him. The cast costs him the
 seconds without his shield, half his health, and leaves him the kits again. `RaceStamina.Walk` walks the fight without the
@@ -561,19 +572,8 @@ called for with those that bring him nearest to that kill. `FieldStamina` then b
 of the level that gives the most stamina for each second of open hands, no kit in the move. Where he lives through the
 last kills on an empty bar he swings on, which is quicker and safer.
 
-A model of 3,000 fights a cell, stamina at 1 and nothing to drink, against the creatures of the table above with the
-simulator's rates; the percentage he dies in when he swings on, casts, or goes home by /lifestone:
-
-| His own buffs, full health | One on him | Two | Three |
-| --- | --- | --- | --- |
-| 12 | 97, never castable, 83 | 99 and more in every way | 99 and more |
-| 20 | 97, **45**, 58 | lost in every way | lost |
-| 30 | **0.8**, 2.4, 5.1 | 73, **24**, 33 | 100, 76, **67** |
-| 40 | **1.9**, 4.0, 32.6 | 97, **47**, 84 | 100, 99, 98.5 |
-| 60 | **0**, 0.2, 1.3 | **0**, 3.5, 13.7 | **1.9**, 19, 37 |
-
-Under the buff bot's round, from full health, he dies in at most 1.6% of them by swinging on, at every level and count of
-the table. A cast wins there only at level 12 against three, from 85% of his health or less: 2.3% against 5.3%.
+The fights played for this choice are in [session-log.md](session-log.md), "The swordsman's heals". By them the cast pays
+against one at level 20 and against two at 30 and 40; elsewhere he swings on or goes home.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
@@ -704,10 +704,10 @@ emptier. His weapon, his shield, his wand and his foci stay by the rules for his
 
 | Level | Load | Of his capacity under the bot's round | Under his own buffs |
 |---|---|---|---|
-| 5 | 8,662 | 40% of 21,600 | 56% of 15,600 |
-| 10 | 8,712 | 37% of 23,250 | 51% of 17,250 |
-| 20 | 8,842 | 31% of 28,200 | 40% of 22,200 |
-| 40 | 9,072 | 26% of 34,950 | 31% of 28,950 |
+| 5 | 8,662 | 40% of 21,600 | 49% of 17,850 |
+| 10 | 8,712 | 37% of 23,250 | 45% of 19,500 |
+| 20 | 8,842 | 31% of 28,200 | 36% of 24,450 |
+| 40 | 9,072 | 26% of 34,950 | 29% of 31,200 |
 
 Every ground of his ladder sends him home for his load at 150% (`burden_trip_percent`), so the rest is room for loot.
 
@@ -783,6 +783,9 @@ and he goes on with the dirk he has. A mage's oil is used on her first town trip
 The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
 Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
 
+**A trip without a wand goes on.** When he holds none and the purse does not pay for one, he sells first, and the sale pays for
+his kits and drinks and then for the wand (`ResupplyStation.PlanFloor`). A mage's trip ends there: she cannot fight without one.
+
 **One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs") and for the spell that
 turns his health into stamina ("His stamina"). He casts nothing as he stands in the field (`CharacterRole.CastsInTheField`),
 so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason buys the scrolls, and the
@@ -820,9 +823,10 @@ ledger counts it by the shield's own id (`ArmourBuffLedger`).
 
 **When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
 hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
-mana pays for every due line or is full. A line that stood this session and has run out waits for its own price alone: he
+mana is full or pays for every due line that takes something off a blow or comes right after those ("The most useful line
+first", below); for every due line where none of these is due. A line that stood this session and has run out waits for its own price alone: he
 fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
-why. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
+why, and no fight is stopped for a pass that could not begin. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
 wears are not there, the 20 of one at the shield may be. It turns no stamina into mana, drinks nothing and rests for
 nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait. The pool fills while he
 fights, and his weapon is not put away for a line that still stands or was never cast while it does.
@@ -840,8 +844,9 @@ spell counts while the server has it on the piece: it goes with the last of the 
 the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
 shield the server counts no more than his Shield skill, and half of it while the skill is only trained
 (`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
-ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: with no
-round, his attributes and his regenerations. The log names the due lines as a pass begins, each with its price and its worth.
+ground deals, or more armour on a shield that is over that cap. Two lines that change no blow come next, before what still
+stands is renewed: Rejuvenation, which cuts his rests short, and the mastery of his weapon, by which more of his strikes land
+(`BuffProfiles.SwordsmanFirst`). The rest come last, and of them Focus and Willpower, which serve his casts alone. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once

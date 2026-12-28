@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
@@ -26,7 +27,7 @@ public sealed partial class LadyAerfalleQuestTests
         var q = Lady;
 
         Assert.Equal(75, q.Steps.Count);
-        Assert.Equal(new QuestSkillNeed(MageTemplate.Lockpick, "Lockpick", 347, q.NeedsSkill!.Source), q.NeedsSkill);
+        Assert.Equal(new QuestSkillNeed(MageTemplate.Lockpick, "Lockpick", 319, q.NeedsSkill!.Source), q.NeedsSkill);
         Assert.Equal((45, 63, 5400.0), (q.TimedPart!.FromStep, q.TimedPart.ToStep, q.TimedPart.Seconds));
         Assert.Equal((7372u, 7369u), (q.Steps[45].Target!.Wcid!.Value, q.Steps[63].Target!.Wcid!.Value)); // the Watchman's death starts the Stopgap; the Apprentice must die before it stops AerfalleGen
         Assert.Equal(72000, q.TimerSeconds);
@@ -42,7 +43,7 @@ public sealed partial class LadyAerfalleQuestTests
         Assert.Equal(6, q.Steps.Count(s => s.Kind == QuestStepKind.Unlock));
         Assert.All(q.Steps.Where(s => s.Kind == QuestStepKind.Buy), s => Assert.True(s.Count > 0));
         Assert.Contains(q.Steps.TakeWhile(s => s.Kind != QuestStepKind.Unlock),
-            s => s is { Kind: QuestStepKind.Buy, Target.Wcid: 2499u, Item.Wcid: 514u, Count: 2 }); // Geldeb's Excellent Lockpicks before the first lock
+            s => s is { Kind: QuestStepKind.Buy, Target.Wcid: 2499u, Item.Wcid: 514u, Count: 3 }); // Geldeb's Excellent Lockpicks before the first lock
     }
 
     [Fact]
@@ -60,13 +61,24 @@ public sealed partial class LadyAerfalleQuestTests
         var bought = Assert.Single(Lady.Steps, s => s.Kind == QuestStepKind.Buy && Lockpicks.Of(s.Item!.Wcid!.Value) is not null);
         var pick = Lockpicks.Of(bought.Item!.Wcid!.Value)!;
 
-        Assert.Equal(357u, Lady.NeedsSkill!.AtLeast + (uint)pick.Bonus); // the route check's 357 at 20 tries, notes "The last doors"
-        Assert.Contains("357", Lady.NeedsSkill.Source, StringComparison.Ordinal);
+        var current = Lady.NeedsSkill!.AtLeast;
+        Assert.Equal(329u, current + (uint)pick.Bonus);
+        Assert.Equal(105, bought.Count!.Value * pick.Uses);
+        uint[] doors = [242, 402, 322, 242, 402, 322];
+        Assert.Equal(doors.Length, Lady.Steps.Count(s => s.Kind == QuestStepKind.Unlock));
+        int Budget(uint skill) => doors.Sum(d => Lockpicks.Tries(Lockpicks.Chance(skill, pick.Bonus, d), 1000));
+        Assert.Equal(104, Budget(current));
+        Assert.Equal(106, Budget(current - 1));
+        Assert.Equal((int)current, new RouteLockpick((int)current, pick.Bonus, 44, 0.01).Needs(402));
+    }
 
-        // The route's locks at effective 357: ResistLockpick 402 twice, 322 twice, 242 twice; two Excellent picks hold the tries.
-        var tries = new[] { 402u, 402u, 322u, 322u, 242u, 242u }.Sum(d => Lockpicks.Tries(Lockpicks.Chance(Lady.NeedsSkill.AtLeast, pick.Bonus, d), 1000));
-        Assert.Equal(52, tries);
-        Assert.True(bought.Count!.Value * pick.Uses >= tries);
+    [Fact]
+    public void A_worn_pick_or_another_grade_does_not_replace_one_of_the_three_full_picks()
+    {
+        var pick = Lockpicks.Of(514)!;
+        HeldPick[] held = [new(1, 514, 35), new(2, 514, 1), new(3, 514, 34), new(4, 515, 50)];
+        Assert.Equal(1, Lockpicks.FullCount(pick, held));
+        Assert.Equal(3, Lockpicks.FullCount(pick, [.. held, new(5, 514, 35), new(6, 514, 35)]));
     }
 
     [Fact]

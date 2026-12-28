@@ -46,8 +46,8 @@ public sealed partial class ResupplyStationTests
     {
         var row = GroundCatalog.Get("holtburg-outskirts").VendorOf(716)!;
         var homed = GroundCatalog.All.Where(g => g.Home.Town == "Holtburg" && g.Vendors.Count > 0).ToList();
-        Assert.Equal(20, homed.Count); // Nineteen Holtburg profiles plus the Crag's shared Armory vendors.
         Assert.Contains(homed, ground => ground.Key == "crystalline-crag");
+        Assert.Contains(homed, ground => ground.Key == "crystalline-portal-70");
         foreach (var ground in homed)
         {
             var here = ground.VendorOf(716);

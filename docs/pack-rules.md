@@ -32,9 +32,10 @@ These were the trip's own filters before the table was asked. A caster checks `g
 | Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). |
 | Gear | `gear-hands-kept` | keep | | For a character that swings, the best weapon and the best shield it may wield, the one weapon it may wield soon, and any not judged yet ([hazzard.md](hazzard.md), "What his hands hold"). They are kept whether its hands hold them or not. Nothing for a mage. |
 | Gear | `work-armor` | keep | Wren | Spare armor with cantrips that improve tinkering. Qwinnie keeps first choice. |
-| Gear | `fire-reserve` | keep | Wren, side pack 6 | From level 20, a qualifying [Fire Rending spare](wren.md#fire-rending) for the paired climb. Takes precedence over salvage. |
+| Gear | `fire-reserve` | keep | Wren, side pack 6 | From level 20, a qualifying [Fire or Bludgeon Rending spare](wren.md#caster-rending) for the paired climb. Takes precedence over salvage. |
 | Kept aside | `kept-aside-match` | keep | | The keep-aside rule matches its appraisal (`KeepAsideRule`: a useful great cantrip, or the bonus the rule names). Worth a look; never offered. |
 | Quest | `quest-item` | keep | | She keeps hunt targets, expected rewards and completion items even when quests are off. She also keeps materials that a quest she may still run picks up, gives, wears or makes, such as a Cove Apple Baking Pan. The autopilot updates these holds at the start of each run. A route that buys picks before its first lock keeps that grade only while underway. The villa's Crude Lockpick has its own hold. |
+| Kept aside | `combat-cloak` | keep | | A worn combat cloak or a useful current or future upgrade awaiting review. |
 | Scrolls | `scrolls-kept` | keep | | A scroll the scroll rule keeps (`ScrollKeepRule`: her book can use it at her rung), or one the every-spell rule bought, was refused or wants. |
 | Gear | `gear-review` | keep until the next visit | the review pack | Armour, clothing or jewellery the wear pick keeps for the next visit's review: not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, a swap waiting for peace mode, or a replace the full main pack refused (no slot to take the worn piece off into; the equip pass after the sale reads the room again and wears it). Judged again at the next gear phase, then worn, kept again or sold (below). Not asked for a piece the gear keep judged while it acts: the keep keeps it or sells it (docs/rating.md section 14, "The sale"). |
 | Kept aside | `kept-aside-noted` | keep | | Noted by the loot step (`SaleMemory.KeptAside`): a find kept aside in the field, a scroll kept to read, a quest's want. The note lasts the session. |
@@ -69,7 +70,7 @@ would sell the item (docs/session.md, "Salvage").
 |---|---|---|---|---|
 | Foci | `foci-held` | keep, one of each | | A focus casts its school on the foci formula (`Player.HasFoci`, Player_Spells.cs:460-488). If one is lost, the trip buys it back (below). |
 | Money | `money-coin` | keep the float | | The coin over the float becomes trade notes, but only when that frees a slot (below). |
-| Money | `money-notes` | keep | | Trade notes are the purse. 250 share a slot, and a death takes none of them. One is changed back at 1.0 when the coin is short, from whichever pack it lies in (below). |
+| Money | `money-notes` | keep | | Trade notes share the components pack below the kit. Bought notes merge into filed stacks first. 250 share a slot, and a death takes none of them. One is changed back at 1.0 when the coin is short, from whichever pack it lies in (below). |
 | Containers | `containers-in-use` | keep | | A side pack the layout uses (components, kit, review), or any pack that holds something. |
 | Containers | `containers-spare` | sell | Fispur Ansel the Grocer (Container 0x200) | An empty pack beyond the three the layout wants. ACE refuses to buy a container that is not empty (Player_Commerce.cs:285-290). |
 | Gear | `gear-worn` | keep | | Worn or wielded. |

@@ -204,6 +204,10 @@ public sealed partial class AutopilotScenario
         var share = health * 100.0 / max;
         var raceHeld = false;
         var losing = raceLost || (inFight && FightRaceLost(session, health, sub is null && walk is null, out _, out raceHeld));
+        if (combat is FightScenario active)
+        {
+            active.RaceHeal = raceHeld && _raceHeldRead?.Answer.HealFirst == true;
+        }
         var under = (line > 0 && share < line) || losing;
         if (!under && !_retreatUnder)
         {
@@ -262,6 +266,11 @@ public sealed partial class AutopilotScenario
     // a lower-priority trip or turn-in from taking over the fight on this frame.
     private RetreatAction FightRetreat(IGameSessionView session, IStoppableFight fight, FightScenario? sub = null)
     {
+        if (fight is FightScenario retry)
+        {
+            retry.RetryRoom = _options.ApproachHolds.RetryRoom();
+        }
+
         var due = RetreatDue(session, sub is null ? "fight" : SubFightWhere, sub: sub, combat: fight);
         if (sub is not null)
         {
@@ -279,6 +288,11 @@ public sealed partial class AutopilotScenario
         }
 
         var leave = sub is null ? RetreatLeavesNow(session, fight) : SubFightLeavesNow(session, sub);
+        if (leave && _retreatToken == RaceToken && fight is FightScenario lost)
+        {
+            _options.ApproachHolds.RememberLostRoom(lost.RecordLostRoom(session));
+        }
+
         return leave ? RetreatAction.Leave : RetreatAction.Wait;
     }
 

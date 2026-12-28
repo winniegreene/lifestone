@@ -10,7 +10,7 @@ internal static class WrenHistory
     internal sealed record Roll(DateTimeOffset AtUtc, uint Target, string Item, int ItemWork,
         string Material, float? BagWork, int? Skill, double? Chance, string Outcome, bool Reconstructed = false,
         int Slot = 1, int? ExpectedFire = null, uint AutoWcid = 0, int? ExpectedArmor = null, int? ExpectedMana = null,
-        int? PlannedThrough = null, double? SeriesSurvival = null);
+        int? PlannedThrough = null, double? SeriesSurvival = null, int? ExpectedBludgeon = null);
 
     private static readonly JsonSerializerOptions Format = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     private static string Key(uint owner) => FormattableString.Invariant($"tinkers-{owner}");
@@ -50,8 +50,9 @@ internal static class WrenHistory
     // orders default to AutoWcid zero, so neither can silently opt into more rolls.
     internal static double Survival(IReadOnlyList<Roll> prior, uint wcid, int work, int used, bool caster)
     {
+        var imbue = WrenCasters.Native(wcid) == WrenCasters.Bludgeon ? WrenCasters.WhiteSapphire : "Red Garnet";
         if (wcid == 0 || used is < 1 or >= WrenFollowups.Limit || prior.Count != used ||
-            prior[0].Material != (caster ? "Red Garnet" : "Peridot")) return 0;
+            prior[0].Material != (caster ? imbue : "Peridot")) return 0;
         var probability = 1.0;
         for (var i = 0; i < prior.Count; i++)
         {
@@ -68,7 +69,7 @@ internal static class WrenHistory
 
     private static bool NewSlot(List<Roll> rows, Roll roll)
     {
-        if (roll.Slot == 1) return roll.Material is ("Red Garnet" or "Peridot" or "Foolproof Peridot") &&
+        if (roll.Slot == 1) return roll.Material is ("Red Garnet" or WrenCasters.WhiteSapphire or "Peridot" or "Foolproof Peridot") &&
             !rows.Any(r => r.Target == roll.Target);
         if (roll.AutoWcid == 0) return roll.Material == WrenGreen.Material && roll.ExpectedFire != null &&
             CanFollow(rows, roll.Target, roll.ItemWork, roll.Slot);
@@ -77,7 +78,8 @@ internal static class WrenHistory
         if (roll.Chance is not (> 0 and <= 1) || survival * roll.Chance.Value < WrenFollowups.SurvivalFloor) return false;
         return roll.Material switch
         {
-            WrenGreen.Material => roll.ExpectedFire is > 0,
+            WrenGreen.Material => WrenCasters.Native(roll.AutoWcid) == WrenCasters.Bludgeon
+                ? roll.ExpectedBludgeon is > 0 : roll.ExpectedFire is > 0,
             WrenFollowups.Steel => roll.ExpectedArmor is > 0,
             WrenFollowups.Opal => roll.ExpectedMana is > 0 && !prior.Any(r => r.Material == WrenFollowups.Opal),
             _ => false,
@@ -104,13 +106,17 @@ internal static class WrenHistory
         {
             if (returned is not { Success: true } || returned.Guid != target) return;
             if (row.Slot > 1 && (returned.Int(171) != row.Slot || returned.Workmanship != row.ItemWork)) return;
+            var element = WrenCasters.Native(row.AutoWcid) == WrenCasters.Bludgeon ? WrenCasters.Bludgeon : WrenCasters.Fire;
+            var expected = element == WrenCasters.Bludgeon ? row.ExpectedBludgeon : row.ExpectedFire;
             var confirmed = row.Material switch
             {
                 "Red Garnet" => WarFactor.RendsFire(returned),
-                WrenGreen.Material => WarFactor.RendsFire(returned) && returned.Int(SelfEquipJudge.DamageTypeInt) == WrenCasters.Fire &&
-                    row.ExpectedFire is > 0 && WrenGreen.Bonus(returned, CasterFold.None) == row.ExpectedFire,
+                WrenCasters.WhiteSapphire => WarFactor.Rends(returned, WrenCasters.Bludgeon) &&
+                    returned.Int(SelfEquipJudge.DamageTypeInt) == WrenCasters.Bludgeon,
+                WrenGreen.Material => WarFactor.Rends(returned, element) && returned.Int(SelfEquipJudge.DamageTypeInt) == element &&
+                    expected is > 0 && WrenGreen.Bonus(returned, CasterFold.None) == expected,
                 WrenFollowups.Steel => WornPiece.HasPeridot(returned.Ints) && ArmourBase.Level(returned) == row.ExpectedArmor,
-                WrenFollowups.Opal => WarFactor.RendsFire(returned) && WrenFollowups.ManaBonus(returned) == row.ExpectedMana,
+                WrenFollowups.Opal => WarFactor.Rends(returned, element) && WrenFollowups.ManaBonus(returned) == row.ExpectedMana,
                 "Peridot" or "Foolproof Peridot" => WornPiece.HasPeridot(returned.Ints),
                 _ => false,
             };

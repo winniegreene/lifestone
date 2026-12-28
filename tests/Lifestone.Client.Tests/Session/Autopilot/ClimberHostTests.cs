@@ -81,7 +81,7 @@ public sealed class ClimberHostTests(ITestOutputHelper output)
         {
             World = new ApWorld(Den, output, atHome: false);
             World.Level(127); // past the top: the run ends ok at its first cycle, standing in for the move-on's stop (MoveOnStop is narrowed to it)
-            var options = new AutopilotOptions { Job = AutopilotJob.LevelUp };
+            var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, LadderQuests = false }; // Exercise the ladder-top stop with no outstanding errands.
             Logic = new AutopilotHostLogic(
                 carry =>
                 {

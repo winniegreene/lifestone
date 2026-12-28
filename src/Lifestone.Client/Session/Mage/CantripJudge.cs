@@ -76,7 +76,7 @@ public sealed record CantripPlan(IReadOnlySet<uint> Skills, string Source)
     {
         ArgumentNullException.ThrowIfNull(role);
         return new(
-            new HashSet<uint>([.. role.SpecializedAtCreation, .. role.CreditOrder, .. role.CreditOrderWithBot, .. role.Split.Skills, .. role.Split.TrainedLater]),
+            new HashSet<uint>([.. role.SpecializedAtCreation, .. role.CreditOrder, .. role.CreditOrderWithBot, .. role.Split.Weighed, .. role.Split.TrainedLater]),
             $"{whose} skill plan ({string.Join(" and ", role.SpecializedAtCreation.Select(MageTemplate.SkillName))}, the credit order, the experience's skills)")
         {
             Defences = new HashSet<uint>(role.SpecializedAtCreation.Concat(role.TrainedAtCreation).Where(KeepAsideRule.IsDefence)),

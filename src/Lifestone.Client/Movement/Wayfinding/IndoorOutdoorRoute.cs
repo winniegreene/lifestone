@@ -102,7 +102,7 @@ public static class IndoorOutdoorRoute
                 continue;
             }
 
-            var points = LanePoints(tile, lane);
+            var points = LanePoints(tile, lane, scars);
             if (points.Count < 2)
             {
                 continue;
@@ -230,7 +230,7 @@ public static class IndoorOutdoorRoute
     /// under the point is walkable), then the sill itself, as outdoor points: the outer end first. Empty when no centre point is walkable. A raised door whose stairs turn aside
     /// walks its <see cref="NavDoorwayLane.Climb"/> instead (M6 7 A).
     /// </summary>
-    public static IReadOnlyList<NavPoint> LanePoints(NavTile tile, NavDoorwayLane lane)
+    public static IReadOnlyList<NavPoint> LanePoints(NavTile tile, NavDoorwayLane lane, NavScars? scars = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
         ArgumentNullException.ThrowIfNull(lane);
@@ -254,12 +254,36 @@ public static class IndoorOutdoorRoute
             }
         }
 
+        // At Holtburg's smithy the outer sample grazes the Salvaging Forge. A segment
+        // may graze a body, but the outdoor planner cannot end (or safely start) there.
+        // Join one sample nearer the door, keeping two outdoor points for alignment.
+        // The planner still checks every disc on the way to the new endpoint.
+        if (points.Count >= 3 && scars is { Bodies.Count: > 0 } &&
+            GrazesBody(points[0], scars.Bodies) && !scars.IsScarred(points[1]))
+        {
+            points.RemoveAt(0);
+        }
+
         if (points.Count > 0)
         {
             points.Add(new NavPoint(tile.LandblockId, lane.Sill));
         }
 
         return points;
+    }
+
+    private static bool GrazesBody(NavPoint point, IReadOnlyList<NavScar> bodies)
+    {
+        var hit = false;
+        var at = point.Global;
+        foreach (var body in bodies)
+        {
+            var distance = Vector2.Distance(at, body.Centre);
+            if (distance < body.Radius - NpcBodies.MeetSlackMetres) return false;
+            if (distance <= body.Radius) hit = true;
+        }
+
+        return hit;
     }
 
     /// <summary>

@@ -1,0 +1,21 @@
+{
+  "key": "blue-aetheria",
+  "name": "Blue Aetheria",
+  "giver": null,
+  "start": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Reconcile the Upper Level fields, unlock blue and reveal held blue sigils",
+      "place": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+      "target": null, "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "Cypher 42716, Upper Level 42711, Aligned Mana Stone 42710, center field 70120.",
+      "todo": null
+    }
+  ],
+  "level": { "min": 75, "max": null },
+  "timer_seconds": 0,
+  "done": { "stamp": "EFULCenterManaFieldUsed", "reply": null, "item": null },
+  "sources": ["ACE World v0.9.296. Each field is permanent. The order may be repeated to reveal new drops."]
+}

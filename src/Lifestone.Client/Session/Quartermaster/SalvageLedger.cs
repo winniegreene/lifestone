@@ -31,6 +31,9 @@ internal sealed class SalvageLedger
         return (missed, retained, queued, salvaged);
     }
 
+    internal int SalvagedIn(uint material, SalvageBand band) => _items.Values.Count(e =>
+        e.Status == "salvaged" && e.Material == material && band.MatchesBag(e.Work));
+
     internal bool Tracking(uint guid) => _items.ContainsKey(guid);
 
     internal void Plan(GameState state, uint corpse, IReadOnlyList<MageLootItem> items, IReadOnlyList<uint> kept, Action<string> log)

@@ -53,19 +53,24 @@ public static class BuffProfiles
 
     /// <summary>
     /// The swordsman's buff profile (<see cref="CharacterRole.Fighter"/>): the climbers' lines in the climbers' order, each learned by play, with Heavy Weapon Mastery where theirs has War Magic Mastery. The war spells and the lines cast on a
-    /// caster in hand are left out, and so are the lines that serve only his casts: the masteries of magic and Mana Renewal. Each would put his weapon away and change no blow. Beside the buffs are the two lines that turn his health into
-    /// stamina and give the health back (docs/hazzard.md, "His stamina"). It teaches nothing.
+    /// caster in hand are left out, and so are the lines that serve only his casts: the masteries of magic and Mana Renewal. Each would put his weapon away and change no blow. The loyalty line is left out too, for he has no patron. Beside the
+    /// buffs are the two lines that turn his health into stamina and give the health back (docs/hazzard.md, "His stamina"). It teaches nothing.
     /// </summary>
     public static IBuffProfile Swordsman { get; } = SwordsmanOf(Climber, Fighter.FighterProfile.Brawler.WeaponMastery with { ByPlay = true }, [Fighter.FighterProfile.HealthToStamina, Fighter.FighterProfile.Brawler.HealSelf]);
 
+    /// <summary>The two lines that change no blow and still go before the others that do not: by Rejuvenation he rests a third less, and by his weapon's mastery more of his strikes land.</summary>
+    public static IReadOnlyList<string> SwordsmanFirst { get; } = ["Rejuvenation Self", Fighter.FighterProfile.Brawler.WeaponMastery.Name];
+
+    // Focus and Willpower serve his casts alone, so they go last
     private static BuffProfile SwordsmanOf(IBuffProfile climber, ProfileLine weaponMastery, IReadOnlyList<ProfileLine> life)
     {
-        const string War = "War Magic Mastery Self";
+        const string War = "War Magic Mastery Self", Loyalty = "Fealty Self";
+        string[] first = ["Rejuvenation Self", weaponMastery.Name];
         string[] forCasts = ["Creature Enchantment Mastery Self", "Life Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self"];
         IEnumerable<ProfileLine> His(IEnumerable<ProfileLine> lines) => lines
-            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && !forCasts.Contains(l.Name))
+            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && l.Name != Loyalty && !forCasts.Contains(l.Name))
             .Select(l => l.Name == War ? weaponMastery : l);
-        return new BuffProfile("swordsman", [.. His(climber.Lines), .. life.Select(l => l with { ByPlay = true })], [.. His(climber.BuffOrder).Select(l => l.Name)], []);
+        return new BuffProfile("swordsman", [.. His(climber.Lines), .. life.Select(l => l with { ByPlay = true })], [.. His(climber.BuffOrder).Select(l => l.Name).OrderBy(n => n is "Focus Self" or "Willpower Self" ? 2 : first.Contains(n) ? 0 : 1)], []);
     }
 }
 

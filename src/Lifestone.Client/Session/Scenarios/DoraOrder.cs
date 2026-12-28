@@ -60,8 +60,10 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         var xp = XpTableData.Load(dats);
         // A hop starts her on its ground with no town on the way, so her supplies are that ground's lines: another ground's lines leave one of its own under its trip line, and the top-up sends her to town at once.
         var ground = hop ?? DoraBuild.GroundFor(xp, ladder, build, level, creation);
+        var charGen = CharGenData.Load(dats);
+        var skills = SkillTableData.Load(dats);
         var plan = copy is not null
-            ? DoraCopy.Plan(copy, creation, AttributeCredits(dats), ground.Key, role)
+            ? DoraCopy.Plan(copy, creation, AttributeCredits(dats), ground.Key, role, id => charGen.GetSkillTrainedCost(id, HeadlessCharacter.Heritage, skills))
             : DoraBuild.Plan(xp, ladder, build, level, creation, AttributeCredits(dats), ground, ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
         if (DoraBuild.AcademyFault(xp, level, plan.TotalXp) is { } early)
         {
@@ -70,7 +72,7 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
 
         return new DoraOrder(policy, creation, DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, character, policy), plan, ground)
         {
-            Open = copy is null ? [] : DoraItemCheck.Check(copy, SkillTableData.Load(dats)),
+            Open = copy is null ? [] : DoraItemCheck.Check(copy, skills),
         };
     }
 

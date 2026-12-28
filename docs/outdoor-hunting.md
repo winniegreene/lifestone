@@ -1,13 +1,27 @@
 # Outdoor hunting
 
-For one hour of ordinary hunting, use `/hunt crystalline-crag minutes 60`. The timer starts
-with the first kill. For the daily, use `/quest oorjit-crystalline-wisp-kill-task` or let
-her take it at a home pass. The hunt order alone does not sign her up for the reward.
+## Crystalline Crag
 
-## Qwinnie's settings
+Use `/quest oorjit-crystalline-wisp-kill-task` to check in with Oorjit, hunt in the
+[level 70 Crystalline Portal](../src/Lifestone.Client/Session/Grounds/profiles/crystalline-portal-70.json)
+and collect the reward. Oorjit's 100-kill task accepts the same six kinds of ordinary wisp
+inside and outside. His in-progress reply keeps an existing count. The next server kill
+message supplies the number. The client waits for the completion message before returning.
 
-The [template](../tools/templates/Autopilot-Qwinnie.ini) uses these entries. Existing settings
-files have their own overrides. Merge lines into the corresponding sections when needed.
+For an hour of hunting alone, use `/hunt crystalline-portal-70 minutes 60` inside or
+`/hunt crystalline-crag minutes 60` on the plateau. The hour starts on the first kill.
+A hunt order skips sign-up and the reward trip. Use `/stop` to interrupt a commanded task.
+The server keeps the credit. With the quest set to `command`, `/auto` can resume ordinary
+leveling. Request the quest again to finish it.
+
+### Qwinnie's settings
+
+The [template](../tools/templates/Autopilot-Qwinnie.ini) keeps both grounds and Oorjit
+available by order. Merge the following lines into their respective sections in an
+existing file. Check changes with `/auto check` and apply them with `/auto reload` on a
+client that knows the dungeon. The first loot pair applies with Koji's buffs and the second
+with self buffs. Each pair sets minimum payout and minimum payout per unit of burden.
+The keep rules for upgrades, salvage and quest items still apply.
 
 ```ini
 [Settings]
@@ -15,25 +29,83 @@ daily_quests = on
 
 [Grounds]
 crystalline-crag = command
+crystalline-portal-70 = command
+
+[Loot]
+crystalline-crag = 12500, 10 | 21000, 20
+crystalline-portal-70 = 12500, 10 | 21000, 20
 
 [Quests]
 oorjit-crystalline-wisp-kill-task = command
 zahir-elemental-kill-task = 45-126
 ```
 
-Both the ground and the daily stay available by order. Qwinnie's speed run skips both. For a later
-preview, `oorjit-crystalline-wisp-kill-task = 80-126` lets her take the daily after the clock stops.
-The [Resonant Portal](../src/Lifestone.Client/Session/Travel/travel-routes.json) opens at level 50.
-The [task](../src/Lifestone.Client/Session/Quests/quests/oorjit-crystalline-wisp-kill-task.json)
-starts at 80 because pairs of wisps are dangerous on the younger build.
+To try it once on a resume, add `-StartQuest oorjit-crystalline-wisp-kill-task` to the
+usual `tools/climb.ps1 -SkipCreate` invocation. Omit it on subsequent launches.
+An automatic schedule such as `oorjit-crystalline-wisp-kill-task = 80-126` lets the planner
+consider repeats. The [quest profile](../src/Lifestone.Client/Session/Quests/quests/oorjit-crystalline-wisp-kill-task.json)
+starts at 80 for combat readiness. The Resonant Portal opens at 50 and the dungeon at 70.
 
-She takes the Town Network to Fort Tethana and runs over the north ridge and through the valley to the portal. Its lower entrance and upper
-landing share a landblock. She checks the landing height, talks to Oorjit and approaches the
-first group from the west. The circuit targets six kinds of roaming wisp from casting positions
-about 46 m from the generators. She leaves the interactive crystals alone and looks for singles
-and pairs. She still fights back when larger groups attack.
-At 100 credited kills she walks back to Oorjit. His reward is 20% of the XP between levels
-at turn-in, capped at 20 million, with a 20-hour wait. See the task's ACE World sources.
+### Route and tie
+
+The first trip goes through Fort Tethana and the Resonant Portal to Oorjit on the upper
+landing. From there the [route](../src/Lifestone.Client/Session/Travel/travel-routes.json)
+follows the plateau for about 643 m. The sixth bend runs east of a spot where roaming
+golems and Gotrok blocked two approaches. Qwinnie casts Primary Portal Tie at the dungeon
+entry before going through. **This replaces any previous primary tie.** A confirmed tie
+and a castable Primary Portal Recall let her skip the long approach on a return.
+If something else takes the slot, she must make the approach again.
+
+When a full quest order retries in the same session with a confirmed partial count
+and a usable tie, it resumes at the hunt. After reconnecting, the normal order visits
+Oorjit to verify quest status. If you have already confirmed the active task on that
+character, `/quest-step oorjit-crystalline-wisp-kill-task 3` starts at the hunt and
+includes both turn-ins. Starting at step 3 without signing up earns no quest credit.
+
+The entrance floor has 83 ordinary wisp placements in 54 patrol rooms. The route avoids
+intentional crystal activations, pillars as hunting targets and drops to lower floors.
+The 70+ exit leads back to the **lower** landing. The nearby Resonant Portal lifts her
+32 m to Oorjit. The outdoor circuit remains separate.
+
+Before a quest fight reached by Primary Portal Recall, she checks that she can
+pay for the spell and land with the fight's 50% mana minimum. This matters at the Crag
+because enemies at the landing can prevent a safe recharge.
+
+### Drawing a group around a corner
+
+A dungeon hunt or quest remembers the last room where incoming damage forced a
+`losing-race` retreat against a group. For 15 minutes in that session, the same character
+at the same level can try one pull when she sees the same mix of creatures there again.
+She recognizes a pursuer that has crossed the doorway if it is still on the same floor and
+within 6 m of its previous position. An ordinary first approach, a lone enemy or a change in
+the group keeps the usual attack.
+
+She looks 12–21 m back along her own path for a spot on the same floor hidden from the
+whole group, including hazards such as the Shivering Pillar. If she finds cover, she runs
+back for at most five seconds. At cover she waits up to three seconds for a pursuer to
+come into view. The normal combat picker then takes over. If the self-defense timer expires
+while Harm is landing, she can spend up to two more casts from that spot to finish a nearly
+dead target. Emergency healing and recall can interrupt the maneuver. Look for `corner:`
+in the fight log.
+
+### Reward accounting
+
+| Source | Base reward |
+|---|---|
+| Ordinary wisp | 125,000 XP, tier 6 loot, 20% chance of an ordinary shard and 3% chance of a Sturdy Iron Key |
+| Oorjit at 100 credits | 20% of the level interval up to 20M XP and Wisp Whipper, on a 20-hour timer |
+| Tokashi Ando | 50,000 XP per ordinary shard, up to 20 per 20 hours |
+| Ando with 10 Rare Crystalline Shards | 20% up to 75M XP |
+| Ando with an Aggregate or Large Aggregate shard | 20% up to 75M or 100M XP, respectively |
+
+After Oorjit pays, Qwinnie walks over to Ando if she has a complete exchange. She waits
+for the NPC's reply, XP increase and exact item decrease. A refusal or an uncertain exchange
+leaves Oorjit's completion intact. She keeps incomplete rare sets across trips.
+
+The three Aggregate Wisps are below the entrance floor. The activated crystals spawn
+the rare-shard enemies. Neither reward belongs in the entrance-floor estimate. The first
+five markers need lower rooms too. Check the total time from departure to hand-in before
+enabling automatic repeats.
 
 For [Zahir](../src/Lifestone.Client/Session/Quests/quests/zahir-elemental-kill-task.json),
 `tools/climb.ps1` prepares the generated Malignant Tabernacle ground when his task is enabled

@@ -26,11 +26,11 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// True when he has waited at home a whole <see cref="FirstPickGate.BoundSeconds"/> and no ground is safe for him. The known state then decides as at any time home: the bot is asked if its round is due, and lines of his own
-    /// that are due are cast, so the next assessment weighs him with them. A mage waits on without either.
+    /// that are due are cast, so the next assessment weighs him with them (<see cref="CharacterRole.AsksAgainWithoutGround"/>).
     /// </summary>
     private bool NoGroundAsksHomeAgain(IGameSessionView session)
     {
-        if (!AutomaticHunt() || session.State.Policy.Role.Attack != RoleAttack.Swing || !_options.FirstPick.HomeStopsDue(_clock))
+        if (!AutomaticHunt() || !session.State.Policy.Role.AsksAgainWithoutGround || !_options.FirstPick.HomeStopsDue(_clock))
         {
             return false;
         }
@@ -165,7 +165,7 @@ public sealed partial class AutopilotScenario
         _log.Warn(LogCategory, $"ladder: calibration miss: ground={ground} level={level} kind={miss.Kind.Token()}: the rating's verdict for it was {VerdictWords(ground, lease?.Until.Rated)}; what happened: {miss.Why}");
     }
 
-    /// <summary>What was said of <paramref name="ground"/> before she went: the rating's pick when her own switch chose it, and the way out's approach lines as they were printed; else what is missing.</summary>
+    /// <summary>What was said of <paramref name="ground"/> before she went: the rating's pick when her own switch chose it, else what its last pick said of it, and the way out's approach lines as they were printed; else what is missing.</summary>
     private string VerdictWords(string ground, RatedSwitchFacts? rated)
     {
         var said = new List<string>();
@@ -173,6 +173,10 @@ public sealed partial class AutopilotScenario
         {
             var survives = _options.GroundRules?.GatesIgnored == true ? "not-judged (gates = ignore in her settings file)" : $"yes (death bar {GroundPickRule.DeathBar}, rated strict)";
             said.Add(string.Create(CultureInfo.InvariantCulture, $"her own switch by the rating: buff_cycle={rated.Cycle} from={rated.From} from_xp_h={rated.FromXpPerHour:0} to={rated.To} to_xp_h={rated.ToXpPerHour:0} gain={rated.Gain * 100:+0;-0}% survives={survives}"));
+        }
+        else if (_options.FirstPick.LastSaid(ground) is { } last)
+        {
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"the rating's last pick weighed it: buff_cycle={last.Cycle} xp_h={last.Row.XpPerHour ?? 0:0} survives={(last.Row.Survives ? "yes" : "no")}: {last.Row.Why}"));
         }
 
         if (_approachSaid.TryGetValue(ground, out var lines))

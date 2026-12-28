@@ -1,8 +1,10 @@
 using System.Numerics;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
@@ -12,6 +14,108 @@ namespace Lifestone.Client.Tests.Session.Journey;
 
 public sealed partial class TownNetworkWalkDatTests
 {
+    [Fact]
+    public void Crystalline_portal_ties_the_dungeon_and_recalls_only_after_confirmation()
+    {
+        var ground = GroundCatalog.Get("crystalline-portal-70");
+        var portal = Routes.Edge("resonant-portal");
+        var home = new RungRouteInput(ground, RungDirection.Out, RungWhere.Home, "holtburg", 91, true, true, true, PortalTie.Unknown, false);
+        var fresh = RungRoute.Decide(home, Routes);
+        Assert.Null(fresh.Stop);
+        Assert.Contains(fresh.Legs, leg => leg.Label == portal.Key);
+        var tie = Assert.Single(fresh.Legs, leg => leg.Kind == RungLegKind.Tie);
+        Assert.Equal(40156u, tie.Portal!.Wcid);
+        Assert.Equal(47u, tie.Spell);
+        Assert.Equal(0x00C703A5u, ground.Arrival.Cell);
+        Assert.Equal(40157u, ground.Exit!.Wcid);
+        Assert.NotNull(RungRoute.Decide(home with { Level = 69 }, Routes).Stop);
+        var recalled = Assert.Single(RungRoute.Decide(home with { Tie = PortalTie.Tied }, Routes).Legs);
+        Assert.Equal(RungLegKind.PortalRecall, recalled.Kind);
+        Assert.Equal(48u, recalled.Spell);
+        var giver = QuestCatalog.Get("oorjit-crystalline-wisp-kill-task").Steps[0].Place!;
+        var plateau = home with
+        {
+            Place = portal.To, Where = RungWhere.Elsewhere,
+            Position = new CellFrame(giver.Cell, new AcFrame(giver.Point!.Value, Quaternion.Identity)),
+        };
+        var walk = RungRoute.Decide(plateau, Routes);
+        Assert.Null(walk.Stop);
+        Assert.DoesNotContain(walk.Legs, leg => leg.Kind is RungLegKind.Hop or RungLegKind.LifestoneRecall);
+        Assert.Contains(walk.Legs, leg => leg.Kind == RungLegKind.Tie);
+    }
+
+    [RequiresDatsFact]
+    public void Crystalline_portal_walk_from_Oorjit_to_the_actual_entry()
+    {
+        var ground = GroundCatalog.Get("crystalline-portal-70");
+        var giver = QuestCatalog.Get("oorjit-crystalline-wisp-kill-task").Steps[0].Place!;
+        var from = new CellFrame(giver.Cell, new AcFrame(giver.Point!.Value, Quaternion.Identity));
+        var ask = new RungRouteInput(ground, RungDirection.Out, RungWhere.Elsewhere, "crystalline-crag", 91, true, true, true, PortalTie.Unknown, false) { Position = from };
+        var plan = RungRoute.Decide(ask, Routes);
+        Assert.Null(plan.Stop);
+        Assert.Contains(plan.Legs, l => l.Label == "entry-front");
+        foreach (var leg in plan.Legs.Where(l => l.Kind == RungLegKind.Run))
+        {
+            using var rig = Rig(from);
+            var spot = leg.At;
+            if (spot.Z == 0)
+            {
+                var z = HuntGround.SeekHeight(Dats, leg.Cell, spot.X, spot.Y);
+                Assert.NotNull(z);
+                spot.Z = z.Value;
+            }
+            var walk = Walk(rig, from, rig.PointGoal(leg.Cell, spot));
+            Assert.True(walk.Ok, $"{from.CellId:X8} -> {leg.Cell:X8}: {walk.Why}");
+            from = walk.End;
+        }
+        Assert.Equal(ground.Entry!.FrontCell, from.CellId);
+    }
+
+    [RequiresDatsFact]
+    public void Crystalline_portal_tour_and_exit_stay_on_the_entrance_floor()
+    {
+        var ground = GroundCatalog.Get(CrystallineCrag.Dungeon);
+        var graph = GroundRooms.Load(Dats, ground);
+        var legs = new RunnerLegs(ground, new ProfileTour(ground), graph, new RecordingLogSink(LogSeverity.Info));
+        var at = new CellFrame(ground.Arrival.Cell, new AcFrame(ground.Arrival.Origin, Quaternion.Identity));
+        Assert.Equal(54, ground.Tour.Count);
+        foreach (var stop in ground.Tour.Append(ground.Tour[0]))
+        {
+            Assert.False(ground.IsNoGo(stop));
+            var goal = legs.GoalOutOfAvoid(stop, at.Origin);
+            Assert.NotNull(goal);
+            Assert.NotNull(graph.Plan(at.CellId, at.Origin, stop, goal.Value.Origin));
+            at = new CellFrame(stop, new AcFrame(goal.Value.Origin, Quaternion.Identity));
+        }
+        var door = QuestRun.CragHop(at, ground, Routes)!;
+        Assert.Equal(40157u, door.Wcid);
+        Assert.Equal(0x316Du, door.DestLandblock);
+        var from = new CellFrame(ground.Arrival.Cell, new AcFrame(ground.Arrival.Origin, Quaternion.Identity));
+        using var rig = Rig(from);
+        var walk = Walk(rig, from, rig.PointGoal(door.Cell, door.Origin));
+        Assert.True(walk.Ok, walk.Why);
+    }
+
+    [RequiresDatsFact]
+    public void Crystalline_portal_exit_requires_the_nearby_lift_once_even_in_the_givers_landblock()
+    {
+        var ground = GroundCatalog.Get(CrystallineCrag.Dungeon);
+        var task = new LadderKillTask(QuestCatalog.Get(CrystallineCrag.Quest));
+        Assert.True(task.CanWalkToGiver(ground.Arrival.Cell, Routes));
+        Assert.False(task.CanWalkToGiver(0x594801CE, Routes));
+        var lower = new CellFrame(ground.Exit!.Destination, new AcFrame(new Vector3(132, 36, 258.005f), Quaternion.Identity));
+        var lift = QuestRun.CragHop(lower, ground, Routes)!;
+        Assert.Equal(4954u, lift.UseSpell);
+        Assert.Empty(lift.WalkIn!);
+        Assert.Contains((ushort)0x316D, lift.FromLandblocks);
+        using var rig = Rig(lower);
+        var walk = Walk(rig, lower, rig.PointGoal(lift.Cell, lift.Origin));
+        Assert.True(walk.Ok, walk.Why);
+        Assert.InRange(walk.Metres, 6, 12);
+        var upper = Routes.Edge(lift.Key);
+        Assert.Null(QuestRun.CragHop(new CellFrame(upper.DestCell, new AcFrame(upper.DestOrigin, Quaternion.Identity)), ground, Routes));
+    }
+
     [Fact]
     public void The_route_checks_the_teleport_and_continues_from_the_giver()
     {
@@ -184,7 +288,7 @@ public sealed partial class TownNetworkWalkDatTests
             var height = HuntGround.SeekHeight(Dats, stop.Cell, stop.Spot.X, stop.Spot.Y);
             Assert.NotNull(height);
             WalkTo(stop.Cell, stop.Spot with { Z = height.Value });
-            Assert.True(task.CanWalkToGiver(from.CellId, Routes));
+            Assert.True(ground.InLandblocks(from.CellId));
         }
 
         WalkTo(giver.Cell, giver.Point.Value);

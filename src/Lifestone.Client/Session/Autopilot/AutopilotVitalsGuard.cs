@@ -206,6 +206,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     private double _handsFreeAt = double.NegativeInfinity;
     private uint _handsSpell; // the spell of the cast in flight the last HandsBusy read, 0 with none
+    private uint _handsTarget;
 
     /// <summary>
     /// The seconds her hands stay on a cast in flight (<see cref="ActionApi.CastHandsNow"/>), which ACE gives a non-PK player no way to cancel (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d): the way out cannot start
@@ -220,12 +221,14 @@ internal sealed partial class AutopilotVitalsGuard
         why = null;
         _handsFreeAt = clock;
         _handsSpell = 0;
+        _handsTarget = 0;
         if (session.Actions is not ActionApi api || api.CastHandsNow(_accountName) is not { Seconds: > 0 } hands)
         {
             return 0;
         }
 
         _handsSpell = hands.SpellId;
+        _handsTarget = hands.Target;
         var name = _spells.TryGetValue(hands.SpellId, out var info) ? info.Name : "spell " + hands.SpellId.ToString(CultureInfo.InvariantCulture);
         why = string.Create(CultureInfo.InvariantCulture, $"{name} sent {hands.SinceSend:0.00} s ago, timed by {hands.Source}");
         _handsFreeAt = clock + hands.Seconds;
@@ -364,7 +367,15 @@ internal sealed partial class AutopilotVitalsGuard
         var heal = choice == HealPick.HealSelf ? HealPick.Sustained(_raceSelf with { Chance = _heals.LandShare(_raceSelf.Name, null, _raceSelf.Chance), CastSeconds = selfSeconds }, FightRates.SeedSecondsPerMana)
             : choice >= 0 ? HealPick.Sustained(_raceCandidates[choice] with { Chance = _heals.LandShare(_raceCandidates[choice].Name, _aName, _raceCandidates[choice].Chance) }, FightRates.SeedSecondsPerMana) : 0;
         var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _healing.Candidates[choice].CastSeconds : 0;
-        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice));
+        var selfReady = _aCanSelf && _aSelf.Chance >= 0.95 &&
+            _spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall) &&
+            session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) &&
+            mana >= _aSelf.Mana + ManaWayOut.RecallNeed(recall, maxMana);
+        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice)) with
+        {
+            RecoverableHealth = choice == HealPick.HealSelf && selfReady ? _aSelf.Heal * _aSelf.Chance : 0,
+            SelfHealAvailable = selfReady && _aSelf.Heal > 0,
+        };
     }
 
     /// <summary>The race's inputs with the heal already read: its health a second, its seconds, and whether it can be had now.</summary>
@@ -385,6 +396,9 @@ internal sealed partial class AutopilotVitalsGuard
             BusySeconds = busy,
             BusyWhy = busyWhy,
             HealInFlight = busy > 0 ? HealOfCast(session, _handsSpell, health) : 0,
+            CommittedBoltTarget = busy > 0 && _handsTarget != 0 && _isWar(_handsSpell)
+                && WarSpellData.TryGet(_handsSpell, out var sent) && sent.Kind is WarKind.Bolt or WarKind.Streak
+                ? _handsTarget : 0,
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
             HitsPerSecond = read.PerSecond,
@@ -475,6 +489,19 @@ internal sealed partial class AutopilotVitalsGuard
     private double _aBestSustained;
     private readonly Dictionary<string, (double Rate, int OnHer)> _kindRates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _kindCaps = new(StringComparer.Ordinal);
+
+    // The attack message gives a name. Dungeon walls can separate dozens of creatures
+    // with that name. Keep every close attacker and the lower bound from the attack cadence.
+    internal Func<IGameSessionView, uint, bool>? ClearAttackLine { get; init; }
+
+    // Quest legs can run their own skirmish without a nested FightScenario.
+    // Use the same wall sweep as hunting without suppressing measured hits.
+    internal static bool ClearSkirmishLine(IGameSessionView view, uint guid) =>
+        view.Actions.Shots is not { } shots || view.State.Self.Position is not { IsOutdoor: false } here ||
+        !view.State.Objects.TryGet(guid, out var target) || view.Live.At(target) is not { } at ||
+        shots.ClearAttackLine(in here, in at);
+
+    private readonly HashSet<uint> _behindWall = [];
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
     private readonly List<uint> _counted = []; // all that the race counts as on her, those of unknown health too
@@ -520,6 +547,7 @@ internal sealed partial class AutopilotVitalsGuard
         _detail.Clear();
         _kindRates.Clear();
         _kindCaps.Clear();
+        _behindWall.Clear();
         foreach (var name in AttackingNow(session, clock))
         {
             if (!_watch.KindRead(name, clock, out var damage, out var hits, out var since, out var living, out var everHeld))
@@ -540,16 +568,26 @@ internal sealed partial class AutopilotVitalsGuard
             var derived = 0.0;
             var derivedRead = false;
             KindOnHer one = default;
-            var inReach = whole ? 0 : Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres)); // the living of it within reach: it was heard attacking, so at least one
+            var inReach = Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres));
             var count = inReach;
-            var inMelee = 0;
-            if (count > 0 && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
+            var immediate = inReach;
+            // Once we have a full window of hits, the measured damage stands. The time
+            // to kill the attackers still needs a count that respects the room walls.
+            var checkWalls = inReach > 1 && ClearAttackLine is not null && state.Self.Position is { IsOutdoor: false };
+            if ((!whole || checkWalls) && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
             {
                 one = _line.DerivedOn(state, wcid, name, fact, clock);
-                inMelee = one.Afar ? inReach : OnHer(session, name, RunPast.MeleeReachMetres); // a missile or a spell strikes from anywhere in reach
-                count = KindIncoming.OnHer(inReach, inMelee, attacks, since, one.AttackSeconds);
+                if (one.Afar && checkWalls)
+                {
+                    immediate = OnHer(session, name, HostileReach.DefaultMetres, checkLine: true);
+                }
+                else if (!one.Afar && !whole)
+                {
+                    immediate = OnHer(session, name, RunPast.MeleeReachMetres);
+                }
+                count = KindIncoming.OnHer(inReach, immediate, attacks, since, one.AttackSeconds);
                 derived = count * one.PerSecond;
-                derivedRead = true;
+                derivedRead = !whole;
             }
 
             // M6 14 tactics: the kind's rate is KindIncoming's, the one read the fight's target switch also makes: its hits over the window, the derived rate for the part of it the kind was not yet heard in, at least the derived; no
@@ -557,14 +595,14 @@ internal sealed partial class AutopilotVitalsGuard
             var rate = KindIncoming.Rate(damage, since, attacks, derived, derivedRead, out var blend);
 
             sum += rate;
-            _kindRates[name] = (rate, derivedRead ? count : Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres))); // the kill side's ones of it and each one's share of its kind's rate
-            if (derivedRead && count < inReach)
+            _kindRates[name] = (rate, count); // the kill side's ones of it and each one's share of its kind's rate
+            if (count < inReach)
             {
                 _kindCaps[name] = count; // the kill side counts the nearest of it, as many
             }
 
             var fewer = derivedRead && count < inReach
-                ? string.Create(CultureInfo.InvariantCulture, $"; {count} of the {inReach} within reach: {inMelee} within melee reach, and the fewest that make its {attacks} attack(s) over {since:0.#} s at one every {one.AttackSeconds:0.##} s")
+                ? string.Create(CultureInfo.InvariantCulture, $"; {count} of the {inReach} within reach: {immediate} {(one.Afar ? "in melee reach or with a clear line" : "within melee reach")}, and the fewest that make its {attacks} attack(s) over {since:0.#} s at one every {one.AttackSeconds:0.##} s")
                 : string.Empty;
             var how = whole ? string.Create(CultureInfo.InvariantCulture, $", measured over the whole {window:0} s: its {attacks} attack(s) since {since:0.#} s")
                 : derived > 0 ? string.Create(CultureInfo.InvariantCulture, $", {attacks} attack(s) over {since:0.#} s, derived {derived:0.#}/s {(isNew ? "while new" : "on her while measured under " + window.ToString("0", CultureInfo.InvariantCulture) + " s")} ({count} x {(one.Armed is { } armed ? armed.Words() : one.Timing!.Short())}{fewer}); its {damage:0} over the {window:0} s and the derived rate for the {(1 - heardShare) * window:0.#} s it was not heard give {blend:0.#}/s, at least the derived")
@@ -581,6 +619,7 @@ internal sealed partial class AutopilotVitalsGuard
     private int NearerOfKind(IGameSessionView session, WorldObject one, string name, GlobalPosition self, double metres)
     {
         var nearer = 0;
+        var blocked = _behindWall.Contains(one.Guid);
         var watch = _watch;
         foreach (var o in session.State.Objects.All)
         {
@@ -591,7 +630,8 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             var d = p.ToGlobal().DistanceTo(self);
-            if (d <= HostileReach.DefaultMetres && (d < metres || (d == metres && o.Guid < one.Guid)))
+            var otherBlocked = _behindWall.Contains(o.Guid);
+            if (d <= HostileReach.DefaultMetres && (blocked != otherBlocked ? blocked : d < metres || (d == metres && o.Guid < one.Guid)))
             {
                 nearer++;
             }
@@ -604,7 +644,7 @@ internal sealed partial class AutopilotVitalsGuard
     /// M6 14 attack timing: the living creatures named <paramref name="name"/> within <paramref name="metres"/> of her where the screen draws them (<see cref="HostileReach.DefaultMetres"/>: the kill side's picture,
     /// <see cref="AttackersOnHer"/>); 0 when her position is not read. Allocation-free.
     /// </summary>
-    private int OnHer(IGameSessionView session, string name, double metres)
+    private int OnHer(IGameSessionView session, string name, double metres, bool checkLine = false)
     {
         var state = session.State;
         if (state.Self.Position is not { } at)
@@ -620,6 +660,11 @@ internal sealed partial class AutopilotVitalsGuard
             if ((o.ItemType & CreatureItemType) != 0 && string.Equals(o.Name, name, StringComparison.Ordinal) && o.Health is not <= 0f && o.Motion is not { Forward: WorldObjectTable.DeadMotionLowWord } && !watch.IsKilled(o.Guid)
                 && session.Live.At(o) is { } p && p.ToGlobal().DistanceTo(self) <= metres)
             {
+                if (checkLine && p.ToGlobal().DistanceTo(self) > RunPast.MeleeReachMetres && ClearAttackLine?.Invoke(session, o.Guid) == false)
+                {
+                    _behindWall.Add(o.Guid);
+                    continue;
+                }
                 count++;
             }
         }
@@ -816,7 +861,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            _kills.NoteKill(at, before, name);
+            _kills.NoteKill(at, before, name, known.MaxHealth);
             _watch.NoteKilled(target);
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {StateWord}: killing blow \"{text}\" by her {spellName} at '{name}' 0x{target:X8}: counted as a landed bolt of at least {before} ({PictureHealth.Words(known, before, in read, state)}); it is dead for the incoming from this line (M6 14 the losing race, the kill side)"));
         }
@@ -1168,7 +1213,9 @@ internal sealed partial class AutopilotVitalsGuard
         Casts++;
         if (choice == HealPick.HealSelf)
         {
-            _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: {line}; {_drain.HealName} at health {health}/{max} (line {_emergency.LineHealth:0}), mana {mana}{(target == 0 ? ", no target of known health in reach" : string.Empty)}"));
+            var source = target == 0 ? ", no target of known health in reach" :
+                best < 0 && _healing.DrainBelowMinimum ? ", " + _healing.DrainReason() : string.Empty;
+            _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: {line}; {_drain.HealName} at health {health}/{max} (line {_emergency.LineHealth:0}), mana {mana}{source}"));
             _drainTarget = 0;
             _drain.StartHeal(session, clock);
             return true;
@@ -1204,6 +1251,7 @@ internal sealed partial class AutopilotVitalsGuard
             (_raceVerdictLogged, _raceLoggedAt) = (verdict, clock);
             var then = answer.FightsOn
                 ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
+                : answer.AwaitingBolt ? "her hands are still busy, reassess before recall"
                 : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
                 : answer.NoWayOut ? "the way out takes more health than is left: no leave, the fight goes on"

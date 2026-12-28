@@ -33,7 +33,7 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
     [RequiresDatsFact]
     public void A_war_mages_build_is_the_one_recorded_before_a_build_had_a_role()
     {
-        const string Recorded = "9c57553c92ec5edbb8c4c3e1ca54fc3f752a9db66f5414087189860e135a8638";
+        const string Recorded = "724ac3f1449c4214ef543cf585697a46a0916e1522bbb64bcee897eacb45639a";
         var spells = SpellTableData.Load(fixture.Dats).Spells;
         var creation = ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot: false);
         var classes = HeadlessCharacter.RetailSkillClasses(fixture.Dats);

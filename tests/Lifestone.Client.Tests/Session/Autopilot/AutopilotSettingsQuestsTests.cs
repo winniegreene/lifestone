@@ -181,7 +181,7 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.All(AutopilotSettingsFile.SprintWindows, w => Assert.Equal(new AutopilotQuestLevels(w.From, w.To), s.QuestLevelsOf(w.Quest)));
         var first = AutopilotSettingsFile.First();
-        string[] byOrder = ["oorjit-crystalline-wisp-kill-task", "aidene-iron-spined-chittick-kill-task"];
+        string[] byOrder = ["burun-history", "diamond-heart-trade", "oorjit-crystalline-wisp-kill-task", "aidene-iron-spined-chittick-kill-task"];
         foreach (var key in byOrder)
         {
             Assert.Equal(AutopilotQuestUse.Command, s.Quests[key]);
@@ -189,7 +189,9 @@ public sealed class AutopilotSettingsQuestsTests
         }
         Assert.Equal(new AutopilotQuestLevels(79, null), s.QuestLevelsOf(AutopilotSettingsFile.AlchemyDowngrade));
         Assert.Equal(80, s.MeleeDefenseFromLevel);
-        Assert.All(first.Quests.Where(q => q.Key != Wand && q.Key != AutopilotSettingsFile.AlchemyDowngrade && !byOrder.Contains(q.Key) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        Assert.Equal(AutopilotQuestUse.Command, first.Quests[WhisperingBlade.Key]);
+        Assert.Equal(AutopilotQuestUse.Command, s.Quests[WhisperingBlade.Key]);
+        Assert.All(first.Quests.Where(q => q.Key != WhisperingBlade.Key && q.Key != Wand && q.Key != AutopilotSettingsFile.AlchemyDowngrade && !byOrder.Contains(q.Key) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
         Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);

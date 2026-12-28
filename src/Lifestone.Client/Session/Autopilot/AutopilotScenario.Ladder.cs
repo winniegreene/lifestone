@@ -1241,6 +1241,11 @@ public sealed partial class AutopilotScenario
             return false; // M6 sprint (m6-empty-pass): a changed book with nothing to cast stops no fight; it needs no lull
         }
 
+        if (!session.State.Policy.Role.CastsInTheField && PassWaits(session) is not null)
+        {
+            return false; // his pass asks for more than a quiet moment, and a fight stopped for one that cannot begin only starts again
+        }
+
         if (!_inPlaceWait.Quiet(_hostiles, _clock))
         {
             return false;
@@ -2638,6 +2643,9 @@ public sealed partial class AutopilotScenario
     public static double QuestSeconds(string key)
     {
         var quest = QuestCatalog.All.FirstOrDefault(q => q.Key == key);
+        if (key == WhisperingBlade.Key) return 7200; // multiple portal trips and material hunts
+        if (key is MageMilestones.Blue or MageMilestones.Yellow or MageMilestones.Oswald or MageMilestones.Bellas) return 7200;
+        if (key == QuestRun.Menhir) return 5400; // ten field trips, return and both openings, with fights
         var timed = quest?.TimedPart?.Seconds ?? 0;
         return quest is { Ladder: not null }
             ? QuestTripSeconds + timed + ((quest.Steps.Count(s => s.Kind == QuestStepKind.HuntUntil) + (quest.Hunt?.HoldBeforeStep is null ? 0 : 1)) * QuestStation.FightExpectedSeconds)
@@ -2987,6 +2995,8 @@ public sealed partial class AutopilotScenario
         if (_options.QuestsByFile && _session is { } climber)
         {
             input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities);
+            input = ScheduleMenhir(input, _options.GroundRules!.Settings);
+            input = WhisperingBlade.Schedule(input, _options.GroundRules.Settings, new SilveranSkills(climber));
         }
 
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);

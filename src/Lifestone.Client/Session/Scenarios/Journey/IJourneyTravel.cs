@@ -89,6 +89,18 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 
     /// <summary>Return a blocked lane to the caller as soon as the plan finds that a body closes it.</summary>
     public bool SkipNpcLaneWait { get; init; }
+
+    /// <summary>A sidestep for a shot must not take the fighter down a different shaft.</summary>
+    public bool WalkOnly { get; init; }
+
+    /// <summary>Additional, offline-checked transitions for this dungeon walk. Live movement still proves each before taking it.</summary>
+    internal IReadOnlyList<PilotLeg> SupplementalLegs { get; init; } = [];
+
+    /// <summary>One exact authored crossing, checked and driven by the ordinary movement runner.</summary>
+    internal PilotLeg? AuthoredCrossing { get; init; }
+
+    /// <summary>The object a quest will work on at this point. It may only come into view along the way.</summary>
+    public (uint Wcid, uint? Guid)? InteractionTarget { get; init; }
 }
 
 /// <summary>
@@ -132,6 +144,9 @@ public interface ITravelLeg : IDisposable
     /// the typed end the hunt's sightless seek reads (M4 P5b fix FA, P5b-R5; never the failure's text). False for every other end and for the legs that do not run.
     /// </summary>
     bool ArrivedWithoutSight => false;
+
+    /// <summary>A jump or drop owns the keys through its landing check. Wait to interrupt the walk.</summary>
+    bool JumpCommitted => false;
 
     /// <summary>Releases the keys and holds the route (a station's interruption); a run only.</summary>
     void Pause();

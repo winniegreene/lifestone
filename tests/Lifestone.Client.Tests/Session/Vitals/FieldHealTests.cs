@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Vitals;
@@ -12,6 +13,7 @@ public sealed class FieldHealTests
     private static readonly Remedy Handy = new(FieldHealRig.Kit, "Handy Healing Kit", true, Remedies.Health, 50, 1, 20);
     private static readonly Remedy Potion = new(FieldHealRig.Drink, "Potion of Healing", false, Remedies.Health, 25, 1, 3);
     private static readonly Remedy Draught = new(FieldHealRig.SmallDrink, "Health Draught", false, Remedies.Health, 10, 1, 2);
+    private static readonly Remedy Tonic = new(FieldHealRig.Tonic, "Stamina Tonic", false, Remedies.Stamina, 60, 1, 2);
 
     private static IncomingRead Hits(double perSecond, double biggest, double every = 2, double since = 0) => new(perSecond, biggest, every, since, 5, true);
 
@@ -48,6 +50,37 @@ public sealed class FieldHealTests
         Assert.True(use == pick.Use?.Name, pick.Words);
         Assert.Equal(pick.StaminaShort, pick.Words.EndsWith("a kit would take the last of his stamina, and his defence with it", StringComparison.Ordinal));
         Assert.Equal(use is null or "Potion of Healing", pick.StaminaShort);
+    }
+
+    /// <summary>
+    /// With 6 stamina this kit takes the last of it. A drink of stamina goes before it and before a drink of health, unless the hits outrun its motion of 2.7 s. The two together then count as the heal.
+    /// </summary>
+    [Theory] // his stamina, the damage a second, whether he is under attack, whether he holds the kit and the drink of health; what he uses
+    [InlineData(6u, 1, true, true, true, "Stamina Tonic")]
+    [InlineData(6u, 1, true, true, false, "Stamina Tonic")]
+    [InlineData(0u, 1, true, true, true, "Stamina Tonic")]
+    [InlineData(6u, 8, true, true, true, "Potion of Healing")]
+    [InlineData(6u, 8, true, true, false, null)]
+    [InlineData(6u, 1, false, true, true, "Handy Healing Kit")]
+    [InlineData(60u, 1, true, true, true, "Handy Healing Kit")]
+    [InlineData(0u, 1, true, false, true, "Potion of Healing")]
+    public void A_drink_of_stamina_goes_before_the_kit_that_waits_for_it(uint stamina, double perSecond, bool attacked, bool kit, bool drink, string? use)
+    {
+        List<Remedy> held = [.. kit ? new[] { Handy } : [], .. drink ? new[] { Potion } : []];
+        var pick = FieldHeal.Choose(held, At(20, 60, Hits(perSecond, 5), stamina) with { KeepsStamina = attacked }, Tonic);
+
+        Assert.True(use == pick.Use?.Name, pick.Words);
+        Assert.Equal(use == "Stamina Tonic", pick.StaminaFirst);
+        if (pick.StaminaFirst)
+        {
+            var rested = FieldHeal.Kit(Handy, At(20, 60, Hits(perSecond, 5)));
+            Assert.Equal((rested.Heal, rested.CastSeconds + RemedyTimes.Drink(CombatModes.Melee).Whole), (pick.Kit.Heal, pick.Kit.CastSeconds));
+            Assert.EndsWith("so a drink of stamina goes before it", pick.Words, StringComparison.Ordinal);
+        }
+
+        var worth = pick.Use is null ? default : pick.StaminaFirst || pick.Use.Value.IsKit ? pick.Kit : pick.Drink; // what the race counts: the kit that comes after the drink of stamina, not that drink
+        Assert.Equal(pick.Use is null ? (0, 0, false) : (HealPick.Sustained(in worth), worth.CastSeconds, true), AutopilotVitalsGuard.Priced(in pick));
+        Assert.False(FieldHeal.Choose(held, At(20, 60, Hits(perSecond, 5), stamina) with { KeepsStamina = attacked, KitFloor = 1.01 }, Tonic).StaminaFirst); // for a kit that fails too often it is not drunk
     }
 
     [Fact]
@@ -138,6 +171,7 @@ public sealed class FieldHealTests
         Assert.Equal((8, 20), (both.Uses, both.From));
         Assert.Equal(((3 * kit.Gift) + (5 * drink.Gift)) / 8, both.Gift, 9);
         Assert.Equal(((3 * kit.Seconds) + (5 * drink.Seconds)) / 8, both.Seconds, 9);
+        Assert.Equal((1, 0, 3 * kit.Gift / (8 * both.Gift)), (kit.KitShare, drink.KitShare, both.KitShare));
         Assert.Equal(default, Stock(r => r));
 
         static HealStock Stock(Func<FieldHealRig, FieldHealRig> holds)

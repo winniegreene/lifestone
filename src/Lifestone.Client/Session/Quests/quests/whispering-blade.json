@@ -1,0 +1,21 @@
+{
+  "key": "whispering-blade",
+  "name": "Whispering Blade",
+  "giver": null,
+  "start": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Resolve the character's next Whispering Blade journey from home",
+      "place": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+      "target": null, "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "QuestRun.WhisperingBlade selects a route by permanent ACE quest flags at departure.",
+      "todo": null
+    }
+  ],
+  "level": { "min": 5, "max": null },
+  "timer_seconds": 0,
+  "done": { "stamp": "PlayerReceivedWhisperingBladeToken", "reply": null, "item": null },
+  "sources": ["ACE World v0.9.296. Each journey saves its own milestone. The chain remains available for weapon exchanges."]
+}

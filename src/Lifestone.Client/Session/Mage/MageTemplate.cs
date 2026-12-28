@@ -235,6 +235,9 @@ public static class MageTemplate
     public static string SkillName(uint id) => id switch
     {
         MeleeDefense => "Melee Defense",
+        Fighter.FighterTemplate.HeavyWeapons => "Heavy Weapons",
+        Fighter.FighterTemplate.Healing => "Healing",
+        Fighter.FighterTemplate.Shield => "Shield",
         ArcaneLore => "Arcane Lore",
         MagicDefense => "Magic Defense",
         ManaConversion => "Mana Conversion",
@@ -248,9 +251,6 @@ public static class MageTemplate
         Salvaging => "Salvaging",
         Alchemy => "Alchemy",
         Lockpick => "Lockpick",
-        Fighter.FighterTemplate.HeavyWeapons => "Heavy Weapons",
-        Fighter.FighterTemplate.Shield => "Shield",
-        Fighter.FighterTemplate.Healing => "Healing",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "TODO(m3-template-credits): a skill the mage template has no name for"),
     };
 
@@ -540,8 +540,8 @@ public static class MageTemplate
     public static IReadOnlyList<uint> ClimberCreditsOnNeed { get; } = [Alchemy];
 
     /// <summary>
-    /// The skills only an ordered quest that names one trains and raises (its <c>needs_skill</c>, at the order's start; docs/autopilot-rules.md, "Lockpick"): Lockpick. The credit order never lists one
-    /// (<see cref="SkillCreditPlan.OrderOf"/>) and the level-up spend never raises one, not even by the every-skill floor (<see cref="SkillFloor.Raises"/>).
+    /// These skills stay outside the default credit and XP plans. An explicit level setting can schedule
+    /// training. Only a quest's <c>needs_skill</c> requests the XP ranks (docs/autopilot-rules.md, "Lockpick").
     /// </summary>
     public static IReadOnlyList<uint> OrderedQuestOnly { get; } = [Lockpick];
 
@@ -565,15 +565,12 @@ public static class MageTemplate
     public static IReadOnlyList<uint> ClimberCreationOrderWithBot { get; } = [LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
 
     /// <summary>
-    /// The skills a War and Life mage's experience may go to, by name: War Magic, Life Magic, Item Enchantment, Mana
-    /// Conversion and Creature Enchantment (the last two from the level-up that trains them: a skill held untrained is
-    /// never raised). What Health, Endurance and the attributes' caps leave goes to her magic skills. No other skill is
-    /// ever raised for the ladder's character, whatever a plan lists (<see cref="XpSpendRule"/> checks each raise
-    /// against <see cref="OnClimberList"/>): the allocation of 2026-11-11 gave Jump 18 ranks and Magic Defense 14
-    /// because the pool of the older splits holds every skill the heritage trains at creation
-    /// (<see cref="CreationTrained"/>). Why each of those is left out: <see cref="MageShares.Climber"/>.
+    /// The four schools and Mana Conversion used to value magic upgrades.
     /// </summary>
-    public static IReadOnlyList<uint> ClimberSpendSkills { get; } = [WarMagic, LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
+    public static IReadOnlyList<uint> ClimberMagicSkills { get; } = [WarMagic, LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
+
+    /// <summary>Skills eligible for ordinary XP shares once trained. The two defenses share the enchantment budget.</summary>
+    public static IReadOnlyList<uint> ClimberSpendSkills { get; } = [.. ClimberMagicSkills, MeleeDefense, MagicDefense];
 
     /// <summary>
     /// True for a stat the ladder's character's experience may go to: the skills of <see cref="ClimberSpendSkills"/>;

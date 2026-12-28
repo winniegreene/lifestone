@@ -170,6 +170,7 @@ public sealed partial class FightScenario
         _ = OnlyACasterDoes(session, "the bolt and its pick, the vulnerability before it, the mana and the stamina dance, the finishing drain, a second bolt in flight");
         (_damageMark, _killMark, _targetKillMark) = (_tally.DamageLinesDealt, _tally.Kills, _tally.TargetKills);
         (_phase, _swingStage, _swingReadyAt) = (Phase.Swing, SwingStage.Ready, clock);
+        SayTakenOn(_target);
         NewApproach();
         return SwingReady(session, clock, in here);
     }
@@ -411,6 +412,14 @@ public sealed partial class FightScenario
         {
             _log.Info(LogCategory, $"swing: the walk to 0x{_target:X8} is dropped: {NameOfTarget(session, other)} 0x{other:X8} attacks him and stands in reach");
             return LeaveTarget();
+        }
+
+        if (!_attackers.Exists(a => a.Guid == _target) && LeavesAlone(session, _target))
+        {
+            _log.Info(LogCategory, $"swing: the walk to 0x{_target:X8} is dropped: with what stands there now it is more than he takes on");
+            var left = LeaveTarget();
+            _target = 0; // the next choice asks the rule of every creature but the target he has
+            return left;
         }
 
         var metres = at.ToGlobal().DistanceTo(here.ToGlobal());

@@ -305,8 +305,10 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("Left Crater Caves: too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true, inGround: true)).Story);
         Assert.Equal("Went home: the next stone's cave cannot be reached from here: home first.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome) with { NextStoneFromHome = true }).Story);
         Assert.Equal("Left Crater Caves: to sell and bank first, then the quest Nen Ai's Errand.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, inGround: true) with { ErrandAfterHome = "the quest Nen Ai's Errand" }).Story); // an errand called on the ground waits for her visit at home
+        Assert.Equal("To sell first, then the quest Nen Ai's Errand.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, inGround: true) with { ErrandAfterHome = "the quest Nen Ai's Errand", NoBank = true }).Why);
         Assert.Equal("Too dangerous to stay.", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome, retreating: true) with { ErrandAfterHome = "the quest Nen Ai's Errand" }).Why); // a retreat's reason comes first
         Assert.Equal("In town before heading out: she sells and banks first, then the quest Nen Ai's Errand.", AutopilotPlain.TownStopFirst("the quest Nen Ai's Errand")); // an errand called at home before her stop there
+        Assert.Equal("In town before heading out: she sells first, then the quest Nen Ai's Errand.", AutopilotPlain.TownStopFirst("the quest Nen Ai's Errand", banks: false));
         Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.TownStopFirst("the quest Nen Ai's Errand")));
         var tapers = Order(new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, new StockLine(0x1234, "Prismatic Taper", 500, 300, 50), 2, 300, 0, 0));
         Assert.Equal("Left Crater Caves: low on Prismatic Tapers (2 left).", AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RungChange, direction: "home", retreating: true, order: tapers, inGround: true, supplies: true)).Story); // a quest's fight left for its trip
@@ -389,6 +391,10 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("Two stones buy a Writ of Refuge, and writs buy the villa and its first rent: 4 of 7 writs held.", villa.Why);
         Assert.Equal("Quest: The Minor Smoldering Stone. " + villa.Why, villa.Story);
         Assert.Equal("A quest for levels 75 to 125, done once on the way up.", AutopilotPlain.QuestWhy(Reasons[0]));
+        Assert.Equal("A quest for levels 1 to 275, done again every 6 days.", AutopilotPlain.QuestWhy(AutopilotScenario.LadderReason(QuestCatalog.Get("monroe-stipend"))));
+        Assert.Equal("A quest for levels 80 to 275, done again whenever she can.", AutopilotPlain.QuestWhy(AutopilotScenario.LadderReason(QuestCatalog.Get("diamond-heart-trade"))));
+        Assert.Equal("A quest for her level, done again every 20 hours.", AutopilotPlain.QuestWhy(new QuestReason(QuestPurpose.Ladder, AgainSeconds: 72000)));
+        Assert.Equal("A quest for her level, done again every day.", AutopilotPlain.QuestWhy(new QuestReason(QuestPurpose.Ladder, AgainSeconds: 86400)));
         Assert.Equal("To hand in a finished kill task.", AutopilotPlain.QuestWhy(Reasons[3]));
         Assert.Equal("To take a kill task.", AutopilotPlain.QuestWhy(Reasons[4]));
 
