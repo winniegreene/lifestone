@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -157,6 +158,42 @@ public sealed partial class ResupplyStationTests
         var on = Assert.Single(shields, trip.Wears);
         Assert.All(shields, s => Assert.Equal(s != on, trip.Sold(s)));
         Assert.Equal(["Academy Dirk", on.Name], trip.Hands);
+    }
+
+    /// <summary>
+    /// What becomes of a weapon or a shield he finds at levels 10, 20, 30, 40 and 60, with his dirk and his round shield on. W: the loot takes it and the trip puts it in his hand. -: left on the corpse, and the trip would sell it. The
+    /// mace hits as hard as the sword and casts more, but he is a swordsman.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> HisHandsVerdicts = new Dictionary<string, string>
+    {
+        [LootRows.FlamingTakuba.Name] = "WWWWW",
+        [LootRows.Mace.Name] = "-----",
+        [LootRows.KiteShield.Name] = "WWWWW",
+        [LootRows.MajorRoundShield.Name] = "WWWWW",
+        [LootRows.Buckler.Name] = "WWWWW",
+        [LootRows.PlainKiteShield.Name] = "-----",
+    };
+
+    [RequiresDatsFact]
+    public void Each_caller_judges_a_found_weapon_or_shield_by_what_his_hands_need()
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        string Verdict(int level, HandItem piece)
+        {
+            var trip = new GearTrip(world, level);
+            var found = trip.Finds(piece);
+            trip.Runs();
+            return (found, trip.Wears(piece), trip.StillHeld.Any(), trip.Sold(piece)) switch
+            {
+                (true, true, true, false) => "W",
+                (false, false, false, true) => "-",
+                var other => other.ToString(),
+            };
+        }
+
+        HandItem[] pieces = [LootRows.FlamingTakuba, LootRows.Mace, LootRows.KiteShield, LootRows.MajorRoundShield, LootRows.Buckler, LootRows.PlainKiteShield];
+        Assert.Equal(HisHandsVerdicts, pieces.ToDictionary(p => p.Name, p => string.Concat(new[] { 10, 20, 30, 40, 60 }.Select(level => Verdict(level, p)))));
     }
 
     /// <summary>
@@ -447,6 +484,7 @@ public sealed partial class ResupplyStationTests
             }
 
             Read(_hands.Give(HandItem.AcademyWand));
+            WeaponWorth.For(State).Expect(_home.Ground, world.Dats, world.Skills); // as the autopilot's each step does
             _desk = OutfitScoreDesk.For(State);
             if (!rated)
             {

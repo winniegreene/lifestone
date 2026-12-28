@@ -67,6 +67,19 @@ internal static class LootRows
         Floats = new Dictionary<uint, double> { [22] = 0.5, [29] = 1.03, [62] = 1.02 },
     };
 
+    /// <summary>2147487857, as the shard held it: Blood Drinker III and Swift Killer I on its wielder, for a Heavy Weapons of 118.</summary>
+    public static readonly HandItem Mace = new("Mace", 331, 0x1, EquipMask.MeleeWeapon, 665, 13, 40, 44)
+    {
+        DamageType = 0x4,
+        Value = 870,
+        Spells = [1613, 1623],
+        Ints = new Dictionary<uint, int> { [47] = 4, [107] = 267, [108] = 267, [109] = 39, [115] = 118, [176] = 44, [353] = 4 },
+        Floats = new Dictionary<uint, double> { [22] = 0.37, [29] = 1.02, [62] = 1.01 },
+    };
+
+    /// <summary>2147500157, a plain one.</summary>
+    public static readonly HandItem PlainKiteShield = Piece("Plain Kite Shield", 91, Armour, 0x200000, 0, 690, 120, 20, [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1f, 1f, 0.6f], lore: 0);
+
     public static readonly IReadOnlyList<HandItem> All =
     [
         Hauberk, ShirtOfMail, Bracers, AncientGauntlets, PlateGauntlets, StuddedBoots, LeatherBoots, Helm, PoetsShirt, ProwessRing, ManaBangle, ManaNecklace, QuicknessRing,
