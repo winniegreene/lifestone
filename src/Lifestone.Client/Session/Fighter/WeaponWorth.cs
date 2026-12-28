@@ -38,10 +38,13 @@ internal sealed class WeaponWorth
         return PerSession.GetValue(state, static s => new WeaponWorth(s));
     }
 
+    /// <summary>The tables the figures are worked out from. With them alone one creature and any named ground can be asked for, whether he has fought yet or not; the ground that counts stays.</summary>
+    public void Read(DatSet? dats, SkillTableData? skills) => (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
+
     /// <summary>The ground whose targets count from here on. One the bestiary does not know in full counts for nothing.</summary>
     public void On(HuntingGround ground, DatSet? dats, SkillTableData? skills)
     {
-        (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
+        Read(dats, skills);
         _types = SelfEquipJudge.DamageTypesOf(ground) ?? EveryType;
         _kinds = KindsOf(ground);
     }

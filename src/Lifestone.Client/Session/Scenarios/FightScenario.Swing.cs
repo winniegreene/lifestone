@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -46,6 +47,9 @@ public sealed partial class FightScenario
 
         /// <summary>The server did not answer: peace and the stance again, which end an attack on its side.</summary>
         Freeing,
+
+        /// <summary>A weapon of the packs goes into the hand, for nothing there hurts the target.</summary>
+        Arming,
     }
 
     /// <summary>A creature he does not go to for now.</summary>
@@ -66,6 +70,8 @@ public sealed partial class FightScenario
     private bool _swingCounted = true;
     private double _swingReadyAt = double.NaN;
     private ActionHandle? _swingFree;
+    private WeaponExchange? _exchange;
+    private bool _handsJudged;
     private int _approaches;
     private readonly HashSet<uint> _farRound = []; // what the pick leaves to the tour now
     private readonly HashSet<uint> _farRoundSeen = []; // each named once
@@ -77,6 +83,8 @@ public sealed partial class FightScenario
 
     /// <summary>What <see cref="SwingChoice"/> answered at the last choice for the creature he swings at, or null while he swings at none: then nothing says how many swings are left, and what a swing takes is the least.</summary>
     internal SwingAnswer? SwingNow { get; private set; }
+
+    private WeaponExchange Exchange => _exchange ??= new WeaponExchange(_log, LogCategory);
 
     private static bool Swings(IGameSessionView session) => session.State.Policy.Role.Attack == RoleAttack.Swing;
 
@@ -96,6 +104,30 @@ public sealed partial class FightScenario
         return true;
     }
 
+    /// <summary>
+    /// Before the first stance the weapon his hands choose for this ground's creatures goes into the hand, unless he is attacked already: one that hurts what attacks him does until the next quiet, and one that does not is exchanged at the
+    /// first swing (<see cref="SwingStage.Arming"/>). True while the exchange runs.
+    /// </summary>
+    private bool HandsForTheGround(IGameSessionView session, double clock)
+    {
+        if (!Swings(session))
+        {
+            return false;
+        }
+
+        if (!_handsJudged)
+        {
+            _handsJudged = true;
+            WeaponWorth.For(session.State).On(_ground, session.Dats, session.SkillTable);
+            if (RoleHands.BetterInPack(session.State) is { } better && AttackerNow(session, clock) is null)
+            {
+                _ = Exchange.Begin(session.State, better, "hands", $"before the first fight at {_ground.Name}", AutopilotPlain.WeaponForGround(better.Name, _ground.Name));
+            }
+        }
+
+        return Exchange.Step(session, clock);
+    }
+
     private ScenarioStatus BeginSwinging(IGameSessionView session, double clock)
     {
         _level = -1; // no bolt is in hand
@@ -103,7 +135,6 @@ public sealed partial class FightScenario
         (_refreshArmed, _leaveHorizon) = (false, double.NaN); // asked for before the first step, when the role was not read yet
         (_swingSide, _hand) = (new SwingSide(session.Dats, _log), new SwingHand(_log, LogCategory));
         _swing = new SwingRun(session, _log);
-        WeaponWorth.For(session.State).On(_ground, session.Dats, session.SkillTable);
         return Begun(session, clock, string.Create(CultureInfo.InvariantCulture, $"the fight begins: {session.State.Policy.Role.Title} swings at what stands within {SwingReach.StickyMetres:0.#} m of him with a clear line, and walks to what he sees within {_range:0.#} m"));
     }
 
@@ -185,6 +216,11 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
+        if (_swingStage == SwingStage.Arming)
+        {
+            return ArmingStep(session, clock);
+        }
+
         var saving = EmergencyStep(session, clock, in here);
         if (_swingStage == SwingStage.Swinging)
         {
@@ -260,6 +296,13 @@ public sealed partial class FightScenario
         var answer = _swingSide!.Now(session, wcid, clock);
         if (answer is { IsCeiling: false, Choice.DamagePerSecond: <= 0 })
         {
+            if (RoleHands.InPackAgainst(session, wcid) is { } better
+                && Exchange.Begin(session.State, better, "hands", $"for {it.Weenie.Name}, which nothing in them hurts", AutopilotPlain.WeaponForCreature(better.Name, it.Weenie.Name), wcid))
+            {
+                _swingStage = SwingStage.Arming;
+                return ArmingStep(session, clock);
+            }
+
             return LeaveAlone(session, clock, _target, "no swing of his hurts it");
         }
 
@@ -326,6 +369,18 @@ public sealed partial class FightScenario
 
         _swingFree = null;
         AskFightStance(session, clock, "after peace, which ended the attack the server did not answer");
+        return LeaveTarget();
+    }
+
+    /// <summary>Nothing cuts the exchange, an emergency neither: in the middle of it a hand is empty. It bounds itself (<see cref="HandsRun.MaxSeconds"/>).</summary>
+    private ScenarioStatus ArmingStep(IGameSessionView session, double clock)
+    {
+        if (Exchange.Step(session, clock))
+        {
+            return ScenarioStatus.Running;
+        }
+
+        AskFightStance(session, clock, "after the exchange of his weapon, which is made in peace");
         return LeaveTarget();
     }
 

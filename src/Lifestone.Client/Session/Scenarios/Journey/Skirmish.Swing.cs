@@ -21,6 +21,7 @@ internal sealed partial class Skirmish
 
     private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
     private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
+    private readonly WeaponExchange _exchange = new(host.Context.Log, FightScenario.LogCategory);
     private SwingSide? _swingSide;
     private SwingPatience _patience = new();
     private (uint Guid, string Name)? _fell;
@@ -176,6 +177,17 @@ internal sealed partial class Skirmish
         var answer = _swingSide!.Now(S, wcid, S.Clock.Now);
         if (answer is { IsCeiling: false, Choice.DamagePerSecond: <= 0 })
         {
+            if (RoleHands.InPackAgainst(S, wcid) is { } better
+                && _exchange.Begin(S.State, better, "fight-back: hands", $"for '{name}', which nothing in them hurts", AutopilotPlain.WeaponForCreature(better.Name, name), wcid))
+            {
+                while (_exchange.Step(S, S.Clock.Now))
+                {
+                    yield return null;
+                }
+
+                yield break; // made in peace: the next turn asks for the stance
+            }
+
             const string Harmless = "no swing of his hurts it";
             host.Leave(guid, name, forRange: false, "given up: " + Harmless, double.PositiveInfinity);
             Log($"fight-back: '{name}' 0x{guid:X8}: {Harmless}: left; the walk goes on (its hits are still read by the safety lines; {host.LastAttackWord()})");

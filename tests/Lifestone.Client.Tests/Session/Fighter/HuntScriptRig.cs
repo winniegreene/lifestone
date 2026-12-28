@@ -680,6 +680,8 @@ internal sealed partial class HuntScriptRig : IDisposable
             case GameActionTypes.PutItemInContainer when _corpses.Values.Any(c => c.Items.Any(i => i.Guid == first)):
                 At(0.05, () => PickUp(first, second, third));
                 break;
+            case GameActionTypes.PutItemInContainer or GameActionTypes.GetAndWieldItem when Exchange(type, first, second):
+                break;
             default:
                 break;
         }

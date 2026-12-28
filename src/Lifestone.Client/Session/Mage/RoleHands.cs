@@ -182,7 +182,8 @@ public static class RoleHands
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
-    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
+    /// <param name="against">The creature class the weapon is chosen for, or 0: the creatures of the ground.</param>
+    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused, uint against = 0) => Choose(state, refused, pins: true, against);
 
     /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, else the shield, or null: also while the hand holds no weapon, which another step fills.</summary>
     /// <param name="state">The read model.</param>
@@ -195,6 +196,26 @@ public static class RoleHands
 
         var pick = Pick(state, NoneRefused);
         return new[] { pick.Weapon, pick.Shield }.FirstOrDefault(c => c is not null && !InHand(state, c.Guid));
+    }
+
+    /// <summary>
+    /// The weapon of the packs for a creature of class <paramref name="wcid"/> that nothing in the hand can hurt: the one that fells it soonest, or null when none there is known to. It is taken with the creature on him, for no quiet comes
+    /// while it lives.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="wcid">The creature's class.</param>
+    internal static GearCandidate? InPackAgainst(IGameSessionView session, uint wcid)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state = session.State;
+        if (!TakesFound(state) || !Armed(state))
+        {
+            return null;
+        }
+
+        var worth = WeaponWorth.For(state);
+        worth.Read(session.Dats, session.SkillTable);
+        return Pick(state, NoneRefused, wcid).Weapon is { } weapon && !InHand(state, weapon.Guid) && worth.SecondsAKill(weapon, wcid) is < double.PositiveInfinity ? weapon : null;
     }
 
     private static bool TakesFound(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing && state.Policy.Swings.TakesFoundWeapons;
@@ -345,7 +366,7 @@ public static class RoleHands
         }
     }
 
-    private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins)
+    private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins, uint against = 0)
     {
         var skills = new HandsSkills(state.Self.Qualities);
         if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
@@ -357,7 +378,7 @@ public static class RoleHands
         var skill = state.Policy.Role.WeaponSkill;
         var candidates = Candidates(state);
         var weapons = candidates.Where(c => IsWeapon(c) && MayBeOf(c, skill)).ToList();
-        var worth = new WeaponScale(state, weapons, quickness);
+        var worth = new WeaponScale(state, weapons, quickness, against);
         var weapon = Best(
             weapons,
             string.Create(CultureInfo.InvariantCulture, $"no one-handed weapon of skill {skill} is held"),
@@ -438,15 +459,17 @@ public static class RoleHands
     {
         private readonly Dictionary<uint, (WeaponJudge Judge, double? Seconds)> _read = [];
         private readonly bool _byGround;
+        private readonly string _where;
 
-        public WeaponScale(GameState state, IEnumerable<GearCandidate> weapons, int quickness)
+        public WeaponScale(GameState state, IEnumerable<GearCandidate> weapons, int quickness, uint against = 0)
         {
+            _where = against == 0 ? "a kill here" : "a kill of it";
             var (here, auras) = (WeaponWorth.For(state), WeaponAuras.Of(state));
             foreach (var c in weapons)
             {
                 if (c.Appraisal is { IsNotFound: false } a && WeaponJudge.Of(a, InHand(state, c.Guid), auras, quickness) is { } judge)
                 {
-                    _read[c.Guid] = (judge, here.SecondsAKill(c));
+                    _read[c.Guid] = (judge, against == 0 ? here.SecondsAKill(c) : here.SecondsAKill(c, against));
                 }
             }
 
@@ -456,7 +479,7 @@ public static class RoleHands
         /// <summary>More is better; null for one that is not read.</summary>
         public (double Score, string Text)? Of(GearCandidate c) =>
             !_read.TryGetValue(c.Guid, out var read) ? null
-            : _byGround ? (1 / read.Seconds!.Value, string.Create(CultureInfo.InvariantCulture, $"a kill here in {read.Seconds.Value:0.0} s; {read.Judge}"))
+            : _byGround ? (1 / read.Seconds!.Value, string.Create(CultureInfo.InvariantCulture, $"{_where} in {read.Seconds.Value:0.0} s; {read.Judge}"))
             : (read.Judge.Score, read.Judge.ToString());
     }
 
