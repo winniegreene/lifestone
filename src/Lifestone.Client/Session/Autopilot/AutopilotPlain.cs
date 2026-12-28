@@ -166,7 +166,9 @@ public enum QuestPurpose
 /// <param name="BandFrom">For a ladder quest: the first level of its band.</param>
 /// <param name="BandBefore">For a ladder quest: the level its band ends before.</param>
 /// <param name="Early">For a ladder quest: taken one level under its band, before the walk out, because the quest's own levels admit her.</param>
-public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false)
+/// <param name="GemSkill">For the gem that specializes a skill: the skill's name.</param>
+/// <param name="GemCredits">For that gem: the skill credits it costs, which she has.</param>
+public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = false, int WritsHeld = 0, int WritsWanted = 0, string? WritGoal = null, int BandFrom = 0, int BandBefore = 0, bool Early = false, string? GemSkill = null, int GemCredits = 0)
 {
     /// <summary>A reason that names its purpose only.</summary>
     /// <param name="purpose">Who called it.</param>
@@ -633,6 +635,7 @@ public static partial class AutopilotPlain
         return reason.Purpose switch
         {
             QuestPurpose.VillaWrit => string.Create(c, $"Two stones buy a Writ of Refuge, and writs buy {WritGoal(reason.WritGoal)}: {reason.WritsHeld} of {reason.WritsWanted} writs held."),
+            QuestPurpose.Ladder when reason.GemSkill is { } skill => HasCreditsFor(skill, reason.GemCredits),
             QuestPurpose.Ladder when reason.Early && reason.BandFrom > 0 => string.Create(c, $"To save a walk: it opens at level {reason.BandFrom}, her next, and she can already take it, so she does it before heading out."),
             QuestPurpose.Ladder when reason.BandFrom > 0 && reason.BandBefore > reason.BandFrom => string.Create(c, $"A quest for levels {reason.BandFrom} to {reason.BandBefore - 1}, done once on the way up."),
             QuestPurpose.Ladder => "A quest for her level, done once on the way up.",
@@ -903,6 +906,53 @@ public static partial class AutopilotPlain
     /// <param name="experience">The experience back.</param>
     public static string SkillDowngraded(string skill, string now, int credits, long experience) =>
         string.Create(CultureInfo.InvariantCulture, $"{skill} is {now} now: {credits} skill {(credits == 1 ? "credit" : "credits")} and {experience:N0} experience back.");
+
+    /// <summary>She goes for the gem that specializes a skill, since she has what it costs.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    /// <param name="place">Where its warden stands.</param>
+    public static string SpecializesSkill(string skill, int credits, string place) => $"{HasCreditsFor(skill, credits)[..^1]}: going to its warden at {place} for the gem.";
+
+    /// <summary>She has the gem that specializes a skill from a run that was cut: no walk to the warden.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string UsesHeldGem(string skill) => $"She already carries the gem that specializes {skill}: using it.";
+
+    /// <summary>A skill is specialized, with its base value before and after.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="before">Its base value before.</param>
+    /// <param name="after">Its base value after.</param>
+    public static string SkillSpecialized(string skill, uint before, uint after) => string.Create(CultureInfo.InvariantCulture, $"{skill} is specialized now: {before} before, {after} now.");
+
+    /// <summary>A specialization refused: it is done.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SpecializedAlready(string skill) => $"{skill} is specialized already.";
+
+    /// <summary>A specialization refused: she has too few skill credits.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    /// <param name="held">The skill credits she has.</param>
+    public static string SpecializingCostsMore(string skill, int credits, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"Specializing {skill} costs {credits} skill {(credits == 1 ? "credit" : "credits")}, and she has {held}.");
+
+    /// <summary>A specialization refused by the game: too few skill credits.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SpecializingRefusedCredits(string skill) => $"She has too few skill credits to specialize {skill}.";
+
+    /// <summary>A specialization refused: the game allows no more specialized skills.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string TooManySpecialized(string skill) => $"{skill} can't be specialized: she has as many specialized skills as the game allows.";
+
+    /// <summary>The trips to a skill's warden are given up: the climb goes on with the skill as it is.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="trips">The trips made for it.</param>
+    public static string GoesOnUnspecialized(string skill, int trips) =>
+        string.Create(CultureInfo.InvariantCulture, $"Could not specialize {skill}{(trips > 1 ? $" in {trips} trips" : string.Empty)}: going on without it.");
+
+    /// <summary>Why she goes to a warden: she has the skill credits that specializing the skill costs.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="credits">The skill credits it costs.</param>
+    public static string HasCreditsFor(string skill, int credits) =>
+        string.Create(CultureInfo.InvariantCulture, $"She has the {credits} skill {(credits == 1 ? "credit" : "credits")} that specializing {skill} costs.");
 
     /// <summary>A downgrade refused: the skill is not trained.</summary>
     /// <param name="skill">The skill's name.</param>

@@ -10,7 +10,14 @@ namespace Lifestone.Client.Session.Quests;
 /// <param name="Gem">The Gem of Forgetfulness the warden gives.</param>
 /// <param name="Source">Where the warden and the gem come from.</param>
 /// <param name="Way">The way into the temple and to the warden.</param>
-public sealed record QuestDowngrade(uint Skill, string Name, QuestThing Gem, string Source, DowngradeWay Way);
+public sealed record QuestDowngrade(uint Skill, string Name, QuestThing Gem, string Source, DowngradeWay Way) : QuestSkillGem(Skill, Name, Gem, Source)
+{
+    /// <inheritdoc/>
+    public override string Question => DowngradeSkills.Question(Name);
+
+    /// <inheritdoc/>
+    public override string Word => "downgrade";
+}
 
 /// <summary>One herb the Guardian may ask for: the essence his line names and the herb it is (his category 23 line and the stamp it sets, his category 6 Give of the herb asking that stamp).</summary>
 /// <param name="Essence">The word his line names: "Bring me the essence of Yanoi".</param>
@@ -171,20 +178,23 @@ public static class DowngradeSkills
         using var stream = typeof(DowngradeSkills).Assembly.GetManifestResourceStream(resource) ?? throw new InvalidOperationException($"the downgrade table {resource} is not embedded (Lifestone.Client.csproj)");
         using var doc = JsonDocument.Parse(stream);
         var root = doc.RootElement;
-        var rows = new List<DowngradeRow>();
-        foreach (var s in root.GetProperty("skills").EnumerateArray())
-        {
-            var w = s.GetProperty("warden");
-            var g = s.GetProperty("gem");
-            var p = w.GetProperty("point").EnumerateArray().Select(v => (float)v.GetDouble()).ToArray();
-            var cell = uint.Parse(w.GetProperty("cell").GetString()!.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
-            var warden = new QuestThing(w.GetProperty("wcid").GetUInt32(), w.GetProperty("name").GetString()!);
-            rows.Add(new DowngradeRow(s.GetProperty("skill").GetUInt32(), warden, new QuestPlace(cell, new Vector3(p[0], p[1], p[2]), "beside the " + warden.Name), new QuestThing(g.GetProperty("wcid").GetUInt32(), g.GetProperty("name").GetString()!)));
-        }
-
+        var rows = WardenRows(root, static (skill, warden, at, gem) => new DowngradeRow(skill, warden, at, gem));
         var temple = root.GetProperty("temple").GetProperty("name").GetString()!;
-        return (rows.AsReadOnly(), root.GetProperty("source").GetString()!, root.GetProperty("offer").GetString()!, root.GetProperty("wait").GetString()!, temple, WayOf(root.GetProperty("way"), temple));
+        return (rows, root.GetProperty("source").GetString()!, root.GetProperty("offer").GetString()!, root.GetProperty("wait").GetString()!, temple, WayOf(root.GetProperty("way"), temple));
     }
+
+    /// <summary>The wardens of a table's <c>skills</c>, each with the place he stands at and the gem he gives.</summary>
+    /// <typeparam name="T">The table's row.</typeparam>
+    /// <param name="root">The table.</param>
+    /// <param name="row">A row from its skill, warden, place and gem.</param>
+    internal static IReadOnlyList<T> WardenRows<T>(JsonElement root, Func<uint, QuestThing, QuestPlace, QuestThing, T> row) =>
+    [
+        .. root.GetProperty("skills").EnumerateArray().Select(s =>
+        {
+            var warden = ThingOf(s.GetProperty("warden"));
+            return row(s.GetProperty("skill").GetUInt32(), warden, PlaceOf(s.GetProperty("warden"), "beside the " + warden.Name), ThingOf(s.GetProperty("gem")));
+        }),
+    ];
 
     private static uint Hex(JsonElement e) => uint.Parse(e.GetString()!.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
 

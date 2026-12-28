@@ -94,7 +94,7 @@ public static class QuestCatalog
 
     private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut);
 
-    /// <summary>The quest of <paramref name="key"/>.</summary>
+    /// <summary>The quest of <paramref name="key"/>: one of <see cref="All"/>, or an errand of the credit plan's (<see cref="SpecializeSkills.Find"/>).</summary>
     /// <param name="key">The quest's key (its file name without <c>.json</c>).</param>
     /// <exception cref="KeyNotFoundException">No quest has the key.</exception>
     public static Quest Get(string key)
@@ -105,6 +105,11 @@ public static class QuestCatalog
             {
                 return q;
             }
+        }
+
+        if (SpecializeSkills.Find(key) is { } errand)
+        {
+            return errand;
         }
 
         throw new KeyNotFoundException($"no quest file '{key}' (known: {string.Join(", ", All.Select(q => q.Key))})");
