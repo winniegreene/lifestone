@@ -48,7 +48,7 @@ public sealed class Give : IErrandKind
     /// <summary>The first catalog give step of NPC <paramref name="target"/> and item <paramref name="item"/>, or null.</summary>
     internal static (Quest Quest, QuestStep Step)? Paired(uint target, uint item)
     {
-        foreach (var quest in QuestCatalog.Cited)
+        foreach (var quest in QuestCatalog.AllCited)
         {
             foreach (var step in quest.Steps)
             {

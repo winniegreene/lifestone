@@ -167,8 +167,7 @@ public sealed partial class AutopilotScenario
     /// field leaves for it: the others renew their lines between the kills (<see cref="KeepsItsLines"/>).
     /// </summary>
     private bool SubFightRoundDue(IGameSessionView session) =>
-        !session.State.Policy.Role.CastsInTheField && BuffBotTripWanted(session) && !_tripLoop.Holding(TripLoopKills())
-        && (!TripWaitsForLull("the buff bot's trip", buffBot: true) || BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds);
+        !session.State.Policy.Role.CastsInTheField && BuffBotTripWanted(session) && !_tripLoop.Holding(TripLoopKills()) && BotTripMayGo(out _);
 
     /// <summary>The fight is left for the trip just called: it is made at home before the quest is called again.</summary>
     private ScenarioStatus SubFightLeaveForTrip(IGameSessionView session, string due, string why, bool forced)

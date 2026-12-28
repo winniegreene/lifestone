@@ -74,7 +74,7 @@ public static class QuestCatalog
     private static readonly Lazy<IReadOnlyList<Quest>> InCitedOrder = new(() => [.. All.OrderBy(q => q.SharesSteps)]);
 
     /// <summary><see cref="All"/> for a line that cites a quest file: a file that shares another's steps (<c>steps_of</c>) comes after the rest, so what two files share is cited where it is written.</summary>
-    public static IReadOnlyList<Quest> Cited => InCitedOrder.Value;
+    public static IReadOnlyList<Quest> AllCited => InCitedOrder.Value;
 
     /// <summary>The quests a character of <paramref name="role"/> is given (<see cref="QuestOffer"/>), in <see cref="All"/>'s order.</summary>
     public static IReadOnlyList<Quest> For(CharacterRole role) => ListOf(role).Offered;

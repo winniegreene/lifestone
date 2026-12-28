@@ -118,15 +118,19 @@ public sealed partial class AutopilotScenario
     /// True when the bot's trip goes now: in a lull, as every trip; or, with no lull and a line under <see cref="BuffBotRule.TripUrgentUnderSeconds"/>, by the urgent recall (<see cref="TripUrgent"/>: Lifestone Recall with the
     /// hostiles on her, when it is payable; the trip then runs from home, forced, and its stop at the bot renews the hour). The wait and the urgent leaving are each logged by name.
     /// </summary>
-    private bool BuffBotTripGoes(IGameSessionView session)
-    {
-        if (!TripWaitsForLull("the buff bot's trip", buffBot: true))
-        {
-            return true;
-        }
+    private bool BuffBotTripGoes(IGameSessionView session) =>
+        BotTripMayGo(out var urgent)
+            && (!urgent || TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {BotTripLeastNow:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)")));
 
-        return BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds
-            && TripUrgent(session, string.Create(CultureInfo.InvariantCulture, $"the buff bot's lines lapse in {BotTripLeastNow:0} s (under {BuffBotRule.TripUrgentUnderSeconds:0}) and no lull came (m6-buffbot-trip-urgent)"));
+    /// <summary>
+    /// The one place a fight asks whether it is left for the bot's round, the ground's (<see cref="BuffBotTripGoes"/>) and an errand's hunt (<see cref="SubFightRoundDue"/>): in a lull; or with none, once a line is under
+    /// <see cref="BuffBotRule.TripUrgentUnderSeconds"/>.
+    /// </summary>
+    private bool BotTripMayGo(out bool urgent)
+    {
+        var waits = TripWaitsForLull("the buff bot's trip", buffBot: true);
+        urgent = waits && BotTripLeastNow < BuffBotRule.TripUrgentUnderSeconds;
+        return !waits || urgent;
     }
 
     /// <summary>The trigger the bot's hour last held, so the hold is logged once a trigger (M6 audit, <see cref="BotHourHolds"/>).</summary>
