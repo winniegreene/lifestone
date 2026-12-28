@@ -92,6 +92,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
     /// <summary>
     /// The bot's round near its end. In town a hunt outlasts what is under the re-buff margin, so he is rated without it, and on nothing the Lodge is no hunt for him at this level. In the Lodge it serves him to the margin at which a
     /// fight recasts without a lull. One line by his own hand counts past its end, since his mana renews it. A whole round by his own hand does not, however long it lasts: every line of it ends within the hunt, and his pool pays for one.
+    /// Nobody renews another's round for one who <paramref name="asks"/> no bot, so in town it has to last until he is home again.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(true, 60, "the bot's", false)]
@@ -102,9 +103,12 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
     [InlineData(false, 20, "the bot's", false)]
     [InlineData(false, 60, "his", true)]
     [InlineData(false, 20, "his", false)]
-    public void A_round_about_to_end_is_no_part_of_his_pick(bool atHome, double left, string whose, bool hunts)
+    [InlineData(true, 400, "the bot's", false, false)]
+    [InlineData(true, 2800, "the bot's", true, false)]
+    [InlineData(false, 400, "the bot's", true, false)]
+    public void A_round_about_to_end_is_no_part_of_his_pick(bool atHome, double left, string whose, bool hunts, bool asks = true)
     {
-        var his = new Selection(fixture.Dats, output, atHome);
+        var his = new Selection(fixture.Dats, output, atHome, asks);
         his.Ticks(5);
         var before = his.Hunt!;
         Assert.NotEmpty(before);
@@ -113,7 +117,7 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         his.Ticks(5);
         Assert.Equal(2, his.Passes);
         Assert.Equal(hunts ? before : null, his.Hunt);
-        Assert.Equal(hunts ? 0 : 1, his.Lines.Count(l => l.Contains(string.Create(CultureInfo.InvariantCulture, $"are another's and end within {(atHome ? 300 : 30)} s: this pick counts none of them"), StringComparison.Ordinal)));
+        Assert.Equal(hunts ? 0 : 1, his.Lines.Count(l => l.Contains(string.Create(CultureInfo.InvariantCulture, $"are another's and end within {(!atHome ? 30 : asks ? 300 : 2700)} s: this pick counts none of them"), StringComparison.Ordinal)));
     }
 
     /// <summary>Nothing on him changes but the time the round has left: he is rated again when it comes under the margin, and leaves while it still stands.</summary>
@@ -173,13 +177,13 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         private readonly LiveHuntSelection _selection;
         private readonly View _view;
 
-        public Selection(DatSet dats, ITestOutputHelper output, bool atHome = false, string setting = "")
+        public Selection(DatSet dats, ITestOutputHelper output, bool atHome = false, bool asks = true, string setting = "")
         {
             _output = output;
             var world = new AutopilotRig.ApWorld(Lodge, output, atHome: atHome);
             var settings = AutopilotSettingsFile.Parse($"[Settings]\nplays_as = fighter\n{setting}\n[Grounds]\n{string.Join('\n', GroundCatalog.All.Select(g => $"{g.Key} = {(g.Key == Lodge ? "auto" : "never")}"))}\n").Settings;
             var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings);
-            _options = new AutopilotOptions { CharacterPolicy = rules.Policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, GroundRules = rules };
+            _options = new AutopilotOptions { CharacterPolicy = rules.Policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, GroundRules = rules, BuffBot = asks };
             var logic = new AutopilotHostLogic(carry => new AutopilotScenario(carry.Remaining(_options), world.Factory, world.Context(), null, null, carry.Seed), this, _options, world.Ground);
             logic.Toggle(world.Trip.View);
             logic.Tick(world.Trip.View, world.Now);

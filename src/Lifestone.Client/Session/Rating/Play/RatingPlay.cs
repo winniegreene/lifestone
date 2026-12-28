@@ -143,12 +143,16 @@ public sealed class RatingPlay
     /// <summary>The run's buff options, for the two margins of <see cref="LineMargins"/>.</summary>
     public BuffOptions Buff { get; init; } = new();
 
+    /// <summary>Whether the run asks the buff bot for its round (<see cref="Autopilot.AutopilotOptions.BuffBot"/>): nobody else renews a line that is not his own.</summary>
+    public bool AsksBuffBot { get; init; } = true;
+
     /// <summary>
-    /// The seconds a line has to last to count in the sheet a hunt is picked by. In town he sets off for a hunt that outlasts one of another's under the re-buff margin and every one of his own that his mana does not renew; in his ground
-    /// both serve him until the margin at which a fight recasts without a lull. 0, every line counts, for a role that casts: her own pass renews at her own level.
+    /// The seconds a line has to last to count in the sheet a hunt is picked by. In town he sets off for a hunt that outlasts every line nothing renews before he is home again: his own, which his mana does not, and one of another's when he
+    /// asks no bot. The bot renews its own once they are under the re-buff margin. In his ground both serve him until the margin at which a fight recasts without a lull. 0, every line counts, for a role that casts: her own pass renews at
+    /// her own level.
     /// </summary>
     private HerSheetLive.LineMargins LineMargins(bool swings, bool settingOff) =>
-        !swings ? default : settingOff ? new(Buff.RebuffMarginSeconds, BuffOptions.OneBuffCycleSeconds, _rating.Tables?.Tables.Spell) : new(Buff.HardMarginSeconds, Buff.HardMarginSeconds, _rating.Tables?.Tables.Spell);
+        !swings ? default : settingOff ? new(AsksBuffBot ? Buff.RebuffMarginSeconds : BuffOptions.OneBuffCycleSeconds, BuffOptions.OneBuffCycleSeconds, _rating.Tables?.Tables.Spell) : new(Buff.HardMarginSeconds, Buff.HardMarginSeconds, _rating.Tables?.Tables.Spell);
 
     private (int Others, int Own) _toldEnding;
     private int _passes;

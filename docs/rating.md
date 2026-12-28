@@ -2323,8 +2323,9 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
 sends him to no ground he needs it for:
 
 - **In town** a line with less left than the re-buff margin (`rebuff_margin_seconds`, 300) is no part of the sheet a
-  hunt is picked by. His pass at home lays his own line under it first: the server keeps both, and the stronger one
-  counts.
+  hunt is picked by. A run that asks no buff bot (`buff_bot = off`) has nobody to renew it before he is home again, so
+  there it has to last a whole cycle (`BuffOptions.OneBuffCycleSeconds`, 2700 s). His pass at home lays his own line
+  under it first: the server keeps both, and the stronger one counts.
 - **In his ground** it counts until the margin at which a fight recasts without a lull (`--buff-hard-margin-s`, 30).
   Then he is rated again, with nothing else changed, and he leaves while the rest of the round still stands.
 - **A line of his own** counts past its end when his mana renews it (`HerSheetLive.LineMargins`). In town that is asked
