@@ -31,8 +31,8 @@ public sealed class QuestCatalogSqlTests
     /// <summary>M6 8 B2a: the three low-level fetches, checked by <see cref="Every_value_of_the_fetch_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
     private static readonly string[] FetchKeys = ["worcer-heirlooms", "nen-ai-pet-drudge", "four-stones-of-jojii", "lubziklan-stolen-goods"];
 
-    /// <summary>M6 8 B2b: the wand's chain, the stone, Burun and the two offline fetches, checked by <see cref="Every_value_of_the_chain_and_offline_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
-    private static readonly string[] ChainKeys = ["atlan-wand", "minor-smoldering-stone", "burun-history", "repaired-shadow-stone", "shield-of-yanshi", "minor-shivering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 villa: the three other minor stones
+    /// <summary>M6 8 B2b: the wand's chain and the sword's, the stone, Burun and the two offline fetches, checked by <see cref="Every_value_of_the_chain_and_offline_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
+    private static readonly string[] ChainKeys = ["atlan-wand", "atlan-sword", "minor-smoldering-stone", "burun-history", "repaired-shadow-stone", "shield-of-yanshi", "minor-shivering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 villa: the three other minor stones
 
     /// <summary>The Lady Aerfalle quest, checked by <see cref="LadyAerfalleQuestSqlTests"/>.</summary>
     private static readonly string[] LadyKeys = ["lady-aerfalle-easy"];
@@ -192,7 +192,7 @@ public sealed class QuestCatalogSqlTests
         const long BurunAwardSet = 49535;
         var emoteIds = new HashSet<long>();
         uint[] sellers = [2498, 23082, 199];
-        long[] recipes = [789, 790, 791, 792, 6027, 6068];
+        long[] recipes = [789, 790, 791, 792, 6027, 6068, 806, 6066];
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
@@ -292,7 +292,7 @@ public sealed class QuestCatalogSqlTests
                         var r = rows[id];
                         Assert.Contains($"recipe row {id}", s.Source, StringComparison.Ordinal);
                         Assert.Equal(((long)s.Expect.Item!.Wcid!.Value, s.Expect.Reply), (r.L("success_W_C_I_D"), r.S("success_Message")));
-                        Assert.Equal(id == 6068 ? 0L : 1L, r.L("success_Destroy_Source_Chance"));
+                        Assert.Equal(id is 6068 or 6066 ? 0L : 1L, r.L("success_Destroy_Source_Chance")); // the stone stays
                         if (s.FailReply is { } failLine)
                         {
                             Assert.Equal(failLine, r.S("fail_Message"));
