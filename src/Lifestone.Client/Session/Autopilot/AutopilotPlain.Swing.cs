@@ -29,10 +29,6 @@ public static partial class AutopilotPlain
         _ => "swings at the middle",
     };
 
-    /// <summary>The walk up to a creature, to where the weapon reaches it.</summary>
-    /// <param name="creature">The creature with its article, and its health when it is known.</param>
-    public static string WalksUpTo(string creature) => $"Walking up to {creature}, to swing at it.";
-
     /// <summary>A creature on the way that he fights before he walks on.</summary>
     /// <param name="creature">The creature's name.</param>
     /// <param name="walksUp">True when he must walk up to it first.</param>

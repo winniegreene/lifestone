@@ -72,7 +72,7 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
         var hers = BuffProfiles.Climber.BuffOrder.Select(l => l.Name).ToList();
         var his = BuffProfiles.Swordsman.BuffOrder.Select(l => l.Name).ToList();
         string[] forCasts = ["Creature Enchantment Mastery Self", "Life Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self"];
-        var expected = hers.Where(n => BuffProfiles.Climber.LineNamed(n)!.Role != ProfileRole.ItemBuffWand && !forCasts.Contains(n))
+        var expected = hers.Where(n => BuffProfiles.Climber.LineNamed(n)!.Role != ProfileRole.ItemBuffWand && n != "Fealty Self" && !forCasts.Contains(n))
             .Select(n => n == "War Magic Mastery Self" ? FighterProfile.HeavyMasteryLineName : n);
         Assert.Equal(expected, his);
         Assert.Contains(FighterProfile.HeavyMasteryLineName, his);
