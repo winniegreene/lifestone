@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 
@@ -342,7 +345,11 @@ public sealed class TravelRoutes
     /// <summary>The logical name of the embedded file (Lifestone.Client.csproj).</summary>
     internal const string ResourceName = "Lifestone.Client.Session.Travel." + FileName;
 
-    private static readonly Lazy<TravelRoutes> Loaded = new(() => Parse(FileName, Grounds.GeneratedGrounds.Current.TravelJson ?? ResourceText() ?? throw new FileNotFoundException($"the travel routes are not embedded (resource {ResourceName}; Lifestone.Client.csproj)")));
+    private static readonly Lazy<TravelRoutes> Loaded = new(() => Parse(FileName, LoadedText()));
+
+    private static readonly ConditionalWeakTable<CharacterRole, TravelRoutes> ByRole = [];
+
+    private static string LoadedText() => Grounds.GeneratedGrounds.Current.TravelJson ?? ResourceText() ?? throw new FileNotFoundException($"the travel routes are not embedded (resource {ResourceName}; Lifestone.Client.csproj)");
 
     private readonly Dictionary<string, TravelEdge> _edges;
     private readonly Dictionary<string, IReadOnlyList<TravelRoute>> _routes;
@@ -387,6 +394,12 @@ public sealed class TravelRoutes
 
     /// <summary>The embedded travel routes, with the routes of the generated grounds a run may hunt merged in (<see cref="Grounds.GeneratedGrounds"/>).</summary>
     public static TravelRoutes Default => Loaded.Value;
+
+    /// <summary>The routes of a character of <paramref name="role"/>: <see cref="Default"/> with the places and portals its quests bring (<see cref="Quest.Travel"/>), and <see cref="Default"/> itself when they bring none.</summary>
+    public static TravelRoutes For(CharacterRole role) => ByRole.GetValue(role, static r =>
+        QuestCatalog.For(r).Where(q => q.Travel is not null).ToList() is { Count: > 0 } quests
+            ? Parse(FileName, quests.Aggregate(LoadedText(), (text, q) => QuestPlaces.Merge(text, q.Key, q.Travel!)))
+            : Default);
 
     /// <summary>The file's name field.</summary>
     public string Name { get; }

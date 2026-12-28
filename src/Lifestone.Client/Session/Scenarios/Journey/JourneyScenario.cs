@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Net.Session;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
@@ -173,7 +174,8 @@ public sealed class JourneyScenario : IScenario, IDisposable
     /// <param name="windowFrames">The host's window frame times (<see cref="JourneyWindowSamplers"/>), or null for none (the station lines print <c>n/a</c>).</param>
     /// <param name="dungeon">The dungeon ground of the journey's den stations (<c>--fight-ground</c>: <see cref="FightOptions.GroundProfile"/>), or null for the option's default ground.</param>
     /// <param name="questStore">M6 5 Q2: the host's store over <see cref="QuestTimers.FileName"/>, or null for none (the stations then log <c>TODO(m6-quest-timers-no-store)</c> once). Read once here; a file that cannot be read or parsed stops the run by name (<see cref="InvalidDataException"/>) and is never overwritten.</param>
-    public static JourneyContext NewContext(JourneyPlan plan, ILogSink log, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsKeeper? keeper = null, DatSet? dats = null, IJourneyRunnerHost? runners = null, IJourneyObserver? observer = null, JourneyPlace? place = null, IJourneyWindowFrames? windowFrames = null, HuntingGround? dungeon = null, IAutopilotCheckpointStore? questStore = null)
+    /// <param name="policy">Who plays: the routes hold the places its role's quests bring (<see cref="TravelRoutes.For"/>). Null: the travel file's alone.</param>
+    public static JourneyContext NewContext(JourneyPlan plan, ILogSink log, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsKeeper? keeper = null, DatSet? dats = null, IJourneyRunnerHost? runners = null, IJourneyObserver? observer = null, JourneyPlace? place = null, IJourneyWindowFrames? windowFrames = null, HuntingGround? dungeon = null, IAutopilotCheckpointStore? questStore = null, CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
@@ -205,6 +207,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
             Facts = facts,
             WindowFrames = windowFrames,
             Dungeon = dungeon,
+            Routes = policy is null ? TravelRoutes.Default : TravelRoutes.For(policy.Role),
             Quests = quests,
             QuestStore = questStore,
         };
