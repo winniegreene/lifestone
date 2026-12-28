@@ -403,6 +403,11 @@ public static class ErrandCompiler
 
         Optional(w, "hunt_depth", step.HuntDepth);
         Optional(w, "spell", step.Spell);
+        if (step.Home)
+        {
+            w.WriteBoolean("home", true);
+        }
+
         if (step.Answer is { } answer)
         {
             w.WriteString("answer", answer ? "yes" : "no");

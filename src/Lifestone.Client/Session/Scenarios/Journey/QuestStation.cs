@@ -1785,7 +1785,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         var spell = step.Spell!.Value;
         var place = step.Place!;
-        if (!S.State.Self.Spellbook.Knows(spell))
+        if (!step.GoesByCommand(S.State.Policy.Role) && !S.State.Self.Spellbook.Knows(spell))
         {
             Stop("recall:not-known", $"the spellbook lacks the spell {spell} ({step.What})");
         }
@@ -2533,14 +2533,17 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private static string Word(string text) => text.Replace(' ', '_');
 }
 
-/// <summary>A recall step's leg (M6 item 5): the magic mode, the cast (<see cref="TravelLeg.Cast"/>: the travel cast rules, fizzles retried), the arrival in the landblock (<see cref="TravelLeg.ArriveIn"/>), peace.</summary>
+/// <summary>
+/// A recall step's leg (M6 item 5): the magic mode, the cast (<see cref="TravelLeg.Cast"/>: the travel cast rules, fizzles retried), the arrival in the landblock (<see cref="TravelLeg.ArriveIn"/>), peace. The way home of a role that
+/// takes /lifestone needs no magic mode.
+/// </summary>
 internal sealed class QuestRecallLeg(JourneyContext context, uint spell, uint landblock, string what) : TravelLeg("quest-recall", context)
 {
     /// <inheritdoc />
     protected override IEnumerable<ActionHandle?> Body()
     {
         Stage = "recall";
-        foreach (var h in MagicNow())
+        foreach (var h in RecallStance(spell))
         {
             yield return h;
         }
@@ -2551,7 +2554,7 @@ internal sealed class QuestRecallLeg(JourneyContext context, uint spell, uint la
             yield return h;
         }
 
-        Log($"recall: cast {spell} for {what}: {Describe(cast.Handle!)}");
+        Log($"recall: {(ByCommand(spell) ? "/lifestone" : "cast " + spell.ToString(CultureInfo.InvariantCulture))} for {what}: {Describe(cast.Handle!)}");
         foreach (var h in ArriveIn(landblock, cast.TravelMark, "recall " + spell.ToString(CultureInfo.InvariantCulture)))
         {
             yield return h;

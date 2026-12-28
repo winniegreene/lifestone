@@ -161,7 +161,8 @@
       },
       "source": "the spell id is Fighter/RecallHome.cs LifestoneRecallSpell (1635); at from_level 75 she has it and her lifestone is Holtburg's (the home.lifestone_point of the ladder's grounds); a spell she lacks stops recall:not-known",
       "todo": null,
-      "spell": 1635
+      "spell": 1635,
+      "home": true
     },
     {
       "kind": "combine",
@@ -535,7 +536,8 @@
       },
       "source": "the spell id is Fighter/RecallHome.cs LifestoneRecallSpell (1635); at from_level 75 she has it and her lifestone is Holtburg's (the home.lifestone_point of the ladder's grounds); a spell she lacks stops recall:not-known; the roof is the outdoor cell 0x90D00015 and no plan leads from it back into the tower (the go steps up name a room; a go down has no path: the dat probe), so she recalls instead of walking down",
       "todo": null,
-      "spell": 1635
+      "spell": 1635,
+      "home": true
     },
     {
       "kind": "go",

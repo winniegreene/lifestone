@@ -241,8 +241,9 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         }
     }
 
-    // The way home of a role that takes /lifestone is no cast: it asks for no mode, no mana and no component
-    private bool ByCommand(uint spell) => spell == RecallHome.LifestoneRecallSpell && S.State.Policy.Role.HomeByCommand;
+    /// <summary>The way home of a role that takes /lifestone is no cast: it asks for no mode, no mana and no component.</summary>
+    /// <param name="spell">The recall's spell id.</param>
+    protected bool ByCommand(uint spell) => spell == RecallHome.LifestoneRecallSpell && S.State.Policy.Role.HomeByCommand;
 
     // /lifestone by RecallHome, to its arrival or its refusal; the caller's own waits then find the teleport begun. Two others send it themselves: a quest's way out (QuestRun.ExitRecall) and the last resort (AutopilotScenario.LastResort).
     private IEnumerable<ActionHandle?> SendHome(CastResult result)
@@ -337,8 +338,9 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     {
     }
 
-    /// <summary>The stance Lifestone Recall is cast in; none for a role that goes home by command.</summary>
-    protected IEnumerable<ActionHandle?> RecallStance() => ByCommand(RecallHome.LifestoneRecallSpell) ? [] : MagicNow();
+    /// <summary>The stance a recall is cast in; none for the way home of a role that goes home by command.</summary>
+    /// <param name="spell">The recall's spell id.</param>
+    protected IEnumerable<ActionHandle?> RecallStance(uint spell = RecallHome.LifestoneRecallSpell) => ByCommand(spell) ? [] : MagicNow();
 
     /// <summary>M6 7 BC: false when <see cref="RestForSpell"/> ended with the mana still under the spell's cost.</summary>
     protected bool SpellManaMet { get; private set; } = true;
