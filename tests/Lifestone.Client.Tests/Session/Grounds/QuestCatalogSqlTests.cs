@@ -557,6 +557,44 @@ public sealed class QuestCatalogSqlTests
     }
 
     /// <summary>
+    /// The wield rule of each quest file is the whole rule of the item it makes, a base skill, a level or both: ACE asks up to four, each a requirement, a skill and a difficulty (PropertyInt 158 to 160 and 270 to 278,
+    /// <c>PropertyInt.cs</c> @95ef426d), where the requirement 2 is a base skill and 7 a level (<c>WieldRequirement.cs</c>). Any other kind has no word in a file. The item 30262, which asks a level alone, holds the reading of one.
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void Every_wield_rule_of_a_quest_file_is_the_whole_rule_of_the_item_it_makes()
+    {
+        const long RawSkill = 2, Level = 7;
+        long[] rules = [WieldRequirements, 270, 273, 276];
+        var written = QuestCatalog.All.Where(q => q.Ladder?.Wield is not null).Select(q => q.Ladder!.Wield!).Append(new QuestWield(30262, 0, 0) { Level = 40 }).ToList();
+        var items = written.Select(w => w.Wcid).ToHashSet();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_int"] = r => items.Contains((uint)r.L("object_Id")) && rules.Any(rule => r.L("type") - rule is >= 0 and < 3),
+        });
+        var ints = tables["weenie_properties_int"].View().ToDictionary(r => ((uint)r.L("object_Id"), r.L("type")), r => r.L("value"));
+        QuestWield RuleOf(uint wcid)
+        {
+            var read = new QuestWield(wcid, 0, 0);
+            foreach (var rule in rules.Where(rule => ints.GetValueOrDefault((wcid, rule)) != 0))
+            {
+                var difficulty = ints[(wcid, rule + 2)];
+                read = ints[(wcid, rule)] switch
+                {
+                    RawSkill when read.Skill == 0 => read with { Skill = (uint)ints[(wcid, rule + 1)], Base = (uint)difficulty },
+                    Level when read.Level is null => read with { Level = (int)difficulty },
+                    var other => throw new InvalidOperationException($"{wcid} asks the wield requirement {other} ({rule}), which a quest file cannot say"),
+                };
+            }
+
+            return read;
+        }
+
+        Assert.True(written.Count > 1);
+        Assert.All(written, wield => Assert.Equal(RuleOf(wield.Wcid), wield));
+    }
+
+    /// <summary>
     /// The Blood Shreth Kill Task counts the Blood Shreth 4110 alone: it is the only creature of the Cave of Alabree's targets that carries the KillQuest string
     /// (PropertyString 45, read by ACE <c>Creature_Death.cs:44-49</c>), so the young the shreths generate (26684, 26687) and the Hunter Shreth 4111 add nothing to the counter.
     /// </summary>
