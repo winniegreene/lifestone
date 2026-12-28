@@ -1684,7 +1684,7 @@ usable recall permit a return without the walk. The rating uses the route's stra
 distance hints for every trip. `DenAccessDatTests` checks the outdoor legs and portal range
 on the terrain. It does not test the creatures along the road.
 
-`GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
+`GroundPickRule` takes the better of a stationary spot and a walking tour at the measured pace (`SpotHer.LivePace`) with a
 modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
 admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting
 cycle contributes actual combat XP divided by elapsed time including travel, restocking and recovery. The latest
@@ -2397,17 +2397,24 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 
 `RatedSpotHer.Swung` fills the ranking's record (section 6):
 
-- **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m). The way there is walked, and it is
-  part of the kill's price: a pause of 2.22 s, then 6.53/10.84 of his run speed, as measured on a tour's walks
-  (`SpotPace.MeasuredLive`). Those walks were Qwinnie's.
-- **Every figure of mana is his stamina.** It comes back twice as fast while he rests in peace as in a fight.
+- **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m).
+- **Who comes to him costs him no walk.** That is who notices him where he stands and who is called by one that does, of
+  them all with a way to his room (`SpotRanking`, `Comes`). The way to any other is part of the kill's price: a pause of
+  0.65 s, then three quarters of his run speed. The legs of his round are walked at the same pace, and 2.85 s go by where
+  he stands at each kill. All three were measured of him in the Tusker Lodge and the Tusker Cave
+  (`SpotPace.MeasuredSwinging`, which has the counts); a mage has her own (`SpotPace.MeasuredLive`).
+- **What it misses of an hour in the Cave at 32** (run `h19-own`), in seconds a kill: his walks are 2.6 in the rating and
+  were 2.1, for he drops one when a creature comes into a clear line; his rests are 0.3 and were 0.9, for the rating counts the
+  attacks of one creature at a time on his stamina and more were on him.
+- **Every figure of mana is his stamina.** It comes back six times as fast while he rests as in a fight: he rests lying down
+  (`RestPolicy.NoCaster`), at 3 of `GetStanceMod` to a combat stance's 0.5.
 - **His health** comes back by his kits, or by his own regeneration when he carries none.
 - **A pull finds him between two rests,** so it starts midway between his rest's lines: 52.5 % of his stamina, and 72.5 %
   of his health with something to heal with or 62.5 % without (`SheetSwing.AtPull`).
 - **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
 - **His round of a dungeon** is tried from his twelve best spots, and the best round is kept (`SpotHer.TourStarts`). It
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
-  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. A mage's
+  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 288 from the best of twelve. A mage's
   has one start.
 - **The largest pack** of that round, at its stops, with what he goes to from them, and on the ways to them
   (`MapTour.LargestPack`), is given to his hunt

@@ -1024,10 +1024,18 @@ file). The floor of a rung is half the kills an hour he makes on its ground, wit
 them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
 since no errand of his fetches a better pair.
 
-**His kills an hour live** at the Holtburg Redoubt: 187. A double of him with no round of the bot made 38 kills in 733 s of
-fighting there (run `d06-b`, 2026-12-24, 07:59:51 to 08:12:16 UTC). He was level 6 for the first 44 s, 7 for 249 s, 8 for
-350 s and 9 for the last 90 s. A kill took 19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating
-has 172 an hour on his sheet at 8 with his own buffs alone, and 225 at 6 with the bot's round.
+**His kills an hour live,** his walks, his looting and his rests in them, beside what the rating has on the figures he had as
+each stretch began (`climb/step3-levelup.log` of the run; `The_rating_is_held_to_the_hours_he_gave`):
+
+| Ground, run | Level, in his hands | Kills | An hour | The rating |
+|---|---|---|---|---|
+| the Redoubt, `h06-a` | 8 to 10, the Academy Dirk | 52 in 823 s | 227 | 210 |
+| Tusker Lodge, `h14-own` | 26 to 30, the Flaming Cestus | 951 in 9,937 s | 344, 1.26 M | 322, 1.17 M |
+| Tusker Cave, `h16-own` | 30 to 32, the Flaming Cestus | 227 in 2,678 s | 305, 1.59 M | 310, 1.61 M |
+| Tusker Cave, `h19-own` | 32 to 34, the Flaming Cestus | 536 in 6,273 s | 308, 1.60 M | 318, 1.66 M |
+
+He was under the lines of his own pass alone. The Redoubt's floor is half of an earlier count, 187: a double of him made 38
+kills in 733 s there from level 6 to 9 (run `d06-b`).
 
 **The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
 his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
@@ -1038,21 +1046,23 @@ sword is not worked out.
 
 | Level | In his hands | His ladder's ground | The rating's best |
 |---|---|---|---|
-| 5 | the dirk | the Redoubt: 221,000, 224 | the same |
-| 6 | the dirk | the Redoubt: 222,000, 225 | the same |
-| 10 | the dirk | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
-| 12 | the dirk | the Cave: 943,000, 194 | the same |
-| 20 | the dirk | the Abode: 1.05 M, 60 | the same |
-| 20 | the sword | the Abode: 2.56 M, 146 | the same |
-| 30 | the dirk | the Abode: 2.80 M, 160 | Tusker Quarters: 3.36 M, 112. That is no fifth more, so he stays |
-| 30 | the sword | the Abode: 3.13 M, 179 | Tusker Quarters: 4.18 M, 139 |
-| 40 | the dirk | the Barracks: 5.35 M, 178 | the same |
-| 40 | the sword | the Barracks: 6.20 M, 207 | the same |
-| 60 | the dirk | the Barracks: 6.22 M, 207 | Crystalline Crag: 9.75 M, 90, by the outdoor estimate, which knows no packs |
-| 60 | the sword | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the same estimate |
+| 5 | the dirk | the Redoubt: 295,000, 299 | the same |
+| 6 | the dirk | the Redoubt: 296,000, 300 | the same |
+| 10 | the dirk | the Lodge: 1.05 M, 312 | Tusker Retreat: 1.09 M, 324. That is no fifth more, so he stays |
+| 12 | the dirk | the Cave: 1.40 M, 288 | the same |
+| 20 | the dirk | the Abode: 1.05 M, 60 | the Cave: 1.65 M, 330 |
+| 20 | the sword | the Abode: 3.41 M, 195 | the same |
+| 30 | the dirk | the Abode: 3.92 M, 224 | Tusker Quarters: 4.08 M, 136. That is no fifth more, so he stays |
+| 30 | the sword | the Abode: 4.56 M, 260 | Tusker Quarters: 5.39 M, 180. That is no fifth more, so he stays |
+| 40 | the dirk | the Barracks: 6.95 M, 231 | the same |
+| 40 | the sword | the Barracks: 8.65 M, 288 | the same |
+| 60 | the dirk | the Barracks: 8.41 M, 280 | Crystalline Crag: 12.27 M, 113, by the outdoor estimate, which knows no packs |
+| 60 | the sword | the Barracks: 10.05 M, 335 | Crystalline Crag: 16.28 M, 151, by the same estimate |
 
+- **At 20 the dirk has no hunt of the Abode.** Two stops of it are safe for him, with four together at most, so the Cave he
+  comes from pays more until his hands are better.
 - **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
-  own Impenetrability II on the Round Shield and on what he wears, the dirk makes 127 kills an hour of the Abode at 20 in
+  own Impenetrability II on the Round Shield (50 armour on its 20) the dirk makes 150 kills an hour of the Abode at 20 in
   place of 60.
 - **His first settings file keeps him to his ladder's grounds.** Its `[Grounds]` gives the rating the ladder's ground of
   each level, its alternate and the grounds of his lower levels, and every other ground by order only. The first line of a
@@ -1072,11 +1082,11 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 
 | Level | With a Handy Healing Kit in the pack | With none |
 |---|---|---|
-| 15 | the Redoubt: 186,000, 189 | the same |
-| 20 | the Lodge: 463,000, 133 | the Redoubt: 199,000, 202 |
-| 30 | the Lodge: 588,000, 168 | the Lodge: 497,000, 142 |
-| 40 | the Cave: 657,000, 131 | the Lodge: 621,000, 177 |
-| 60 | the Abode: 1.05 M, 60 | the Cave: 755,000, 151 |
+| 15 | the Redoubt: 240,000, 244 | the same |
+| 20 | the Lodge: 649,000, 186 | the Redoubt: 260,000, 263 |
+| 30 | the Cave: 825,000, 165 | the Lodge: 700,000, 200 |
+| 40 | the Cave: 971,000, 194 | the Lodge: 896,000, 256 |
+| 60 | the Cave: 1.11 M, 222 | the same |
 
 ## Starting him
 
