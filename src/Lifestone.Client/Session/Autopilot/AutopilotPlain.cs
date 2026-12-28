@@ -917,7 +917,7 @@ public static partial class AutopilotPlain
     /// <param name="what">The quest, in words.</param>
     /// <param name="visits">True when she visits the buff bot on this run.</param>
     public static string WaitsForWalkBuffs(string what, bool visits) =>
-        $"Putting off {what}: she needs fresh buffs from {KojiName} for the way" + (visits ? ". She sets out with the next ones." : ", and she is not visiting him for now.");
+        $"Putting off {what}: she needs fresh buffs from {KojiName} for the way" + (visits ? ". She sets out with the next ones." : ", and those visits are off for now.");
 
     /// <summary>A quest with a fight in it waits for the buff bot's round.</summary>
     public static string WaitsForRound(string what) => $"Putting off {what}: she needs fresh buffs from {KojiName} for its fights. She sets out with the next ones.";

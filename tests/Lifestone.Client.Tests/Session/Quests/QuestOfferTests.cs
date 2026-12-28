@@ -65,7 +65,7 @@ public sealed class QuestOfferTests
             "Lifestone.Client/Session/Autopilot/Instructions/Kinds/Give.cs",
             "Lifestone.Client/Session/Autopilot/Instructions/Kinds/Use.cs",
             "Lifestone.Client/Session/Autopilot/Instructions/PlaceStands.cs",
-            "Lifestone.Client/Session/Mage/DeathHandler.cs", // a quest's item is never left behind or sold
+            "Lifestone.Client/Session/Mage/CorpseCoinRule.cs", // a quest's item is never left behind or sold
             "Lifestone.Client/Session/Mage/GearReturn.cs",
             "Lifestone.Client/Session/Scenarios/Journey/QuestUseHolds.cs",
             "Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs",
