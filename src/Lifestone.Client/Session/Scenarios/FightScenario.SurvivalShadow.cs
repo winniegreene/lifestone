@@ -157,6 +157,11 @@ public sealed partial class FightScenario
     /// <summary>The drain rule's Heal Self (<see cref="HealDecideOwn"/> decides, as ever); the layer is asked beside it.</summary>
     private bool HealDecide(IGameSessionView session, double clock, string why = "with no target in reach")
     {
+        if (OnlyACasterDoes(session, "the health drain and the spell that heals"))
+        {
+            return false;
+        }
+
         if (Survival is null || _survivalDepth > 0 || session.State.Self.Position is not { } here)
         {
             return HealDecideOwn(session, clock, why);
@@ -227,7 +232,7 @@ public sealed partial class FightScenario
         (_survivalAskedAt, _survivalHeldAsked, _survivalRead, decision) = (clock, held, false, default);
         var q = session.State.Self.Qualities;
         if (Survival is not { } ask || SurvivalBoardOf(session) is not { } board
-            || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
+            || !OwnHealthSpent.TryLevels(session, out var health, out var healthMax) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
             || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax) || healthMax == 0 || manaMax == 0 || staminaMax == 0 || health == 0)
         {
             return false;

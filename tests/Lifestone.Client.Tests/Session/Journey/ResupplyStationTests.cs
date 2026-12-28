@@ -126,7 +126,7 @@ public sealed partial class ResupplyStationTests
             Travel = new WalkingTravel(Vendor);
             Stations = new J3aStationRig(Vendor.R);
             Vendor.StandAt(Ground.Home.LifestoneCell, Ground.Home.LifestonePoint);
-            foreach (var v in Ground.Vendors)
+            foreach (var v in Ground.Vendors.Concat(Ground.Healers.Where(h => Ground.Vendors.All(x => x.Guid != h.Guid))))
             {
                 if (absent?.Invoke(v) != true)
                 {
@@ -134,9 +134,9 @@ public sealed partial class ResupplyStationTests
                 }
 
                 var shop = Shops.Add(v.Guid, v.BuysItemTypes);
-                foreach (var ware in v.Sells)
+                foreach (var ware in v.Sells.Concat(Ground.Healers.Where(h => h.Guid == v.Guid && !ReferenceEquals(h, v)).SelectMany(h => h.Sells)))
                 {
-                    shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, MiscType, ware.Price));
+                    shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, GearKit.FloorWeenieOf(ware.Wcid) is { ItemType: ClothingType } ? ClothingType : MiscType, ware.Price)); // who buys odds and ends takes no robe
                 }
 
                 shop.AddTradeNotes(() => ++_row);

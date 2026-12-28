@@ -75,6 +75,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private readonly List<string> _lines = [];
 
     private Phase _phase;
+    private IGameSessionView? _session;
     private double _clock;
     private double _phaseStart;
     private LoginScenario? _login;
@@ -89,6 +90,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private ActionHandle? _pending;
     private IStationRun? _run;
     private double _runStart;
+    private double _turnWaited; // TurnWaited when the station began
     private StationWhere _recoverTarget;
     private int _recoverNext;
     private bool _recoverBySuicide;
@@ -242,6 +244,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     public ScenarioStatus Step(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
+        _session = session;
         _clock = session.Clock.Now;
         _level = session.State.Self.Qualities.Level; // the climber line's level= (M6 0 a3b): the character's own property, read every frame
         switch (_phase)
@@ -667,9 +670,13 @@ public sealed class JourneyScenario : IScenario, IDisposable
         Enter("station:" + _spec!.Name, Phase.Station);
         _run = _station!.Start(_context);
         _runStart = _clock;
+        _turnWaited = TurnWaited;
         _context.Observer.StationStarting(_spec.Name, now);
         return ScenarioStatus.Running;
     }
+
+    /// <summary>The seconds the journey's visits waited for the buff bot's turn (<see cref="BuffBotTurn.WaitedSeconds"/>): the wait has its own bound, so no other limit counts it.</summary>
+    public double TurnWaited => _context.Facts.BuffBotTurn?.WaitedSeconds ?? 0;
 
     private ScenarioStatus StationStep(IGameSessionView session, double now)
     {
@@ -678,7 +685,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
         var seconds = _clock - _runStart;
         if (status == ScenarioStatus.Running)
         {
-            var limit = _factory.StationLimitSeconds(_spec!);
+            var limit = _factory.StationLimitSeconds(_spec!) + TurnWaited - _turnWaited;
             return seconds > limit ? EndRun(session, now, ok: false, why: string.Create(CultureInfo.InvariantCulture, $"timeout:{run.Stage} (over {limit:0} s)")) : ScenarioStatus.Running;
         }
 
@@ -1042,6 +1049,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     {
         (_run as IDisposable)?.Dispose();
         _run = null;
+        Skirmish.Drop(_session);
     }
 
     private static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);

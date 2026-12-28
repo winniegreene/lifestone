@@ -621,6 +621,16 @@ public sealed class DoraBuildDatTests(Lifestone.Data.Tests.DatSetFixture fixture
         Assert.True(fault is null || (fault.StartsWith("tie: why", StringComparison.Ordinal) && fault.Contains("'" + hop + "'", StringComparison.Ordinal)), fault);
     }
 
+    /// <summary>A hop stands only where the character has a way home from inside the ground. The temple is left by recall alone: a mage from a file has no tie for hers, and /lifestone asks for none.</summary>
+    [Fact]
+    public void A_hop_is_refused_by_name_where_the_character_has_no_way_home()
+    {
+        var temple = Lifestone.Client.Session.Grounds.GroundCatalog.Get("tusker-temple-fort-tethana");
+        Assert.Null(DoraBuild.HopFault(temple, CharacterRole.WarMage, fromFile: false)); // her own build ties her at the end of its buff pass
+        Assert.StartsWith("TODO(dora-copy-tie): the hop to 'tusker-temple-fort-tethana' is refused", DoraBuild.HopFault(temple, CharacterRole.WarMage, fromFile: true), StringComparison.Ordinal);
+        Assert.All([false, true], fromFile => Assert.Null(DoraBuild.HopFault(temple, CharacterRole.Fighter, fromFile)));
+    }
+
     [Fact]
     public void A_creation_garment_of_a_cloned_weenie_comes_off_for_the_clone_and_a_worn_clone_stays()
     {

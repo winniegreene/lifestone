@@ -93,7 +93,7 @@ public sealed class ScarabStock
 
     /// <summary>
     /// The rule over her as she stands: what her book burns, what she can cast now (her current skill against the spell's power at her file's <c>plan_cast_chance</c>) and her file's counts. <see cref="None"/> while the book
-    /// is not read or no spell table is given.
+    /// is not read or no spell table is given, and for a role that casts its own buffs alone: their components keep the buff plan's count (<see cref="SupplyLines"/>).
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="spells">The spell table, or null.</param>
@@ -102,7 +102,7 @@ public sealed class ScarabStock
     {
         ArgumentNullException.ThrowIfNull(state);
         var book = state.Self.Spellbook;
-        if (!book.IsKnown || spells is null)
+        if (!book.IsKnown || spells is null || !state.Policy.Role.CastsInTheField)
         {
             return None;
         }

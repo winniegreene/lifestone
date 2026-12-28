@@ -167,6 +167,9 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>True while the buffs that are due wait for the hostiles, for a role that puts its weapon away to cast them.</summary>
+    internal bool RebuffWaits => _upkeepDeferLogged && _session is { State.Policy.Role.CastsInTheField: false };
+
     /// <summary>The sale's verdict the sale's floor held at the latest <see cref="CountersVerdict"/>, or null.</summary>
     private LogisticsVerdict? _saleFloorHeld;
 
@@ -217,6 +220,7 @@ public sealed partial class AutopilotScenario
     {
         StateBurnPlan(session.State);
         var verdict = _counters.Check(session.State, BuffCycles, cycleClock: CycleFullClock);
+        NoteRemedies();
         _saleFloorHeld = null;
         if (SaleFloorHolds(verdict))
         {
@@ -268,6 +272,22 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>Logs which kits and drinks the role's lines chose and why, whenever a ware or a count of them changed (<see cref="RemedyLines.News"/>).</summary>
+    private void NoteRemedies()
+    {
+        foreach (var (text, loud) in _counters.RemedyLines?.News() ?? [])
+        {
+            if (loud)
+            {
+                _log.Warn(LogCategory, "autopilot supplies: " + text);
+            }
+            else
+            {
+                _log.Info(LogCategory, "autopilot supplies: " + text);
+            }
+        }
+    }
+
     /// <summary>
     /// Says, once each time the set changes, the components only skippable buffs burn that the counters found under their lines: no trip is called for them (the counters pass them over), and each buff that burns them waits for the
     /// next trip home (docs/session.md section 194.1, <c>m6-burn-skip</c>). Logged, and told on the screen in a player's words.
@@ -287,10 +307,10 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        foreach (var (line, held, under, buffs) in _counters.SkipShort())
+        foreach (var (line, held, under, buffs, ownBuffs) in _counters.SkipShort())
         {
             _log.Info(LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"autopilot fight: {line.Name}: {held} held, under its trip line {under}: only buffs she may skip burn it ({string.Join(", ", buffs)}): no trip of its own; {(buffs.Count == 1 ? "that buff waits" : "those buffs wait")} for the next trip, which buys it to its keep {line.Keep} (m6-burn-skip)"));
-            _story.Add(_clock, AutopilotPlain.SkipsUntilTrip(line.Name, buffs));
+            _story.Add(_clock, ownBuffs ? AutopilotPlain.OwnBuffsShort(line.Name, held) : AutopilotPlain.SkipsUntilTrip(line.Name, buffs));
         }
     }
 
@@ -358,7 +378,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The name of the ground behind a rung's gate, for the player's sentence: the rung's own name (the ladder file's), else a plain stand-in.</summary>
     private string GatePlace(string gate) =>
-        (_ladder ??= Grounds.LadderLoader.WarMage).Rungs.FirstOrDefault(r => string.Equals(r.Key, gate, StringComparison.Ordinal))?.Name ?? "the next hunting ground";
+        (_ladder ??= _options.RoleLadder).Rungs.FirstOrDefault(r => string.Equals(r.Key, gate, StringComparison.Ordinal))?.Name ?? "the next hunting ground";
 
     /// <summary>
     /// M6 sprint (<c>m6-trip-before-way-out</c>, docs/session.md section 149): the way out from home asks the trigger's counters once a stay at home, when <see cref="GateScrollRule.AtWayOut"/> says so: a fight

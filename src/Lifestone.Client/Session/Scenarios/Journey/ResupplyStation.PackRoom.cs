@@ -31,7 +31,7 @@ public sealed partial class ResupplyRun
     /// <summary>M6 14 pack room: the drinks put on the sale over the budget's cut keeps this trip (whole stacks and split pieces, counted in drinks).</summary>
     public int DrinksOverBudget { get; private set; }
 
-    private int HeldCount(uint wcid) => GearInventory.CountOf(S.State, _packScratch, wcid);
+    private int HeldCount(uint wcid) => PackBudgetRead.CountOf(S.State, _packScratch, wcid);
 
     /// <summary>The scarab stock over her book as it stands (<see cref="ScarabStock"/>): the pack budget holds it and the buy list tops it up.</summary>
     private readonly Dictionary<uint, int> _scarabsAtStart = []; // what she held of each as this visit began: the early share is a visit's, not a buy list's
@@ -49,7 +49,7 @@ public sealed partial class ResupplyRun
     private long SpareMoney() => Context.Dungeon is { } ground ? BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Spare : long.MaxValue;
 
     /// <summary>The wares the budget weighs and the measure counts: the stock and town stock lines, the drinks she uses and the foci (M6 16 E5c2: <see cref="PackBudgetRead.Wcids"/>).</summary>
-    private static List<uint> PackWcids(HuntingGround ground) => PackBudgetRead.Wcids(ground);
+    private List<uint> PackWcids(HuntingGround ground) => PackBudgetRead.Wcids(ground, S.State.Policy.Role);
 
     /// <summary>Check (1): what she used and the loot since the last visit ended, logged.</summary>
     private void MeasurePackUse(HuntingGround ground)

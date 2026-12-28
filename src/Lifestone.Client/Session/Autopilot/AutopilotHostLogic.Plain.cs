@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -74,7 +75,8 @@ public sealed partial class AutopilotHostLogic
             var stock = Outlooks(reader);
             long? coin = PurseView.Coin(session.State) is >= 0 and var cash ? cash : null;
             var taper = Array.FindIndex(stock, static o => o.Line.Wcid == FociComponents.PrismaticTaperWcid);
-            supplies = taper >= 0
+            supplies = reader.RemedyLines is { } remedies ? RemedySupplies(remedies, coin, reader.NoteFaces)
+                : taper >= 0
                 ? MageSupplies(stock[taper], scenario.CombatScarab(session.State), coin, reader.NoteFaces)
                 : SuppliesOf(stock, Pack(session.State, reader), coin, scenario.TownStockNow, reader.NoteFaces);
         }
@@ -163,10 +165,11 @@ public sealed partial class AutopilotHostLogic
             hunting && held != TripHold.BotHour ? scenario.BotTripInSeconds : null,
             hunting ? scenario.NextRebuffInSeconds : null,
             hunting ? scenario.HourTripInSeconds : null,
-            hunting ? scenario.BotBuffLeft : null);
+            hunting ? scenario.BotBuffLeft : null,
+            scenario.RebuffWaits);
     }
 
-    internal static void AddTimers(List<string> lines, double? limit, double? visit, double? refresh, double? sale, double? buffLeft)
+    internal static void AddTimers(List<string> lines, double? limit, double? visit, double? refresh, double? sale, double? buffLeft, bool refreshWaits = false)
     {
         var stop = limit ?? double.PositiveInfinity;
         Span<(double At, Deadline Kind)> due = stackalloc (double, Deadline)[4];
@@ -198,10 +201,23 @@ public sealed partial class AutopilotHostLogic
             {
                 Deadline.Stop => AutopilotPlain.StopsIn(at),
                 Deadline.Bot => AutopilotPlain.BotVisitIn(at, buffLeft),
-                Deadline.Rebuff => AutopilotPlain.RebuffIn(at),
+                Deadline.Rebuff => AutopilotPlain.RebuffIn(at, refreshWaits),
                 _ => AutopilotPlain.SaleTripIn(at),
             });
         }
+    }
+
+    /// <summary>What a character that heals with kits and drinks watches on the hunt: those and the purse.</summary>
+    internal static IReadOnlyList<string> RemedySupplies(RemedyLines remedies, long? coin, long notes)
+    {
+        ArgumentNullException.ThrowIfNull(remedies);
+        var lines = RemedyLines.Kinds.Select(k => AutopilotPlain.RemedyHeld(k, remedies.Amount(k), k == RemedyKind.Kit && remedies.Choice(k) is { TripUnder: > 0 } kit ? RemedyPick.KeptForFights(kit.Ware.Uses) : 0)).ToList();
+        if (coin is { } cash)
+        {
+            lines.Add(AutopilotPlain.Pyreals(cash, notes));
+        }
+
+        return lines;
     }
 
     /// <summary>Only the three resources a mage watches on the hunt. Up next and the stock report still read every line.</summary>

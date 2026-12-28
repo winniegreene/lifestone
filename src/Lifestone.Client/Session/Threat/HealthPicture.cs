@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Threat;
@@ -73,8 +74,8 @@ public readonly record struct HealthForgotten(uint Guid, double Health, int Max,
 /// </summary>
 /// <remarks>
 /// <para><b>The feed</b> (one subscription each, made once): the server's health updates (<see cref="HealthUpdated"/>), the appraisals (<see cref="AppraisalReceived"/>), her damage lines (<see cref="ChatReceived"/>, read by
-/// the parsers both models read them with: <see cref="FightTally.Classify"/> and <see cref="FightScenario.DealtTarget"/> for a war spell's line, <see cref="FightTally.TryHarmDealt"/> for a Harm Other's), a creature's Dead
-/// motion and <see cref="ObjectDeleted"/>. A Drain Health Other's take is told by the caster of the drain (<see cref="Took"/>): its gain line names her gain and the creature's name only, and the caster alone knows the guid
+/// the parsers both models read them with: <see cref="FightTally.Classify"/> and <see cref="FightScenario.DealtTarget"/> for a war spell's line, <see cref="FightTally.TryHarmDealt"/> for a Harm Other's), a weapon's blows
+/// (<see cref="CombatEvent"/>, whose creature <see cref="BlowLog.TargetOf"/> names), a creature's Dead motion and <see cref="ObjectDeleted"/>. A Drain Health Other's take is told by the caster of the drain (<see cref="Took"/>): its gain line names her gain and the creature's name only, and the caster alone knows the guid
 /// and the spell's loss and cap.</para>
 /// <para><b>Whose line.</b> A damage line names its creature by name alone. While a fight runs, its ledger of casts in flight names the creature (<see cref="IDealtLines"/>: the oldest cast of the line's spell at a creature
 /// of that name still owed a projectile, else the creature it casts at), so the picture and the fight's own model put each line on one creature. Where a skirmish knows the creature its cast is at (<see cref="Aim"/>), a line
@@ -118,10 +119,12 @@ public sealed class HealthPicture
         _session = session;
         HearingSince = session.Clock.Now;
         Shadow = new HealthShadow(this);
+        _ = BlowLog.Of(session); // listening before the first blow, for the readers that hold the state alone
         var bus = session.Events; // the subscriptions live as long as the session: the picture is the session's
         bus.Subscribe<HealthUpdated>(OnHealth);
         bus.Subscribe<AppraisalReceived>(OnAppraisal);
         bus.Subscribe<ChatReceived>(OnChat);
+        bus.Subscribe<CombatEvent>(OnCombat);
         bus.Subscribe<ObjectMotionChanged>(OnMotion);
         bus.Subscribe<ObjectDeleted>(OnDeleted);
     }
@@ -170,6 +173,9 @@ public sealed class HealthPicture
 
     /// <summary>Her damage lines given to the creature a fight's ledger of casts in flight named (<see cref="IDealtLines"/>), this session.</summary>
     public long LedgerLines { get; private set; }
+
+    /// <summary>Those of <see cref="Lines"/> that were a weapon's blows, given to the target the server holds (<see cref="BlowLog.TargetOf"/>).</summary>
+    public long BlowLines { get; private set; }
 
     /// <summary>The creature forgotten last, with its health just before.</summary>
     public HealthForgotten LastForgotten { get; private set; }
@@ -388,6 +394,26 @@ public sealed class HealthPicture
 
         Lines++;
         Deal(entry, amount, now);
+    }
+
+    // A weapon's blow: the server names the creature and the damage, and no spell line comes with it.
+    private void OnCombat(in CombatEvent e)
+    {
+        if (e.Kind != CombatEventKind.AttackLanded || e.Damage == 0)
+        {
+            return;
+        }
+
+        var now = _session.Clock.Now;
+        if (BlowLog.TargetOf(_session, e.Who) is var struck and not 0 && EntryOf(struck, now) is { } entry)
+        {
+            Lines++;
+            BlowLines++;
+            Deal(entry, e.Damage, now);
+            return;
+        }
+
+        Unplaced++;
     }
 
     /// <summary>The living creature aimed at under <paramref name="name"/> while its aim holds, or 0.</summary>

@@ -69,7 +69,7 @@ public static partial class TownStock
         FeeKeep? fee = null;
         var spare = 0L;
         var figures = state.OwnerFigures.Scarabs;
-        var scarabLines = Enumerable.Range(0, lines.Count).Where(i => ScarabStock.IsScarab(lines[i].Wcid)).ToList();
+        var scarabLines = Enumerable.Range(0, lines.Count).Where(i => ScarabStock.IsScarab(lines[i].Wcid) && (state.Policy.Role.CastsInTheField || lines[i].Wcid == BuffBotWire.FeeWcid)).ToList(); // a component of a role's own buffs keeps the buff plan's count
         if (scarabLines.Count > 0)
         {
             // BuffBotFee: the purse, the reserves and the spare money are read at each stop, and a buy never spends into the villa's reserve
@@ -114,16 +114,17 @@ public static partial class TownStock
     public static IReadOnlyList<TownStockVerdict> Outlook(HuntingGround ground, GameState state, JourneyFacts facts, IReadOnlyDictionary<uint, SpellInfo>? spells)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        if (ground.TownStock.Count == 0)
+        var lines = SupplyLines.Town(state, ground);
+        if (lines.Count == 0)
         {
             return [];
         }
 
         var ditch = DrinkDitch.Now(state, spells, out var danceWhy);
-        var all = new List<TownStockVerdict>(ground.TownStock.Count);
-        foreach (var vendor in ground.TownStock.Select(l => l.Vendor.Guid).Distinct())
+        var all = new List<TownStockVerdict>(lines.Count);
+        foreach (var vendor in lines.Select(l => l.Vendor.Guid).Distinct())
         {
-            all.AddRange(StopPlan([.. ground.TownStock.Where(l => l.Vendor.Guid == vendor)], ground, state, facts, spells, ditch, danceWhy).Verdicts);
+            all.AddRange(StopPlan([.. lines.Where(l => l.Vendor.Guid == vendor)], ground, state, facts, spells, ditch, danceWhy).Verdicts);
         }
 
         return all;

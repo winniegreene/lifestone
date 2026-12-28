@@ -33,14 +33,14 @@ public static class BuffProfiles
         ArgumentNullException.ThrowIfNull(policy);
         if (policy.BuffsByPlay)
         {
-            return Climber;
+            return policy.Role.Buffs;
         }
 
         return Fighter.FighterProfile.ForName(characterName);
     }
 
     /// <summary>
-    /// The buff profile of every character that plays the ladder (<see cref="CharacterPolicy.BuffsByPlay"/>; M6 item 0 a6, <c>m6-ladder-buff-profile</c>): the arena profile's lines (the level VI-VII plan) with every line learned by play (<see cref="ProfileLine.ByPlay"/>): Winnie is built by what she earns, never by a
+    /// The buff profile of every war mage that plays the ladder (<see cref="CharacterRole.WarMage"/>; M6 item 0 a6, <c>m6-ladder-buff-profile</c>): the arena profile's lines (the level VI-VII plan) with every line learned by play (<see cref="ProfileLine.ByPlay"/>): Winnie is built by what she earns, never by a
     /// grant, so her spellbook holds only the levels she has learned. The buff cycle then wants a line only while the book holds a level of it, casts only the levels the book holds, and logs each line the book lacks once, by name
     /// (<c>BuffCycle.Wants</c>, <c>Choose</c>). M6 14 (<c>m6-banes</c>): with the six other armour banes (<see cref="ArmourBanes.Lines"/>: Piercing, Blade, Lightning, Flame, Frost and Acid Bane), cast in the pass at home and, in the
     /// field, only where the ground's creatures deal their damage type (<see cref="BuffCycle.FieldDamageTypes"/>). The cast order, the mana lines and the extras are the arena profile's; the profile teaches nothing (no <see cref="IBuffProfile.SpellsToLearn"/> line, only the fight extras, which no scenario sends for Winnie).
@@ -50,6 +50,28 @@ public static class BuffProfiles
         [.. ArenaProfile.Lines.Select(l => l with { ByPlay = true }), .. ArmourBanes.Lines, .. OwnCoverLines.Lines], // M6 14 (m6-banes): the six other armour banes are hers alone (BSD Mage's profile, build and kit are the arena's, unchanged); the owner, 2026-11-22: and the bot's eight other lines
         ["Focus Self", "Willpower Self", "Creature Enchantment Mastery Self", "Life Magic Mastery Self", "War Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self", "Rejuvenation Self", "Regeneration Self", "Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", .. ArmourBanes.Names, "Endurance Self", "Strength Self", "Quickness Self", "Coordination Self", "Invulnerability Self", .. OwnCoverLines.Names], // M6 7 AK, the owner's order: the bootstrap, the school masteries, the attributes, Invulnerability; last the protections and the armor lines, at the highest level the buffed skill allows; M6 14 (m6-banes, the owner's order of 2026-11-12): the six other banes right after Impenetrability and Bludgeon Bane, so the pass at home casts all eight armour lines together; the owner, 2026-11-22: then every other line of the bot's she knows (OwnCoverLines)
         ArenaProfile.FightExtras);
+
+    /// <summary>
+    /// The swordsman's buff profile (<see cref="CharacterRole.Fighter"/>): the climbers' lines in the climbers' order, each learned by play, with Heavy Weapon Mastery where theirs has War Magic Mastery. The war spells and the lines cast on a
+    /// caster in hand are left out, and so are the lines that serve only his casts: the masteries of magic and Mana Renewal. Each would put his weapon away and change no blow. The loyalty line is left out too, for he has no patron. Beside the
+    /// buffs are the two lines that turn his health into stamina and give the health back (docs/hazzard.md, "His stamina"). It teaches nothing.
+    /// </summary>
+    public static IBuffProfile Swordsman { get; } = SwordsmanOf(Climber, Fighter.FighterProfile.Brawler.WeaponMastery with { ByPlay = true }, [Fighter.FighterProfile.HealthToStamina, Fighter.FighterProfile.Brawler.HealSelf]);
+
+    /// <summary>The two lines that change no blow and still go before the others that do not: by Rejuvenation he rests a third less, and by his weapon's mastery more of his strikes land.</summary>
+    public static IReadOnlyList<string> SwordsmanFirst { get; } = ["Rejuvenation Self", Fighter.FighterProfile.Brawler.WeaponMastery.Name];
+
+    // Focus and Willpower serve his casts alone, so they go last
+    private static BuffProfile SwordsmanOf(IBuffProfile climber, ProfileLine weaponMastery, IReadOnlyList<ProfileLine> life)
+    {
+        const string War = "War Magic Mastery Self", Loyalty = "Fealty Self";
+        string[] first = ["Rejuvenation Self", weaponMastery.Name];
+        string[] forCasts = ["Creature Enchantment Mastery Self", "Life Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self"];
+        IEnumerable<ProfileLine> His(IEnumerable<ProfileLine> lines) => lines
+            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && l.Name != Loyalty && !forCasts.Contains(l.Name))
+            .Select(l => l.Name == War ? weaponMastery : l);
+        return new BuffProfile("swordsman", [.. His(climber.Lines), .. life.Select(l => l with { ByPlay = true })], [.. His(climber.BuffOrder).Select(l => l.Name).OrderBy(n => n is "Focus Self" or "Willpower Self" ? 2 : first.Contains(n) ? 0 : 1)], []);
+    }
 }
 
 /// <summary>
@@ -463,7 +485,7 @@ public sealed class RebuffHostLogic : IDisposable
     {
         _ledger = ArmourBuffLedger.For(session.State);
         _cycle = BuffPasses.Pass(session, _spells!, _options, _log, _cycleStore, _profile);
-        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log, Fighter.CasterSwap.ForCharacter(_characterName, session.Actions, session.State, _log)); // M4 P5a C1b: a fighter swaps its weapon for the caster around a pass; the mage gets none. Made enabled: the host's switch (_want) sets it on every tick.
+        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log); // Made enabled: the host's switch (_want) sets it on every tick.
         _notices = new RebuffPassNotices(_driver, _cycle, _options.RebuffMarginSeconds, _notice ?? LifestoneNotices.ChatSink(session));
     }
 

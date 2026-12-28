@@ -34,7 +34,7 @@ public static class JobBolt
 
         var lines = bolts.Select(b => b.Line).ToList();
         var plan = ladder.LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default,
-            BuffBotCover.For(state).Covering, lines);
+            BuffBotCover.For(state).Covering, lines, role: state.Policy.Role);
         return [.. plan.Where(n => lines.Contains(n.Line.Name) && n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome)];
     }
 

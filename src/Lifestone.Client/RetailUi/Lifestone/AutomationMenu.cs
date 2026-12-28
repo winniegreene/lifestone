@@ -127,6 +127,9 @@ public sealed class AutomationMenu : IUiElementListener, IUiGlobalListener, IDis
     /// <summary>Stops the run (the stop row): the play host's; returns the line the status shows (the chat's answer to <c>/stop</c>).</summary>
     public Func<string>? Stop { get; set; }
 
+    /// <summary>The character's gender (<see cref="PlayerQualities.Gender"/>): it decides the pronoun of every line. Without it they stay as they are written.</summary>
+    public Func<int>? Gender { get; init; }
+
     /// <summary>True while the window shows.</summary>
     public bool IsOpen => _window is { IsDeleted: false, Visible: true };
 
@@ -384,6 +387,8 @@ public sealed class AutomationMenu : IUiElementListener, IUiGlobalListener, IDis
 
     private void OnChanged() => _dirty = true;
 
+    private string Voiced(string line) => AutopilotVoice.Of(line, Gender?.Invoke() ?? 0);
+
     private string Unwired(JobEntry entry)
     {
         _manager.Services.Log.Warn(UiElementManager.Category, $"the automation menu's row '{entry.Label}' was chosen but nothing is wired to it (the play host wires Choose and Stop when it starts)");
@@ -392,7 +397,7 @@ public sealed class AutomationMenu : IUiElementListener, IUiGlobalListener, IDis
 
     private string SetStatus(string line)
     {
-        var text = Clip(line.ReplaceLineEndings(" "));
+        var text = Clip(Voiced(line).ReplaceLineEndings(" "));
         if (!string.Equals(text, _statusText, StringComparison.Ordinal))
         {
             _statusText = text;
@@ -463,7 +468,7 @@ public sealed class AutomationMenu : IUiElementListener, IUiGlobalListener, IDis
                 return;
             }
 
-            row.SetText(FormatRow(entry, current));
+            row.SetText(Voiced(FormatRow(entry, current)));
             row.SetMouseVisible(false);
             row.ResizeTo(Math.Max(1, list.Box.Width), row.Box.Height);
             list.AddItem(row);

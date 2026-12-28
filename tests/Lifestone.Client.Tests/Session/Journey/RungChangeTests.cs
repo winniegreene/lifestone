@@ -9,6 +9,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
@@ -1709,6 +1710,25 @@ public sealed partial class RungChangeTests
         Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)); // no bolt: the recall only
     }
 
+    /// <summary>The same health, given for stamina by a move that gives it back: no line of the walk is under it, the fight-back goes on, kills, and the run arrives.</summary>
+    [Fact]
+    public void Health_that_a_move_gives_back_is_not_under_the_attackers_line()
+    {
+        var (t, ground) = RetreatRig(recall: true, line: 40);
+        FirstRunAttacked(t, () =>
+        {
+            t.Attacker(0x80001944, "Tusker Slave", 3f, wcid: 999_999);
+            var own = OwnHealthSpent.Of(t.R.H.State);
+            own.Begins(170, 160, t.Now + 1);
+            t.Caster.SetHealth(10);
+            own.Ends(160, 10);
+        });
+        t.CastAt = (spell, target) => t.Kill(target);
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(t.Lines("retreat due"));
+    }
+
     /// <summary>
     /// M6 6 E, M6 14 retreat attackers: a destination whose line is 0 (D91: the fight on that ground never retreats) does not set the walk's: over the attackers' line (here the general fallback 50% of an attacker with no facts, a
     /// weenie the world database does not hold) the fight-back goes on, kills, and the run arrives.
@@ -2899,6 +2919,9 @@ internal sealed partial class RungRig
     /// <summary>The untargeted recall spells the server answers with a teleport (spell id to the landing).</summary>
     public Dictionary<uint, (uint Cell, Vector3 At)> RecallTo { get; } = [];
 
+    /// <summary>Where the server puts him at the end of /lifestone's motion, or null: it answers none.</summary>
+    public (uint Cell, Vector3 At)? CommandTo { get; set; }
+
     /// <summary>The session view the rig's stations and legs step over.</summary>
     public IGameSessionView Session => new View(R, Live);
 
@@ -2952,9 +2975,12 @@ internal sealed partial class RungRig
     /// <param name="maxSeconds">The bound.</param>
     /// <param name="dt">The step.</param>
     /// <param name="each">M6 14 entry recharge: called after each step (the test's world moves: an attacker arrives).</param>
+    /// <summary>The run <see cref="RunStation"/> steps now, for its <c>each</c>.</summary>
+    public IStationRun? Running { get; private set; }
+
     public (IStationRun Run, ScenarioStatus Status) RunStation(IStation station, JourneyContext context, double maxSeconds = 600, double dt = 0.25, Action? each = null)
     {
-        var run = station.Start(context);
+        var run = Running = station.Start(context);
         var end = Now + maxSeconds;
         var status = ScenarioStatus.Running;
         while (status == ScenarioStatus.Running && Now < end)
@@ -3115,6 +3141,14 @@ internal sealed partial class RungRig
 
                         R.UseDone(NoComponents.Contains(spell) ? 0x0400u : 0u);
                     });
+                    break;
+                case FakeSendKind.TeleToLifestone:
+                    Events.Add("lifestone");
+                    if (CommandTo is { } sanctuary)
+                    {
+                        After(Lifestone.Client.Session.Vitals.RemedyTimes.Lifestone, () => Teleport(sanctuary.Cell, sanctuary.At));
+                    }
+
                     break;
                 case FakeSendKind.Tell:
                     KojiHears(send);

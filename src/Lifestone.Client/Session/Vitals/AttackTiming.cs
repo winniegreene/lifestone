@@ -150,6 +150,11 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <summary>The third central moment of the seconds between two of its attacks over the cube of their mean; 2 when the timing is not derived, as for attacks that come as they will.</summary>
     public double PeriodSkew { get; init; } = 2;
 
+    /// <summary>
+    /// The mean seconds from an attack's start to its hit: a strike at its animation's attack frames, a missile at the end of its aim, a spell at the end of its wind-up. 0 when the timing is not derived.
+    /// </summary>
+    public double HitDelaySeconds { get; init; }
+
     /// <summary>The mean seconds between two of its physical hits (infinity when it lands none).</summary>
     public double SecondsPerHit => HitsPerSecond > 0 ? 1.0 / HitsPerSecond : double.PositiveInfinity;
 
@@ -368,7 +373,10 @@ public static class AttackTimings
         public Func<uint, DatReaderWriter.Enums.MagicSchool?>? School { get; init; }
     }
 
-    private readonly record struct Option(double P, uint Motion, double Seconds, double RawSeconds, int Strikes);
+    private readonly record struct Option(double P, uint Motion, double Seconds, double RawSeconds, int Strikes, double HitDelay);
+
+    /// <summary>The share of an animation its strike lands at where it holds no attack hook (<c>defaultAttackFrames</c>, Monster_Melee.cs:331 @95ef426d).</summary>
+    private const double HookLessStrike = 1 / 3.0;
 
     /// <summary>The timing of weenie <paramref name="wcid"/> from its facts and the dats (see the class); <see cref="AttackTiming.Underived"/> when its tables are not at hand.</summary>
     /// <param name="wcid">The weenie class.</param>
@@ -415,7 +423,7 @@ public static class AttackTimings
             var reload = Length(mt, dats, stance, DefaultOf(mt, stance), Reload) / speed;
             var link = Length(mt, dats, stance, reload > 0 ? Reload : AimLevel, Ready);
             physicalEnd = launch + reload + link;
-            options.Add(new Option(1, AimLevel, physicalEnd + MissileDelaySeconds, physicalEnd, 1));
+            options.Add(new Option(1, AimLevel, physicalEnd + MissileDelaySeconds, physicalEnd, 1, launch));
             physicalWhy = string.Create(c, $"a missile in stance 0x{stance:X8}: the aim {launch:0.###} s, the reload {reload:0.###} s at speed {speed:0.###} (Quickness {f.Quickness}), the link to Ready {link:0.###} s and MissileDelay {MissileDelaySeconds:0.#} s, one projectile");
         }
         else
@@ -519,6 +527,7 @@ public static class AttackTimings
             PowerupSeconds = powerup,
             PeriodSpread = periodSpread,
             PeriodSkew = periodSkew,
+            HitDelaySeconds = ((1 - pm) * physicalOptions.Sum(o => o.P * o.HitDelay)) + (pm * pre),
             AttackSkill = attackSkill,
             Ranged = ranged,
         };
@@ -584,8 +593,8 @@ public static class AttackTimings
                 }
 
                 var raw = Length(mt, dats, stance, DefaultOf(mt, stance), motion);
-                var strikes = AttackFrames(mt, dats, stance, motion);
-                options.Add(new Option(p, motion, raw / speed, raw, strikes));
+                var frames = AttackFrameTimes(mt, dats, stance, motion);
+                options.Add(new Option(p, motion, raw / speed, raw, Math.Max(1, frames.Count), raw / speed * (frames.Count > 0 ? frames.Average() : HookLessStrike)));
             }
         }
 
@@ -640,70 +649,41 @@ public static class AttackTimings
         return stance;
     }
 
-    /// <summary>ACE's <c>WorldObject_Weapon.GetAttackType</c> for a monster's main hand at power 0.5 (over the thrust threshold 0.33).</summary>
-    private static uint WeaponAttackType(uint attackType, uint stance)
+    /// <summary>The power from which a weapon that thrusts and slashes slashes (<c>WorldObject_Weapon.ThrustThreshold</c>).</summary>
+    internal const float ThrustThreshold = 0.33f;
+
+    /// <summary>ACE's <c>WorldObject_Weapon.GetAttackType</c> for the main hand at <paramref name="power"/>; a monster's is 0.5.</summary>
+    internal static uint WeaponAttackType(uint attackType, uint stance, float power = 0.5f)
     {
         attackType &= ~OffhandBits;
+        var slashes = power >= ThrustThreshold;
+        bool Has(uint bits) => (attackType & bits) == bits;
+        uint OrThrust(uint bits) => slashes || !Has(Thrust) ? bits : Thrust;
         if (stance == DualWieldCombat)
         {
-            if ((attackType & (TripleThrust | TripleSlash)) == (TripleThrust | TripleSlash))
-            {
-                attackType = TripleSlash;
-            }
-            else if ((attackType & (DoubleThrust | DoubleSlash)) == (DoubleThrust | DoubleSlash))
-            {
-                attackType = DoubleSlash;
-            }
-            else if ((attackType & DoubleThrust) != 0)
-            {
-                attackType = DoubleThrust;
-            }
-            else if ((attackType & (Thrust | DoubleSlash)) == (Thrust | DoubleSlash))
-            {
-                attackType = DoubleSlash;
-            }
-            else if ((attackType & (Thrust | TripleSlash)) == (Thrust | TripleSlash))
-            {
-                attackType = TripleSlash;
-            }
+            attackType = Has(TripleThrust | TripleSlash) ? (slashes ? TripleSlash : TripleThrust)
+                : Has(DoubleThrust | DoubleSlash) ? (slashes ? DoubleSlash : DoubleThrust)
+                : Has(DoubleThrust) ? OrThrust(DoubleThrust)
+                : Has(Thrust | DoubleSlash) ? OrThrust(DoubleSlash)
+                : Has(Thrust | TripleSlash) ? OrThrust(TripleSlash)
+                : attackType;
         }
         else if (stance == SwordShieldCombat)
         {
-            if ((attackType & TripleThrust) != 0)
-            {
-                attackType = TripleThrust;
-            }
-            else if ((attackType & DoubleThrust) != 0)
-            {
-                attackType = DoubleThrust;
-            }
-            else if ((attackType & Thrust) != 0 && (attackType & (DoubleSlash | TripleSlash)) != 0)
-            {
-                attackType = Thrust;
-            }
+            attackType = Has(TripleThrust) ? OrThrust(TripleThrust)
+                : Has(DoubleThrust) ? OrThrust(DoubleThrust)
+                : Has(Thrust | DoubleSlash) || Has(Thrust | TripleSlash) ? Thrust
+                : attackType;
         }
         else if (stance == SwordCombat)
         {
-            if ((attackType & TripleSlash) != 0)
-            {
-                attackType = TripleSlash;
-            }
-            else if ((attackType & DoubleSlash) != 0)
-            {
-                attackType = DoubleSlash;
-            }
-            else if ((attackType & DoubleThrust) != 0)
-            {
-                attackType = Thrust;
-            }
+            attackType = Has(TripleSlash) ? OrThrust(TripleSlash)
+                : Has(DoubleSlash) ? OrThrust(DoubleSlash)
+                : Has(DoubleThrust) ? Thrust
+                : attackType;
         }
 
-        if ((attackType & (Thrust | Slash)) == (Thrust | Slash))
-        {
-            attackType = Slash;
-        }
-
-        return attackType;
+        return Has(Thrust | Slash) ? (slashes ? Slash : Thrust) : attackType;
     }
 
     /// <summary>ACE's <c>AttackType.ReduceMultiStrike</c> (double and triple to single), 0 for another value.</summary>
@@ -742,7 +722,7 @@ public static class AttackTimings
     }
 
     /// <summary>The stance's default motion (<c>MotionTable.GetDefaultMotion</c>: its StyleDefaults, else 0).</summary>
-    private static uint DefaultOf(MotionTableData mt, uint stance) => mt.StyleDefaults.TryGetValue(stance, out var d) ? d : 0;
+    internal static uint DefaultOf(MotionTableData mt, uint stance) => mt.StyleDefaults.TryGetValue(stance, out var d) ? d : 0;
 
     /// <summary>ACE's <c>MotionTable.GetAnimData</c>: the link from <paramref name="current"/> to <paramref name="motion"/> in <paramref name="stance"/>, else from the stance's empty key; none when neither holds it.</summary>
     private static IReadOnlyList<AnimDataRef> AnimData(MotionTableData mt, uint stance, uint current, uint motion)
@@ -761,7 +741,7 @@ public static class AttackTimings
     }
 
     /// <summary>ACE's <c>MotionTable.GetAnimationLength</c> at speed 1: each animation's frames (to its last when the high frame is -1 or past it) over its framerate, summed.</summary>
-    private static double Length(MotionTableData mt, Dats dats, uint stance, uint current, uint motion)
+    internal static double Length(MotionTableData mt, Dats dats, uint stance, uint current, uint motion)
     {
         var length = 0.0;
         foreach (var a in AnimData(mt, stance, current, motion))
@@ -777,10 +757,10 @@ public static class AttackTimings
         return length;
     }
 
-    /// <summary>ACE's <c>MotionTable.GetAttackFrames</c>: the attack hooks over every frame of the motion's animations; ACE's one default strike when there are none.</summary>
-    private static int AttackFrames(MotionTableData mt, Dats dats, uint stance, uint motion)
+    /// <summary>ACE's <c>MotionTable.GetAttackFrames</c>: the attack hooks over every frame of the motion's animations, each as the share of the frames before it.</summary>
+    internal static IReadOnlyList<double> AttackFrameTimes(MotionTableData mt, Dats dats, uint stance, uint motion)
     {
-        var count = 0;
+        var (hooks, frames) = (new List<int>(), 0);
         foreach (var a in AnimData(mt, stance, DefaultOf(mt, stance), motion))
         {
             foreach (var frame in dats.Animation(a.AnimId)?.PartFrames ?? [])
@@ -789,13 +769,15 @@ public static class AttackTimings
                 {
                     if (hook is AttackHook)
                     {
-                        count++;
+                        hooks.Add(frames);
                     }
                 }
+
+                frames++;
             }
         }
 
-        return count == 0 ? 1 : count;
+        return [.. hooks.Select(h => h / (double)frames)];
     }
 
     /// <summary>

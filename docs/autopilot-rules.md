@@ -98,6 +98,68 @@ section of [session.md](session.md).
   An existing sprint file gets the setting on its next launch if missing. An explicit `none` keeps the
   ordinary floor, as in the default Winnie and Dora files.
 
+## The swordsman
+
+Every rule in this file holds for Hazzard too, unless a line here says otherwise; "she" is the character. His design and
+its figures are [hazzard.md](hazzard.md).
+
+- **What he is** (the owner, 2026-12-23): an Aluvian man with a sword and a shield. He starts with 100 Strength, 100
+  Coordination and 100 Focus. Melee Defense and Heavy Weapons are specialised at his creation. The other skills come in
+  this order: Shield, Healing, Item Enchantment, Life Magic, Creature Enchantment. The first three are trained at his
+  creation, and the last two as soon as his levels pay for them ("What his credits buy").
+- **His experience goes to Heavy Weapons first, then to Melee Defense** (the owner, 2026-12-23). The limit of 10% of the
+  experience for Maximum Health, and for any one attribute, is his too. His plan aims at that limit and hers at 5%, since
+  a swing and a blow taken lean on both ("How he spends experience").
+- **The buff bot gives him buffs and nothing else** (the owner, 2026-12-23). He asks for the fighter's round, `sword`. He
+  banks nothing with the bot and asks for no banked piece.
+- **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
+  wield and the best shield, by one rule ("What his hands hold"). A sword, or the dirk his Academy made, goes before any
+  other weapon of that skill, and that dirk is never sold or dropped. He keeps one wand in the pack where she keeps two.
+- **He is a swordsman: a sword goes before speed.** While he holds neither a sword nor his dirk he takes the first sword of
+  his skill that he may wield off a corpse, though he kills slower with it than with what is in his hand.
+- **He takes a better sword or shield off a corpse, whatever it sells for,** and has it in hand before the next fight.
+  Better is a sword that fells the creatures of his ground faster, and a shield that stops more of a blow there ("What his
+  hands hold"). One better sword that he can wield within ten levels is kept for then. `found_weapons` in his settings file
+  turns all of it off.
+- **His first armour is the starting chest's plate** ("His first armour"). The robe and the leather set are hers. A piece of
+  it goes when a better one is worn in its place, and no part of him is left bare for it ("What he wears"). It then goes
+  back to the man who gave it.
+- **He wears what his own fight gains by,** and nothing for its lines alone: a line that changes nothing in his fight is
+  worth nothing, on a free finger too. The loot, the town trip, the keep and the sale ask that one question ("What he wears").
+  A piece that asks for Melee Defense is judged like any other, for he trains it. One that asks for Missile or Magic Defense
+  is never picked up.
+- **He carries no spare gear.** He banks nothing, so what he does not wear is sold on the next trip. A great piece that covers a
+  part of the body better than his whole piece there waits for its other half.
+- **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
+  shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs or a
+  scroll: a visit made for another reason buys what those buffs burn, and nothing for a bolt or for mana. The Platinum Scarab
+  is only the buff bot's fee to him, from level 60.
+- **He heals with kits and drinks and does not run short of them** ("What he carries"). He buys the kit and the drinks of his
+  home town's healer that give back the most a second where he heals, their chance counted, of those his money pays. He takes
+  them off corpses too, whatever their value, while he holds less than a sale leaves him, and they count like bought ones. He
+  carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
+  `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
+- **A healing kit heals him, then a health drink,** in a fight and out of one: he casts nothing in the field ("How he
+  stays alive"). Under attack no kit takes the last of his stamina: a stamina drink goes before it.
+- **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
+  ask for heals. The loot he carries counts as money for it. A trip that this money cannot use is not made, and with nothing
+  left that heals him all of it may go on kits. In town he sells first. The coin he then holds chooses the kit and the
+  drinks, and they are bought before a focus and a scroll.
+- **A sale leaves him two trips' worth of both.** The kit that heals him worst goes first, and of two alike the emptier
+  ([pack-rules.md](pack-rules.md)).
+- **He turns health into stamina, heals himself and fights on** (the owner), once he has Healing and Life Magic.
+  Between fights the spell goes before a rest, and a rest before a drink. In a fight it goes only where he would fall without
+  it: to win, or to come nearest to that when he can not get home either ("His stamina").
+- **He rests before a pull** with his stamina under 30% or his health under 50%, until both are at 75%, on every ground
+  and at every level ("How he stays alive").
+- **He takes on as many at once** as his health, his stamina and the uses left in his kits last to the last kill ("How a
+  hunt goes").
+- **He leaves a fight** only when he would not live through it and his health still pays for the way home. With less he
+  fights on ("How he stays alive").
+- **His way home is the /lifestone command,** 15 seconds in which he can do nothing else. What he can beat of those
+  after him he fights first ("How he stays alive").
+- **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
+
 ## Staying alive
 
 - **Survival sits above every activity** (2026-11-09; M6 D119; [automation-engine.md](automation-engine.md)). One

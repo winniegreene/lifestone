@@ -180,7 +180,8 @@ public static class GearReturn
     /// <param name="held">The pieces in the packs, not worn.</param>
     /// <param name="worn">The pieces worn now.</param>
     /// <param name="context">The character and the ground, for the scores.</param>
-    public static GearReturnPlan Plan(GearReturnTable table, IReadOnlyList<GearReturnHeld> held, IReadOnlyList<WornPiece> worn, GearContext context)
+    /// <param name="byCover">True for one whose outfits his own fight orders: what he wears over a piece's parts is the better one, so the scores and the guard are not asked.</param>
+    public static GearReturnPlan Plan(GearReturnTable table, IReadOnlyList<GearReturnHeld> held, IReadOnlyList<WornPiece> worn, GearContext context, bool byCover = false)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(held);
@@ -226,7 +227,7 @@ public static class GearReturn
                 continue;
             }
 
-            var rivals = worn.Where(w => c.Coverage != 0 ? (w.Coverage & c.Coverage) != 0 : (w.Location & c.ValidLocations) != 0).ToList();
+            var rivals = byCover ? [] : worn.Where(w => c.Coverage != 0 ? (w.Coverage & c.Coverage) != 0 : (w.Location & c.ValidLocations) != 0).ToList();
             var own = GearScore.Of(c, context);
             var scored = rivals.Select(w => (Piece: w, Score: GearScore.Of(w, context))).OrderByDescending(p => p.Score.Total).ToList();
             var best = scored.FirstOrDefault();

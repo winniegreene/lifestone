@@ -89,15 +89,16 @@ public static class BuffLapseRule
     }
 
     /// <summary>
-    /// True when her book holds a castable level of the line named <paramref name="line"/> (the bot's <see cref="BuffBotLine.Line"/>, her own profile's name): the climber's profile has the line, the
+    /// True when her book holds a castable level of the line named <paramref name="line"/> (the bot's <see cref="BuffBotLine.Line"/>, her own profile's name): the character's own profile has the line, the
     /// spellbook is read and holds one of its levels, and the line's school is trained. A line her profile does not hold (Sprint, Jumping Mastery) has nothing of hers to cover it.
     /// </summary>
     /// <param name="self">Her state.</param>
     /// <param name="line">The line's name.</param>
-    public static bool BookCasts(SelfState self, string line)
+    /// <param name="own">The lines the character casts on itself (<see cref="CharacterRole.Buffs"/>).</param>
+    public static bool BookCasts(SelfState self, string line, IBuffProfile own)
     {
         ArgumentNullException.ThrowIfNull(self);
-        if (BuffProfiles.Climber.LineNamed(line) is not { } profile || !self.Spellbook.IsKnown)
+        if (own.LineNamed(line) is not { } profile || !self.Spellbook.IsKnown)
         {
             return false;
         }

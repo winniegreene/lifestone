@@ -271,7 +271,7 @@ public sealed class AutomationInspector : IUiElementListener, IUiGlobalListener,
         Refreshes++;
         SetIfChanged(_counters, ref _countersText, FormatCounters(_log));
         SetIfChanged(_state, ref _stateText, FormatState(_session.Actions.KillSwitch, _session.Actions.DryRun));
-        SetIfChanged(_autopilotLines, ref _autopilotText, FormatAutopilot(_autopilot?.Status, _jobs));
+        SetIfChanged(_autopilotLines, ref _autopilotText, AutopilotVoice.Of(FormatAutopilot(_autopilot?.Status, _jobs), _session.State.Self.Qualities.Gender));
         UpdateRows();
     }
 

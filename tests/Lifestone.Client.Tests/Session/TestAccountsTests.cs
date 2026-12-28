@@ -12,7 +12,8 @@ public sealed class TestAccountsTests
     [Fact]
     public void The_list_is_the_four_accounts_with_one_fighter_each_for_melee_and_archer_and_the_throwaway_on_tools()
     {
-        Assert.Equal(["test", "test-melee", "test-archer", "test-tools", "qwinnie", "buffbot", "dora", "wren"], TestAccounts.Keys);
+        Assert.Equal(["test", "test-melee", "test-archer", "test-tools", "qwinnie", "buffbot", "dora", "wren", "hazzard"], TestAccounts.Keys);
+        Assert.Equal(["Hazzard"], TestAccounts.Characters["hazzard"]);
         Assert.Equal(["Wren the Blurry"], TestAccounts.Characters["wren"]);
         Assert.Equal(["Dora"], TestAccounts.Characters["dora"]); // the live test character, alone on her account
         Assert.Equal(["Qwinnie"], TestAccounts.Characters["qwinnie"]);
@@ -32,6 +33,7 @@ public sealed class TestAccountsTests
     [InlineData("Lifestone Throwaway", "test-tools")]
     [InlineData("koji the enchanter", "buffbot")]
     [InlineData("dora", "dora")]
+    [InlineData("HAZZARD", "hazzard")]
     public void A_character_belongs_to_its_account(string character, string account) => Assert.Equal(account, TestAccounts.AccountOf(character));
 
     [Fact]

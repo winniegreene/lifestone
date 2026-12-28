@@ -540,6 +540,22 @@ public sealed class QuestCatalogSqlTests
         Assert.Equal((Sentry, "finalize_give", EmoteAwardNoShareXp, 5000L), Assert.Single(awards, a => a.Wcid == Sentry));
     }
 
+    /// <summary>The award every build of Dora leaves the Academy with (<see cref="Lifestone.Client.Session.Scenarios.DoraBuild.AcademyExitAward"/>): the one experience Jonathan gives, whole at any level.</summary>
+    [RequiresPinnedWorldSqlFact]
+    public void The_academys_exit_gives_the_award_a_build_counts_on()
+    {
+        const uint Jonathan = 29324;
+        var emoteIds = new HashSet<long>();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["weenie_properties_emote"] = r => (uint)r.L("object_Id") is Jonathan && emoteIds.Add(r.L("id")),
+            ["weenie_properties_emote_action"] = r => emoteIds.Contains(r.L("emote_Id")),
+        });
+        var award = Assert.Single(tables["weenie_properties_emote_action"].View(), a => a.L("type") is EmoteAwardXp or EmoteAwardNoShareXp or EmoteAwardLevelProportionalXp);
+        Assert.Equal((EmoteAwardNoShareXp, Lifestone.Client.Session.Scenarios.DoraBuild.AcademyExitAward), (award.L("type"), award.L("amount_64")));
+    }
+
     /// <summary>
     /// The Blood Shreth Kill Task counts the Blood Shreth 4110 alone: it is the only creature of the Cave of Alabree's targets that carries the KillQuest string
     /// (PropertyString 45, read by ACE <c>Creature_Death.cs:44-49</c>), so the young the shreths generate (26684, 26687) and the Hunter Shreth 4111 add nothing to the counter.

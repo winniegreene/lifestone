@@ -110,6 +110,20 @@ public sealed class HeadlessOptionsTests
         Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-grounds-dir=cache/auto-ground/x"]).Errors, e => e.StartsWith("--dora-grounds-dir: it names the folder --dora-hop's ground is read from", StringComparison.Ordinal));
     }
 
+    /// <summary>The two offline answers of Dora's build: a file grown to a level, and the plan. A growth needs the file it grows.</summary>
+    [Fact]
+    public void Dora_grow_needs_a_file_and_dora_plan_is_off_until_asked()
+    {
+        var plain = HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=30", "--dora-file=cache/characters/a.json"]);
+        Assert.Empty(plain.Errors);
+        Assert.Equal((null, false), (plain.DoraGrow, plain.DoraPlan));
+        var both = HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=30", "--dora-file=cache/characters/a.json", "--dora-grow=cache/characters/a-30.json", "--dora-plan"]);
+        Assert.Empty(both.Errors);
+        Assert.Equal(("cache/characters/a-30.json", true), (both.DoraGrow, both.DoraPlan));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=30", "--dora-grow=cache/characters/a-30.json"]).Errors, e => e.StartsWith("--dora-grow: it grows the character file --dora-file names", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=buffbot", "--dora-plan"]).Errors, e => e.StartsWith("--dora-plan: only --scenario=dora-build takes it", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Bot_spells_requires_the_bot_account_and_refuses_creation_and_other_names()
     {

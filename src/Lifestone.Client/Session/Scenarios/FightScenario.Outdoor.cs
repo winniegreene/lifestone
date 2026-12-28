@@ -31,24 +31,17 @@ public sealed partial class FightScenario
     private readonly HashSet<uint> _largePullsNoted = [];
 
     // Only the voluntary pick and the sight check use this list. The defence pick above them always gets first choice.
-    private void ExcludeLargePulls(IGameSessionView session, in CellFrame here)
+    private void ExcludeLargePulls(IGameSessionView session, double clock, in CellFrame here)
     {
-        if (_ground.Outdoor is not { MaxPullSize: > 0 } outdoor)
+        var most = _ground.Outdoor is { MaxPullSize: > 0 and var limit } ? limit : int.MaxValue;
+        var asks = AsksGroupRule(session);
+        _groupLeftForNow = false;
+        if (most == int.MaxValue && !asks)
         {
             return;
         }
 
-        _pullCreatures.Clear();
-        var radius = (_walk as OutdoorFightWalk)?.SetupRadius;
-        var self = session.State.Self.Guid;
-        foreach (var o in session.State.Objects.All)
-        {
-            if (HostileCreatureFeed.IsHostile(o, self) && !_killed.Contains(o.Guid) && session.Live.At(o) is { } body)
-            {
-                _pullCreatures.Add(HostileCreatureFeed.WakeAt(o, body, radius, onHer: false));
-            }
-        }
-
+        ReadPulls(session);
         var at = here.ToGlobal();
         var centre = new Vector2((float)at.X, (float)at.Y);
         for (var i = 0; i < _pullCreatures.Count; i++)
@@ -60,13 +53,32 @@ public sealed partial class FightScenario
             }
 
             var count = WakeReach.PullSize(_pullCreatures, i);
-            if (count > outdoor.MaxPullSize)
+            if (count > most)
             {
                 _pickExcluded.Add(c.Guid);
                 if (_largePullsNoted.Add(c.Guid))
                 {
-                    _log.Info(LogCategory, $"outdoor pull: skipped {c.Name} 0x{c.Guid:X8}: {count} together exceeds the ground's limit of {outdoor.MaxPullSize}");
+                    _log.Info(LogCategory, $"outdoor pull: skipped {c.Name} 0x{c.Guid:X8}: {count} together exceeds the ground's limit of {most}");
                 }
+            }
+            else if (asks && LeavesAlone(session, clock, i, out var forNow))
+            {
+                _pickExcluded.Add(c.Guid);
+                _groupLeftForNow |= forNow;
+            }
+        }
+    }
+
+    private void ReadPulls(IGameSessionView session)
+    {
+        _pullCreatures.Clear();
+        var radius = (_walk as OutdoorFightWalk)?.SetupRadius;
+        var self = session.State.Self.Guid;
+        foreach (var o in session.State.Objects.All)
+        {
+            if (HostileCreatureFeed.IsHostile(o, self) && !_killed.Contains(o.Guid) && session.Live.At(o) is { } body)
+            {
+                _pullCreatures.Add(HostileCreatureFeed.WakeAt(o, body, radius, onHer: false));
             }
         }
     }

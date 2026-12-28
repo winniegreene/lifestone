@@ -3,6 +3,7 @@ using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -65,6 +66,21 @@ public sealed record BurnPlanInput(IBuffProfile Her, IReadOnlyDictionary<uint, S
 {
     /// <summary>The minutes to the next planned trip: the 75 minutes of consumables (<see cref="PackBudgetRule.SupplyMinutes"/>, docs/autopilot-rules.md, "Consumables").</summary>
     public double CycleMinutes { get; init; } = PackBudgetRule.SupplyMinutes;
+
+    /// <summary>
+    /// True for a role that casts only its own buffs (<see cref="CharacterRole.CastsInTheField"/> is false): the plan is what those burn on the foci formula, so it reads the schools whose focus is held and no other. An armour line counts
+    /// twice, at what he wears and at the shield in the pack (<see cref="BuffCycle"/>). None of them calls a trip.
+    /// </summary>
+    public bool OwnBuffsOnly { get; init; }
+
+    /// <summary>
+    /// The mana of <see cref="CycleMinutes"/>, for <see cref="OwnBuffsOnly"/>: the maximum and what comes back. The lines that turn health into stamina and give it back (<see cref="ProfileRole.HealthTransfer"/>,
+    /// <see cref="ProfileRole.HealSelf"/>) have no set count of casts: what the buffs leave of this mana is the bound on them.
+    /// </summary>
+    public double CycleMana { get; init; }
+
+    /// <summary>The worn pieces an armour line cast at himself is charged for (<see cref="ArmourBuffLedger.PiecesCharged"/>), for <see cref="CycleMana"/>.</summary>
+    public int ArmourPieces { get; init; }
 }
 
 /// <summary>
@@ -142,11 +158,20 @@ public sealed class BurnPlan
         ArgumentNullException.ThrowIfNull(input);
         var lines = new Dictionary<uint, List<BurnLine>>();
         string? unknown = null;
+        var buffMana = 0.0;
         foreach (var line in input.Her.BuffOrder)
         {
-            if (!line.IsBuff || input.HoldsFocus(line.School) || input.Skill(line.School) is not { } skill || Cast(line, input, skill) is not { } info)
+            if (!line.IsBuff || input.HoldsFocus(line.School) != input.OwnBuffsOnly || input.Skill(line.School) is not { } skill || Cast(line, input, skill) is not { } info)
             {
-                continue; // the foci formula, a school she cannot read, or no level her book holds that her skill casts at the bar
+                continue; // the other formula, a school she cannot read, or no level her book holds that her skill casts at the bar
+            }
+
+            if (input.OwnBuffsOnly)
+            {
+                var (times, armour) = (CastsPerCycle(info.Duration, input.RebuffMarginSeconds, input.CycleMinutes), line.Role == ProfileRole.ItemBuffArmor);
+                Add(lines, info, line.Name, times * (armour ? 2 : 1), BurnUse.Skippable, string.Empty, holdsFocus: true);
+                buffMana += times * (armour ? (double)GearCasts.ManaCeiling(info, input.ArmourPieces) + info.BaseMana : info.BaseMana);
+                continue;
             }
 
             if (string.IsNullOrEmpty(input.AccountName))
@@ -160,9 +185,14 @@ public sealed class BurnPlan
             Add(lines, info, line.Name, casts, use, input.AccountName);
         }
 
+        if (input.OwnBuffsOnly)
+        {
+            AddLife(lines, input, input.CycleMana - buffMana);
+        }
+
         foreach (var id in input.FightSpells)
         {
-            if (!input.Knows(id) || !input.Spells.TryGetValue(id, out var info) || input.HoldsFocus(info.School) || string.IsNullOrEmpty(input.AccountName))
+            if (input.OwnBuffsOnly || !input.Knows(id) || !input.Spells.TryGetValue(id, out var info) || input.HoldsFocus(info.School) || string.IsNullOrEmpty(input.AccountName))
             {
                 continue;
             }
@@ -177,6 +207,25 @@ public sealed class BurnPlan
         }
 
         return new BurnPlan(components, unknown);
+    }
+
+    /// <summary>The lines that turn health into stamina and give it back, each as often as <paramref name="mana"/> pays for one cast of all of them: two lines of one level burn alike, so the sum holds whichever is cast more.</summary>
+    private static void AddLife(Dictionary<uint, List<BurnLine>> lines, BurnPlanInput input, double mana)
+    {
+        var life = new List<(string Name, SpellInfo Info)>();
+        foreach (var line in input.Her.Lines)
+        {
+            if (line.Role is ProfileRole.HealthTransfer or ProfileRole.HealSelf && input.HoldsFocus(line.School) && input.Skill(line.School) is { } skill && Cast(line, input, skill) is { } info)
+            {
+                life.Add((line.Name, info));
+            }
+        }
+
+        var casts = life.Count == 0 ? 0 : (int)Math.Max(0, mana / life.Sum(l => (double)l.Info.BaseMana));
+        foreach (var (name, info) in casts == 0 ? [] : life)
+        {
+            Add(lines, info, name, casts, BurnUse.Skippable, string.Empty, holdsFocus: true);
+        }
     }
 
     /// <summary>The level of <paramref name="line"/> a pass casts: the highest her book holds whose chance on <paramref name="skill"/> reaches the bar (<c>BuffCycle.Choose</c>'s rule), or null.</summary>
@@ -194,9 +243,9 @@ public sealed class BurnPlan
         return null;
     }
 
-    private static void Add(Dictionary<uint, List<BurnLine>> lines, SpellInfo info, string name, int casts, BurnUse use, string account)
+    private static void Add(Dictionary<uint, List<BurnLine>> lines, SpellInfo info, string name, int casts, BurnUse use, string account, bool holdsFocus = false)
     {
-        foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus: false, account))
+        foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus, account))
         {
             if (!ComponentWeenies.TryGetByComponent(component, out var weenie))
             {
@@ -282,13 +331,14 @@ public sealed class BurnPlan
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spells);
-        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || state.Policy.StarterFoci)
+        var ownBuffsOnly = !state.Policy.Role.CastsInTheField;
+        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (ownBuffsOnly ? state.Policy.NoOwnBuffs is not null : state.Policy.StarterFoci))
         {
             return Empty; // the climber buys no full-formula component (the owner, 2026-12-10): a school without its focus waits, so no keep is sized for it
         }
 
-        var her = BuffProfiles.For(state.Self.Name, state.Policy) ?? BuffProfiles.Climber;
-        var ladder = LadderLoader.WarMage;
+        var her = BuffProfiles.For(state.Self.Name, state.Policy) ?? state.Policy.Role.Buffs;
+        var ladder = LadderLoader.For(state.Policy.Role);
         var held = GearInventory.CountAll(state, out _);
         var q = state.Self.Qualities;
         return Read(new BurnPlanInput(
@@ -301,6 +351,11 @@ public sealed class BurnPlan
             ladder.PlanBuffChance,
             GateLinesOf(ladder, her, q.Level),
             FightSpellsOf(her, spells),
-            rebuffMarginSeconds));
+            rebuffMarginSeconds)
+        {
+            OwnBuffsOnly = ownBuffsOnly,
+            CycleMana = (q.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var maximum) ? maximum : 0) + (VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana) * PackBudgetRule.SupplyMinutes * 60.0),
+            ArmourPieces = ArmourBuffLedger.For(state).PiecesCharged(state),
+        });
     }
 }

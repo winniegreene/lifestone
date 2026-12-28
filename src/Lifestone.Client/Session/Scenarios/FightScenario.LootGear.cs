@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -75,6 +76,14 @@ public sealed partial class FightScenario
 
             public string Name => PutBack ? "put back" : Relight ? "re-wield" : "replace";
         }
+
+        private HandsTakeUp? _found;
+
+        private HandsRun? _takeUp => _found?.Run;
+
+        /// <summary>A better weapon or shield of the packs goes into the hands (<see cref="HandsTakeUp"/>), at the corpse that gave it or at a later one. True while the exchange runs.</summary>
+        private bool TakingUp(IGameSessionView session, double clock) =>
+            (_found ??= new HandsTakeUp(text => log.Info(LogCategory, text), text => log.Warn(LogCategory, text))).Step(session, clock, owner._ground.Name, () => owner.AttackerNow(session, clock) is not null);
 
         /// <summary>The SpellTable's row of a spell id, or null (one delegate a loot step).</summary>
         private Func<uint, Lifestone.Data.Magic.SpellInfo?> SpellRow => _spellRow ??= id => owner._spells.TryGetValue(id, out var row) ? row : null;

@@ -20,4 +20,8 @@ internal sealed class J3aView(WorldActionRig rig) : IGameSessionView
     public ActionLog ActionLog => rig.H.ActionLog;
 
     public LinkStats Link => default;
+
+    public Lifestone.Data.Dat.DatSet? Dats { get; set; }
+
+    public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable { get; set; }
 }

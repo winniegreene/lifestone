@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -54,7 +55,13 @@ public sealed class BuffPasses
         return passes._reading ??= Make(session, spells, options, log, store: null, profile: null);
     }
 
-    /// <summary>The one construction of a cycle.</summary>
+    /// <summary>The mana that the lines of his own need (<see cref="BuffCycle.ManaOwed"/>); 0 before the session's reading cycle is made.</summary>
+    internal double ManaOwed(double now) => _reading?.ManaOwed(now) ?? 0;
+
+    /// <summary>True when the pack holds what a cast of <paramref name="info"/> needs, as the reading cycle counts it.</summary>
+    internal bool HasComponents(GameState state, SpellInfo info) => _reading?.HasComponents(info) ?? (LevelFloor.HeldFor(state, info.School) is not { } held || !LevelFloor.ShortOf(held, info, out _));
+
+    /// <summary>The one construction of a cycle, with the swap of the character's hands around its casts.</summary>
     private static BuffCycle Make(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, IArmourLedgerStore? store, IBuffProfile? profile) =>
-        new BuffCycle(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile);
+        new BuffCycle(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile) { Swap = CasterSwap.For(session.Actions, session.State, (profile as FighterProfile)?.Template, log) };
 }

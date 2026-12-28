@@ -22,7 +22,7 @@ public sealed class AutopilotF23Tests(ITestOutputHelper output)
     private const uint Guard = 0x80000F23;
 
     /// <summary>A living target creature of the ground <paramref name="metres"/> from the mage.</summary>
-    private static void Hostile(ApWorld w, uint guid, float metres)
+    internal static void Hostile(ApWorld w, uint guid, float metres)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;
@@ -65,7 +65,7 @@ public sealed class AutopilotF23Tests(ITestOutputHelper output)
     }
 
     /// <summary>A scripted fight that refreshes its own buffs (as <see cref="FightScenario"/> does): the autopilot asks it, never stops it.</summary>
-    private sealed class RefreshingFight(ScriptedFight inner) : IStationRun, IStoppableFight, IBuffRefreshFight
+    internal sealed class RefreshingFight(ScriptedFight inner) : IStationRun, IStoppableFight, IBuffRefreshFight
     {
         public List<(double Margin, double Reach, string Detail)> Asked { get; } = [];
 

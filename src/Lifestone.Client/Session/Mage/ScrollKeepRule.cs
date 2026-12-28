@@ -150,7 +150,8 @@ public static class ScrollKeepRule
     /// <param name="chance">The plan's cast chance (<see cref="Ladder.PlanCastChance"/>), which sets the line's next level on the current skill.</param>
     /// <param name="spells">M6 sprint (the owner's rule of 2026-11-19: a scroll that drops is picked up and read when she does not know it): the SpellTable; with it, every scroll whose spell the book lacks and ACE lets her read now is
     /// kept (<see cref="ScrollKeepKind.Keep"/>, any school, any level, a line the buff bot casts included), one ACE would refuse now is left to the loot rules (<see cref="ScrollKeepKind.Unreadable"/>). Null: the plan lines' rule as before.</param>
-    public static ScrollKeepVerdict Evaluate(WorldObject item, IReadOnlyList<ScrollLine> lines, Spellbook book, PlayerQualities q, double chance, IReadOnlyDictionary<uint, SpellInfo>? spells = null)
+    /// <param name="role">Whose kit (<see cref="OutsideKit"/>).</param>
+    public static ScrollKeepVerdict Evaluate(WorldObject item, IReadOnlyList<ScrollLine> lines, Spellbook book, PlayerQualities q, double chance, IReadOnlyDictionary<uint, SpellInfo>? spells = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(lines);
@@ -180,7 +181,7 @@ public static class ScrollKeepRule
 
         if (spells is not null && spells.TryGetValue(id, out var info))
         {
-            return Unknown(id, info, book, q);
+            return Unknown(id, info, book, q, role);
         }
 
         foreach (var line in lines)
@@ -241,7 +242,7 @@ public static class ScrollKeepRule
     /// M6 sprint (the owner's rule of 2026-11-19): a looted scroll is kept to be read when its spell is not in the book and ACE lets her read it now (<c>Player.CanReadScroll</c>, Player_Skills.cs:458-471 @95ef426d:
     /// <see cref="ResupplyRun.CanRead(PlayerQualities, MagicSchool, uint, out string)"/>); known, refused now, or outside her kit (<see cref="OutsideKit"/>, the owner's ruling of 2026-12-17), it is the loot rules'. The verdict's <see cref="ScrollKeepVerdict.Level"/> names the spell (level 0: no plan line).
     /// </summary>
-    private static ScrollKeepVerdict Unknown(uint id, SpellInfo info, Spellbook book, PlayerQualities q)
+    private static ScrollKeepVerdict Unknown(uint id, SpellInfo info, Spellbook book, PlayerQualities q, CharacterRole? role)
     {
         var c = CultureInfo.InvariantCulture;
         var level = new ScrollLevel(0, id, info.Name, info.Power);
@@ -250,7 +251,7 @@ public static class ScrollKeepRule
             return new ScrollKeepVerdict(ScrollKeepKind.NotAbove, string.Create(c, $"{info.Name} ({id}) is in the book already: not kept"), null, level);
         }
 
-        if (OutsideKit(info) is { } outside)
+        if (OutsideKit(info, role) is { } outside)
         {
             return new ScrollKeepVerdict(ScrollKeepKind.NotInKit, string.Create(c, $"{info.Name} ({id}) {outside}: not kept, not carried, not picked up to be read (the owner, 2026-12-17)"), null, level);
         }
@@ -272,15 +273,21 @@ public static class ScrollKeepRule
     /// The owner's ruling of 2026-12-17: why a spell is one she never casts, or null when it may be. Below level VII, two kinds are outside her kit: a spell that only weakens a target or its items
     /// (no <c>Beneficial</c> flag, an enchantment) and is none of the debuff lines the fight scores (<see cref="EverySpellPlan.CastDebuffLines"/>); and a buff or heal aimed at another character (beneficial, not
     /// <c>SelfTargeted</c>, Creature Enchantment or Life Magic: <see cref="EverySpellPlan.AimedAtAnother"/>). A level VII or over is kept whatever it does, as no shop sells one. What she buys asks the same two tests
-    /// (<see cref="EverySpellVerdict.NotCast"/>, 2026-11-20 and 2026-12-18).
+    /// (<see cref="EverySpellVerdict.NotCast"/>, 2026-11-20 and 2026-12-18). For a role that casts nothing in the field a third kind is outside: every spell its own buffs and heals do not hold (<see cref="CharacterRole.Casts"/>).
     /// </summary>
     /// <param name="info">The spell's SpellTable row.</param>
-    public static string? OutsideKit(SpellInfo info)
+    /// <param name="role">Whose kit; null asks the first two tests alone.</param>
+    public static string? OutsideKit(SpellInfo info, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(info);
         if (info.Power >= ViiPower)
         {
             return null;
+        }
+
+        if (role is { CastsInTheField: false } && !role.Casts([info.Id]))
+        {
+            return "is none of the buffs and heals of a character that fights with a weapon";
         }
 
         if ((info.Flags & SpellFlags.Beneficial) == 0)
@@ -301,20 +308,37 @@ public static class ScrollKeepRule
     }
 
     /// <summary>
+    /// <see cref="Hook"/> for the session's character, every part read from its state: its role's ladder and whether it climbs one, so a ground no rung of that ladder names is planned for as the rung of its level
+    /// (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, GameState)"/>), its settings file's chance, and the lines the buff bot covers.
+    /// </summary>
+    /// <param name="state">The session's read model, read from the first item on.</param>
+    /// <param name="groundKey">The ground's profile key.</param>
+    /// <param name="spells">The SpellTable, or null.</param>
+    /// <param name="carry">Whether a scroll carried unread is kept here (<see cref="CarriedScrolls"/>); a caller that adds more keep rules passes false and asks the carry last.</param>
+    public static Func<WorldObject, string?> HookFor(Func<GameState> state, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, bool carry = true)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(groundKey);
+        Func<WorldObject, string?>? rule = null;
+        return item => (rule ??= Hook(LadderLoader.For(state().Policy.Role), groundKey, spells, () => state().Self.Spellbook, () => state().Self.Qualities, () => state().Policy.PlaysLadder, () => state().OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(state()).Covering, carry: carry, role: () => state().Policy.Role))(item);
+    }
+
+    /// <summary>
     /// The delegate <c>MageLootThresholds.KeepScroll</c> takes: the reason a scroll is kept, or null. The rung is the spell plan's at the character's level at each call (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, int, bool)"/>), so the
     /// book, the skills and the plan are those of the time; where it has none (a ground no rung names, for a character the ladder does not build) nothing is kept.
     /// </summary>
-    /// <param name="ladder">The ladder (<c>LadderLoader.WarMage</c>).</param>
+    /// <param name="ladder">The ladder of the character's role.</param>
     /// <param name="groundKey">The ground's profile key.</param>
     /// <param name="spells">The SpellTable, or null.</param>
     /// <param name="book">The session's spellbook, read at each call.</param>
     /// <param name="qualities">The session's qualities, read at each call.</param>
-    /// <param name="climber">Whether the ladder builds the character (<see cref="CharacterPolicy.WarLadder"/>), read at each call.</param>
+    /// <param name="climber">Whether the character climbs the ladder (<see cref="CharacterPolicy.PlaysLadder"/>), read at each call.</param>
     /// <param name="planChance">Her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>), read at each call.</param>
     /// <param name="catalog">The scrivener catalog (default: <see cref="ScrivenerCatalog.Default"/>).</param>
     /// <param name="botCovers">M6 item 14 S3: the bot's profile that covers her lines now (<see cref="BuffBotCover.Covering"/>; null from it: none), read at each call; null: never.</param>
     /// <param name="carry">Whether a scroll carried unread is kept here (<see cref="CarriedScrolls"/>); a caller that adds more keep rules passes false and asks the carry last.</param>
-    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, Func<bool> climber, Func<double> planChance, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null, bool carry = true)
+    /// <param name="role">The character's role (<see cref="CharacterPolicy.Role"/>), read at each call; null: the war mage's kit.</param>
+    public static Func<WorldObject, string?> Hook(Ladder ladder, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, Func<Spellbook> book, Func<PlayerQualities> qualities, Func<bool> climber, Func<double> planChance, ScrivenerCatalog? catalog = null, Func<BuffBotProfile?>? botCovers = null, bool carry = true, Func<CharacterRole>? role = null)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(groundKey);
@@ -344,8 +368,8 @@ public static class ScrollKeepRule
                 (cachedRung, cachedCover, cached) = (rung.Key, cover, PlanLines(rung, spells, cat, cover));
             }
 
-            var verdict = ladder.WithPlanCastChance(planChance()).KeepVerdict(item, cached, book(), q, spells); // M6 sprint: with the SpellTable, every unknown scroll she can read
-            return verdict.Keep ? verdict.Reason : carry ? CarriedScrolls.KeepReason(item, book(), q, spells) : null; // a scroll carried unread is never sold: the plan's verdict is for what is read on a trip
+            var verdict = ladder.WithPlanCastChance(planChance()).KeepVerdict(item, cached, book(), q, spells, role?.Invoke()); // M6 sprint: with the SpellTable, every unknown scroll she can read
+            return verdict.Keep ? verdict.Reason : carry ? CarriedScrolls.KeepReason(item, book(), q, spells, role?.Invoke()) : null; // a scroll carried unread is never sold: the plan's verdict is for what is read on a trip
         };
     }
 }

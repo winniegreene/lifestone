@@ -178,7 +178,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        var stock = _ground.Supplies.Stock.Select(l => l.Wcid).Concat(_ground.TownStock.Select(l => l.Wcid)).ToHashSet();
+        var stock = SupplyLines.Home(state, _ground).Select(l => l.Wcid).Concat(SupplyLines.Town(state, _ground).Select(l => l.Wcid)).ToHashSet();
         var foci = GearKit.MageFociWcids.ToHashSet();
         var keptFor = new Dictionary<uint, string>();
         string? all = null;

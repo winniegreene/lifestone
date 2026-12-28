@@ -36,6 +36,21 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Equal(SurvivalVerdict.Go, SurvivalRule.Decide(in input, Lines).Verdict);
     }
 
+    /// <summary>A role that spends no mana is held by none of its lines, and leaves with no heal when the guard says so, at any mana. Health alone does not send him: the guard has read the race.</summary>
+    [Theory]
+    [InlineData(100, 5, false, false, SurvivalVerdict.Go, SurvivalVerdict.Wait)]
+    [InlineData(10, 100, true, true, SurvivalVerdict.Leave, SurvivalVerdict.Go)]
+    [InlineData(10, 100, true, false, SurvivalVerdict.Go, SurvivalVerdict.Go)]
+    [InlineData(10, 5, true, false, SurvivalVerdict.Go, SurvivalVerdict.Leave)]
+    public void A_role_that_spends_no_mana_is_asked_no_line_of_it(double health, double mana, bool attacked, bool nothingPaid, SurvivalVerdict his, SurvivalVerdict hers)
+    {
+        var input = Fine() with { HealthPercent = health, ManaPercent = mana, Attacked = attacked, HostileNear = attacked, HealPayable = !attacked, GuardNothingPaid = nothingPaid };
+        var spendsNone = input with { SpendsNoMana = true };
+        var decided = SurvivalRule.Decide(in spendsNone, Lines);
+        Assert.Equal((his, hers), (decided.Verdict, SurvivalRule.Decide(in input, Lines).Verdict));
+        Assert.DoesNotContain("mana under", decided.Why, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_declined_transfer_rest_only_sets_aside_the_mana_wait()
     {
@@ -261,6 +276,44 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Equal(AutopilotState.Trip, autopilot.State);
     }
 
+    /// <summary>The health a character gave for stamina calls for no hold and no way home, while the cast is on its way and after it. The same health calls when nothing says where it went.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Health_given_for_stamina_calls_for_no_hold(bool given)
+    {
+        var run = new CountingRun("logistics");
+        var w = Climber(run, out var bars, out var autopilot);
+        ToTheStation(w, autopilot, run);
+        var own = OwnHealthSpent.Of(w.Trip.Vendor.State);
+        void Runs(double seconds)
+        {
+            var until = w.Now + seconds;
+            w.Run(autopilot, _ => w.Now >= until);
+        }
+
+        if (given)
+        {
+            own.Begins(100, 60, w.Now);
+        }
+
+        bars.Health(40);
+        Runs(3);
+        if (given)
+        {
+            own.Ends(60, 40);
+        }
+
+        Runs(10);
+        var (steps, state) = (run.Steps, autopilot.State);
+        Runs(3);
+        Assert.Equal(given, autopilot.SurvivalHolds == 0 && state == AutopilotState.Trip && run.Steps > steps);
+
+        own.Over(); // the move that gives it back is over, and what is left counts
+        Runs(5);
+        Assert.True(autopilot.SurvivalHolds > 0 || autopilot.State != AutopilotState.Trip);
+    }
+
     [Theory]
     [InlineData("logistics")]
     [InlineData("a-station-kind-added-later")] // the layer reads no station's name or kind
@@ -288,6 +341,27 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Logistics);
         Assert.Contains(w.Lines, l => l.StartsWith("survival: trip: go: ", StringComparison.Ordinal) && l.Contains("held ", StringComparison.Ordinal));
         Assert.True(run.Held >= 15); // told how long, so its own waits do not count it
+    }
+
+    /// <summary>The layer in the autopilot asks the role: a swordsman's trip goes on with his mana at 0, quiet or under blows.</summary>
+    [Fact]
+    public void A_swordsmans_trip_goes_on_with_no_mana()
+    {
+        var run = new CountingRun("logistics");
+        var w = Climber(run, out var bars, out var autopilot);
+        ToTheStation(w, autopilot, run);
+        w.Trip.Vendor.State.Policy = Policies.Swordsman();
+
+        var before = run.Steps;
+        bars.Mana(0);
+        var from = w.Now;
+        w.Run(autopilot, _ => w.Now >= from + 20);
+        Assert.Equal((AutopilotState.Trip, 0), (autopilot.State, autopilot.SurvivalHolds));
+        Assert.True(run.Steps >= before + 10, $"{run.Steps - before} steps");
+
+        w.Run(autopilot, _ => w.Now >= from + 30, perFrame: _ => bars.Hit());
+        Assert.Equal((AutopilotState.Trip, 0), (autopilot.State, autopilot.SurvivalHolds));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("survival: trip: ", StringComparison.Ordinal));
     }
 
     [Fact]

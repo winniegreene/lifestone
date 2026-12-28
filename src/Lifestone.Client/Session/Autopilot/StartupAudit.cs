@@ -158,7 +158,10 @@ public sealed class StartupAudit
     /// <summary>D145: the wait on the caster's wield (the recovery table's <see cref="RecoveryFix.WieldCaster"/> fix).</summary>
     public const string WaitCaster = "caster";
 
-    /// <summary>D145: the wait on the magic mode asked of the server.</summary>
+    /// <summary>The wait on the weapon and the shield of a role that swings (<see cref="HandsRun"/>).</summary>
+    public const string WaitHands = "hands";
+
+    /// <summary>The wait on the fight mode asked of the server.</summary>
     public const string WaitStance = "stance";
 
     /// <summary>D145: the seconds the audit waits for the session's queued and in-flight actions to end before it reads the state (Lifestone's own: the Action API's longest timeout is a pick-up's 25 s); past it the audit goes on, named.</summary>
@@ -182,10 +185,13 @@ public sealed class StartupAudit
     /// <summary>The windows check's finding: <c>none</c>, or what it closed (<c>vendor-closed</c>, <c>corpse-closed</c>, both joined by <c>+</c>), or <c>gap</c>.</summary>
     public string Windows { get; set; } = "unread";
 
-    /// <summary>The caster check's finding: <c>pick</c> (held, the gear plan's pick), <c>held</c> (held, another would beat it), <c>rewielded</c>, <c>none</c> (no caster anywhere) or <c>gap</c>.</summary>
+    /// <summary>The caster check's finding: <c>pick</c> (held, the gear plan's pick), <c>held</c> (held, another would beat it), <c>rewielded</c>, <c>none</c> (no caster anywhere) or <c>gap</c>. For a role that swings only <c>gap</c> is said: under the casters it wants in the pack.</summary>
     public string Caster { get; set; } = "unread";
 
-    /// <summary>The stance check's finding: <c>magic</c>, <c>magic-set</c>, <c>left</c> (the next station sets its own) or <c>gap</c>.</summary>
+    /// <summary>The caster check's finding for a role that swings, in its place in the summary: <c>right</c> (nothing to do), <c>set</c> (weapon or shield put on) or <c>gap</c>; null for a role that fights with a caster.</summary>
+    public string? Hands { get; set; }
+
+    /// <summary>The stance check's finding: the role's fight mode (<c>magic</c>, <c>melee</c>), the mode with <c>-set</c>, <c>left</c> (the next station sets its own) or <c>gap</c>.</summary>
     public string Stance { get; set; } = "unread";
 
     /// <summary>The buff lines due under the re-buff margin when the buff check read them (0 when none, or when the armour memory was not seeded).</summary>
@@ -277,7 +283,7 @@ public sealed class StartupAudit
 
     /// <summary>The summary line.</summary>
     public string Summary() => $"{LinePrefix}: place={Place} bind={Bind} portal_tie={PortalTie} kit={Kit} corpse={Corpse} buffs={Buffs} packs={(Packs == "pending" ? "unread" : Packs)} worn_restored={(WornRestored < 0 ? "unread" : WornRestored.ToString(System.Globalization.CultureInfo.InvariantCulture))}"
-        + string.Create(CultureInfo.InvariantCulture, $" alive={Alive} travel={Travel} hostiles={Hostiles} windows={Windows} caster={Caster} stance={Stance} buffs_due={BuffsDue} spirit={Spirit} vitals={Vitals} corpses_in_view={(CorpsesInView < 0 ? "unread" : CorpsesInView.ToString(CultureInfo.InvariantCulture))} why={Why}");
+        + string.Create(CultureInfo.InvariantCulture, $" alive={Alive} travel={Travel} hostiles={Hostiles} windows={Windows} {(Hands is null ? "caster=" + Caster : "hands=" + Hands + (Caster == "gap" ? " caster=gap" : string.Empty))} stance={Stance} buffs_due={BuffsDue} spirit={Spirit} vitals={Vitals} corpses_in_view={(CorpsesInView < 0 ? "unread" : CorpsesInView.ToString(CultureInfo.InvariantCulture))} why={Why}");
 
     /// <summary>One check's line: <c>autopilot audit &lt;check&gt;: &lt;finding&gt;; fix=&lt;fix&gt;</c>.</summary>
     /// <param name="check">The check's name.</param>
@@ -416,7 +422,7 @@ public sealed class StartupAudit
         if ((ware.ItemType & SelfEquipJudge.CasterType) != 0)
         {
             var held = GearFloor.CastersHeld(state);
-            return held >= GearFloor.CastersWanted ? string.Create(CultureInfo.InvariantCulture, $"covered by the gear floor's casters ({held} held, {GearFloor.CastersWanted} wanted)") : null;
+            return held >= state.Policy.Role.CastersWanted ? string.Create(CultureInfo.InvariantCulture, $"covered by the gear floor's casters ({held} held, {state.Policy.Role.CastersWanted} wanted)") : null;
         }
 
         return GearFloor.ChestPiece(SelfEquipJudge.Worn(state)) is { } chest ? $"covered by the gear floor's robe rule (the worn '{chest.Name}' covers the chest)" : null;
@@ -424,7 +430,7 @@ public sealed class StartupAudit
 
     /// <summary>
     /// M6 6 MF (<c>m5-audit-kit-restock</c>): the gear floor's word on a kit line of weenie <paramref name="wcid"/>, or null when the floor does not buy that kind (a glove, a pack, a focus: <see cref="GearFloor.IsFloorWare"/> is false). A caster:
-    /// covered when <see cref="GearFloor.CastersWanted"/> casters are held, else the floor's caster lines (<see cref="GearFloor.Plan"/>); a robe: covered when a worn piece covers the chest (<see cref="GearFloor.ChestPiece"/>), else the floor's
+    /// covered when <see cref="CharacterRole.CastersWanted"/> casters are held, else the floor's caster lines (<see cref="GearFloor.Plan"/>); a robe: covered when a worn piece covers the chest (<see cref="GearFloor.ChestPiece"/>), else the floor's
     /// robe line. A line the floor cannot buy says why (the floor level, the stop, the note). A read: nothing is bought here; a loot trip buys the floor (the resupply's <c>PlanFloor</c>).
     /// </summary>
     /// <param name="state">The session's state.</param>
@@ -449,7 +455,7 @@ public sealed class StartupAudit
         var caster = (ware.ItemType & SelfEquipJudge.CasterType) != 0;
         var worn = SelfEquipJudge.Worn(state);
 
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(state.Policy.Role));
         var level = state.Self.Qualities.Level;
         if (level < floorLevel)
         {
@@ -468,7 +474,7 @@ public sealed class StartupAudit
     }
 
     /// <summary>
-    /// M6 2 e: the gear floor's reading for the audit (<see cref="GearFloor.Plan"/>, a read: nothing is bought). A mage under <see cref="GearFloor.CastersWanted"/> casters from the floor level is either <b>short</b> (a profile vendor sells a caster and the
+    /// The gear floor's reading for the audit (<see cref="GearFloor.Plan"/>, a read: nothing is bought). A character under <see cref="CharacterRole.CastersWanted"/> casters from the floor level is either <b>short</b> (a profile vendor sells a caster and the
     /// purse pays for the missing ones: the audit's trip is due, named) or <b>stopped</b> (<see cref="GearFloor.NoCaster"/>: none sells one, or the purse is short: the audit stops by name). A ground that lists no vendor has no shop to buy at: the floor is
     /// not audited there, a named note (<c>TODO(m6-floor-vendorless-ground)</c>), never a stop.
     /// </summary>
@@ -490,16 +496,17 @@ public sealed class StartupAudit
         }
 
         var held = GearFloor.CastersHeld(state);
+        var wanted = state.Policy.Role.CastersWanted;
         var level = state.Self.Qualities.Level;
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
-        if (level < floorLevel || held >= GearFloor.CastersWanted)
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(state.Policy.Role));
+        if (level < floorLevel || held >= wanted)
         {
             return (null, null, null);
         }
 
         if (ground.Vendors.Count == 0)
         {
-            return (null, null, string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {GearFloor.CastersWanted} wanted from level {floorLevel}, but {ground.Key} lists no vendor: not audited here (TODO(m6-floor-vendorless-ground))"));
+            return (null, null, string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {wanted} wanted from level {floorLevel}, but {ground.Key} lists no vendor: not audited here (TODO(m6-floor-vendorless-ground))"));
         }
 
         var plan = GearFloor.Plan(ground, GearFloor.StateOf(state, FloorPurse(state)), floorLevel);
@@ -510,7 +517,7 @@ public sealed class StartupAudit
             // holds something the sale may offer.
             if (!saleMade && lootOn && GearFloor.Plan(ground, GearFloor.StateOf(state, long.MaxValue), floorLevel).Stop is null && SaleOffers(state, ground) is { Count: > 0 } offers)
             {
-                return (string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {GearFloor.CastersWanted} wanted: {stop}; the trip's sale comes first: the pack holds {offers.Count} item(s) it may offer ({string.Join(", ", offers.Take(4))}{(offers.Count > 4 ? ", ..." : string.Empty)}), so the loot trip sells, then the floor buys what the purse pays, and the stop is judged after the sale (2-R12)"), null, null);
+                return (string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {wanted} wanted: {stop}; the trip's sale comes first: the pack holds {offers.Count} item(s) it may offer ({string.Join(", ", offers.Take(4))}{(offers.Count > 4 ? ", ..." : string.Empty)}), so the loot trip sells, then the floor buys what the purse pays, and the stop is judged after the sale (2-R12)"), null, null);
             }
 
             return (null, stop, null);
@@ -522,7 +529,7 @@ public sealed class StartupAudit
             return (null, null, null);
         }
 
-        var reason = string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {GearFloor.CastersWanted} wanted: {string.Join(", ", buys.GroupBy(l => (l.Name, l.Price, Vendor: l.Vendor.Name)).Select(g => $"{g.Sum(l => l.Count)} x {g.Key.Name} at {g.Key.Vendor} for {g.Key.Price}"))}");
+        var reason = string.Create(CultureInfo.InvariantCulture, $"gear floor: {held} caster(s) held, {wanted} wanted: {string.Join(", ", buys.GroupBy(l => (l.Name, l.Price, Vendor: l.Vendor.Name)).Select(g => $"{g.Sum(l => l.Count)} x {g.Key.Name} at {g.Key.Vendor} for {g.Key.Price}"))}");
         return lootOn
             ? (reason, null, null)
             : (null, null, reason + "; floor short, loot off: no trip (the floor is bought only on a loot trip: --fight-loot=on; TODO(m6-floor-needs-loot))");
@@ -562,14 +569,12 @@ public sealed class StartupAudit
     public static long FloorPurse(GameState state) => Quartermaster.PurseView.EverythingHeldUnreadAsZero(state);
 
     /// <summary>
-    /// The foci a character starts with although its ground has no worn kit: the climber's (War and Life, the schools its starter pack holds the foci of, <c>starterGear.json</c> = ACE's PlayerFactory.cs 225-300 @95ef426d). Any other character: none
+    /// The foci a character starts with although its ground has no worn kit: a climber's role's (<see cref="CharacterRole.StarterFoci"/>). Any other character: none
     /// (BSD Mage's foci are audited with its kit; the fighters cast no foci formula). A missing one is named, never a stop: the plans read the pack's foci as held.
     /// </summary>
     /// <param name="state">The session's state (the character's name).</param>
     internal static IReadOnlyList<uint> AssumedFoci(GameState state) =>
-        state.Policy.StarterFoci
-            ? [LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.WarMagic), LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.LifeMagic)]
-            : [];
+        state.Policy.StarterFoci ? [.. state.Policy.Role.StarterFoci.Select(LevelFloor.FocusOf)] : [];
 
     /// <summary>How many items of weenie <paramref name="wcid"/> the player holds (worn or wielded, in the main pack, as side packs or foci, and inside the side packs).</summary>
     private static int CountHeld(GameState state, uint wcid)

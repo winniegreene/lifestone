@@ -10,7 +10,14 @@ namespace Lifestone.FightSim;
 internal readonly record struct Ranked(long Start, long Ranks, long Sac = 0);
 
 /// <summary>A row of <c>weenie_properties_body_part</c>.</summary>
-internal readonly record struct BodyPart(int Key, int DType, int DVal, float DVar);
+internal readonly record struct BodyPart(int Key, int DType, int DVal, float DVar)
+{
+    /// <summary><c>base_Armor</c>.</summary>
+    public int BaseArmour { get; init; }
+
+    /// <summary>The chance weights of the part, a height and a side each, in the order of ACE's BodyPartTable: high, medium and low of the left front, the right front, the left back and the right back (<c>h_l_f</c> to <c>l_r_b</c>).</summary>
+    public IReadOnlyList<float>? Weights { get; init; }
+}
 
 /// <summary>A row of <c>weenie_properties_create_list</c>.</summary>
 /// <param name="Id">The row's id: a create list is read in id order.</param>
@@ -91,6 +98,9 @@ internal sealed class WorldFacts
 
     /// <summary>The sets a treasure table rolls with its clothing kept, worked out once (<see cref="Arms.TreasureOf"/>).</summary>
     public Dictionary<uint, IReadOnlyList<(uint[] Set, double Chance)>> WornTreasureCache { get; } = [];
+
+    /// <summary>The distinct bodies and armour sets, worked out once (<see cref="Armour.SetsOf"/>).</summary>
+    public ArmourSets? ArmourCache { get; set; }
 
     /// <summary>The creature weenie classes, ascending: every weenie of a type the tables take (<see cref="AceIds.CreatureTypes"/>).</summary>
     public IEnumerable<uint> Creatures => WeenieTypes.Where(w => AceIds.IsCreature(w.Value)).Select(w => w.Key).Order();
@@ -180,6 +190,9 @@ internal static class AceIds
     /// <summary>PropertyFloat.DamageMod (Source/ACE.Entity/Enum/Properties/PropertyFloat.cs:78).</summary>
     public const int DamageMod = 63;
 
+    /// <summary>PropertyFloat.WeaponDefense (PropertyFloat.cs:42): what an item multiplies its wielder's Melee Defense by.</summary>
+    public const int WeaponDefense = 29;
+
     /// <summary>WeenieType.Caster (WeenieType.cs:40).</summary>
     public const int Caster = 35;
 
@@ -216,7 +229,7 @@ internal static class AceIds
         ("WeenieType", "MissileLauncher", MissileLauncher), ("WeenieType", "Missile", Missile), ("WeenieType", "Ammunition", Ammunition), ("WeenieType", "MeleeWeapon", MeleeWeapon),
         ("WeenieType", "Creature", Creature), ("WeenieType", "Vendor", Vendor), ("WeenieType", "Cow", Cow), ("WeenieType", "GamePiece", GamePiece), ("WeenieType", "Pet", Pet), ("WeenieType", "CombatPet", CombatPet),
         ("DestinationType", "Wield", Wield), ("CombatUse", "Shield", Shield), ("PropertyInt", "Damage", Damage), ("PropertyInt", "CombatUse", CombatUse),
-        ("PropertyFloat", "DamageMod", DamageMod),
+        ("PropertyFloat", "DamageMod", DamageMod), ("PropertyFloat", "WeaponDefense", WeaponDefense),
         ("WeenieType", "Caster", Caster), ("PropertyInt", "ItemType", ItemType), ("ItemType", "Armor", ArmourItem), ("PropertyInt", "ValidLocations", ValidLocations),
         ("PropertyInt", "DefaultCombatStyle", DefaultCombatStyle), ("PropertyInt", "WeaponSkill", WeaponSkill), ("Skill", "TwoHandedCombat", TwoHandedCombat), ("PropertyInt", "AmmoType", AmmoType),
         ("PropertyInt", "AiAllowedCombatStyle", AiAllowedCombatStyle), ("PropertyBool", "AutowieldLeft", AutowieldLeft), ("PropertyDataId", "WieldedTreasureType", WieldedTreasureType),
@@ -231,6 +244,7 @@ internal static class AceIds
         (Source.Int, Damage), (Source.Int, CombatUse), (Source.Float, DamageMod), (Source.Int, ItemType), (Source.Int, ValidLocations), (Source.Int, DefaultCombatStyle), (Source.Int, WeaponSkill),
         (Source.Int, AmmoType), (Source.Int, AiAllowedCombatStyle), (Source.Bool, AutowieldLeft), (Source.DataId, WieldedTreasureType), (Source.Bool, Attackable), (Source.Int, TargetingTactic),
         (Source.Int, 179), (Source.Int, 303), (Source.Int, 304), (Source.Int, 305), (Source.Int, 306), (Source.Int, ClothingPriority), (Source.Int, ArmorLevel),
+        (Source.Float, WeaponDefense),
     ];
 }
 

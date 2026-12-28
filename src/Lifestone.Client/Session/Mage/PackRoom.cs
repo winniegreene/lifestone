@@ -155,9 +155,11 @@ public sealed class PackRoomMemory
                     break;
                 case MageLootVerdict.Keep or MageLootVerdict.KeepAside or MageLootVerdict.KitStone or MageLootVerdict.Rare or MageLootVerdict.Salvage:
                     kept += item.Burden;
-                    if (item.Wcid != 0 && PackBudgetRule.UnitBurdenOf(item.Wcid, null) is > 0 and var unit)
+                    var remedy = HealerCatalog.Default.Ware(item.Wcid);
+                    if (item.Wcid != 0 && (PackBudgetRule.UnitBurdenOf(item.Wcid, null) is > 0 and var known ? known : remedy?.Burden ?? 0) is > 0 and var unit)
                     {
-                        _looted[item.Wcid] = _looted.GetValueOrDefault(item.Wcid) + (int)(item.Burden / unit);
+                        var pieces = (int)(item.Burden / unit);
+                        _looted[item.Wcid] = _looted.GetValueOrDefault(item.Wcid) + (remedy?.UnitsOf(pieces) ?? pieces);
                     }
 
                     break;
@@ -228,7 +230,7 @@ public sealed class PackRoomMemory
     {
         if (!double.IsNaN(VisitedAt) && count > 0)
         {
-            _bought[wcid] = _bought.GetValueOrDefault(wcid) + count;
+            _bought[wcid] = _bought.GetValueOrDefault(wcid) + (HealerCatalog.Default.Ware(wcid)?.UnitsOf(count) ?? count);
         }
     }
 

@@ -239,7 +239,10 @@ public sealed class OutdoorFightWalk : IFightWalk
     }
 
     /// <inheritdoc/>
-    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goalIn, out string description)
+    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goalIn, out string description) => BeginLegBeside(session, now, in goalIn, 0, out description);
+
+    /// <inheritdoc/>
+    public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goalIn, uint creature, out string description)
     {
         ArgumentNullException.ThrowIfNull(session);
         var goal = goalIn;
@@ -269,7 +272,7 @@ public sealed class OutdoorFightWalk : IFightWalk
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"outdoor walk: check before leg {Legs}: the player in 0x{from:X8}, travel {session.State.Self.Travel}; the spot 0x{goal.CellId:X8} at ({goal.Origin.X:0.#}, {goal.Origin.Y:0.#}, {goal.Origin.Z:0.#}) (the fight's own)"));
         (_goal, _legStart, _placeConfirmed, _spot) = (goal.CellId, now, false, true);
         _pacing.BeginWalk(now);
-        _leg = _travel.GoTo(session, new TravelRequest(destination, TravelPurpose.Cell), now);
+        _leg = _travel.GoTo(session, new TravelRequest(destination, TravelPurpose.Cell) { Beside = creature }, now);
         description = string.Create(CultureInfo.InvariantCulture, $"leg {Legs} to the spot in 0x{goal.CellId:X8} by {_leg.Means.ToString().ToLowerInvariant()}");
         return true;
     }

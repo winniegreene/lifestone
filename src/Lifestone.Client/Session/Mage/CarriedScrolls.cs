@@ -69,9 +69,10 @@ public static class CarriedScrolls
     /// <param name="book">Her spellbook.</param>
     /// <param name="q">Her qualities.</param>
     /// <param name="spells">The SpellTable.</param>
-    public static string? KeepReason(WorldObject item, Spellbook book, PlayerQualities q, IReadOnlyDictionary<uint, SpellInfo>? spells)
+    /// <param name="role">Whose kit (<see cref="ScrollKeepRule.OutsideKit"/>).</param>
+    public static string? KeepReason(WorldObject item, Spellbook book, PlayerQualities q, IReadOnlyDictionary<uint, SpellInfo>? spells, CharacterRole? role = null)
     {
-        if (Judge(item, book, q, spells, out var info, out var why) is not { } read || ScrollKeepRule.OutsideKit(info!) is not null)
+        if (Judge(item, book, q, spells, out var info, out var why) is not { } read || ScrollKeepRule.OutsideKit(info!, role) is not null)
         {
             return null;
         }

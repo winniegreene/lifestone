@@ -80,6 +80,9 @@ public static class BuffStatMods
     /// <summary>The ACE vital id of Stamina (<c>PropertyAttribute2nd.Stamina</c>).</summary>
     public const uint Stamina = 4;
 
+    /// <summary>ACE's PropertyAttribute2nd.Health.</summary>
+    public const uint Health = 2;
+
     /// <summary>The ACE vital id of Mana (<c>PropertyAttribute2nd.Mana</c>).</summary>
     public const uint Mana = 6;
 
@@ -101,6 +104,18 @@ public static class BuffStatMods
     /// level nets the most at a low stamina (<see cref="Vitals.ManaOrder.NetYield"/>).
     /// </summary>
     public static IReadOnlyList<uint> StaminaToManaBaseMana { get; } = [10, 20, 30, 40, 50, 60, 70];
+
+    /// <summary>The Health to Stamina Self spells (1272-1277, 2334 "Self Sacrifice"), in level order: <c>ace_world.spell</c> where source = 2 and destination = 4 (proportion, loss_Percent, transfer_Cap).</summary>
+    public static IReadOnlyList<TransferRow> HealthToStamina { get; } =
+    [
+        new(1272, Health, Stamina, 0.5f, 0.1f, 50),
+        new(1273, Health, Stamina, 0.5f, 0.0f, 100),
+        new(1274, Health, Stamina, 0.5f, -0.1f, 150),
+        new(1275, Health, Stamina, 0.5f, -0.2f, 200),
+        new(1276, Health, Stamina, 0.5f, -0.35f, 0),
+        new(1277, Health, Stamina, 0.5f, -0.5f, 0),
+        new(2334, Health, Stamina, 0.5f, -0.75f, 0),
+    ];
 
     /// <summary>The Revitalize Self spells (1177-1182, 2083, 4321), in level order.</summary>
     public static IReadOnlyList<BoostRow> Revitalize { get; } =
@@ -171,6 +186,14 @@ public static class BuffStatMods
     public static TransferRow? TransferOf(uint id)
     {
         foreach (var row in StaminaToMana)
+        {
+            if (row.Id == id)
+            {
+                return row;
+            }
+        }
+
+        foreach (var row in HealthToStamina)
         {
             if (row.Id == id)
             {

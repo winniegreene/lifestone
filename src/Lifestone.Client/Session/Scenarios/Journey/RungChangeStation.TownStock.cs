@@ -33,7 +33,8 @@ public sealed partial class RungChangeStation
         private IEnumerable<ActionHandle?> TownStockStops()
         {
             var ground = Context.Dungeon;
-            if (direction != RungDirection.Out || stopAt is not null || ground.TownStock.Count == 0 || S.State.Self.Position is not { } here)
+            var stock = SupplyLines.Town(S.State, ground);
+            if (direction != RungDirection.Out || stopAt is not null || stock.Count == 0 || S.State.Self.Position is not { } here)
             {
                 yield break; // a way home and a corpse's leg make no stop
             }
@@ -47,9 +48,9 @@ public sealed partial class RungChangeStation
             // M6 sprint (m6-drinks-ditched, the owner's rule of 2026-11-14): check before: the stamina dance read now, on her live state (DrinkDitch, the one read of the rule). While it covers her mana no drink line is bought or calls the
             // stop, said once a run a line (reason=ditched); the last visit's cut keep of a drink is not read then (run 11, 2026-11-21 14:46:20 UTC: "cut its keep 12 -> 6 ... the stop buys to 6", after the visit sold every tincture)
             var ditch = DrinkDitch.Now(S.State, Context.Spells, out var danceWhy);
-            foreach (var vendor in ground.TownStock.Select(l => l.Vendor.Guid).Distinct().ToList())
+            foreach (var vendor in stock.Select(l => l.Vendor.Guid).Distinct().ToList())
             {
-                var lines = ground.TownStock.Where(l => l.Vendor.Guid == vendor).ToList();
+                var lines = stock.Where(l => l.Vendor.Guid == vendor).ToList();
                 if (TownStockDue.Read(lines, place.Key, _level, ground, S.State, Context.Facts, Context.Spells, ditch, danceWhy, routes) is not { } read)
                 {
                     continue; // not this town's door

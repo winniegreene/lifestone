@@ -45,6 +45,12 @@ public sealed class KeepAsideRule
         ["Major", "Epic", "Legendary"],
         ["War Magic Aptitude", "Life Magic Aptitude", "Creature Enchantment Aptitude", "Item Enchantment Aptitude", "Focus", "Willpower", "Mana Conversion Prowess", "Arcane Prowess", "Magic Resistance", "Invulnerability", "Impregnability"]);
 
+    /// <summary>The swordsman's keep-aside (<see cref="CharacterRole.Fighter"/>): the great cantrips of the skills his role trains, of the attributes under them and of the three defences. No caster: a war bonus is nothing to him.</summary>
+    public static GroundKeepAside FighterDefault { get; } = new(
+        double.PositiveInfinity,
+        ["Major", "Epic", "Legendary"],
+        ["Heavy Weapon Aptitude", "Shield Aptitude", "Healing Prowess", "Item Enchantment Aptitude", "Life Magic Aptitude", "Creature Enchantment Aptitude", "Strength", "Endurance", "Coordination", "Quickness", "Focus", "Willpower", "Arcane Prowess", "Invulnerability", "Impregnability", "Magic Resistance"]);
+
     /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the keep-aside in force on <paramref name="ground"/> for the character <paramref name="policy"/> is of: the profile's own block, else the character's default (<see cref="CharacterPolicy.KeepAsideDefault"/>: <see cref="ClimberDefault"/> for the climber), else none.</summary>
     /// <param name="ground">The ground.</param>
     /// <param name="policy">How the character plays.</param>
@@ -102,7 +108,7 @@ public sealed class KeepAsideRule
     {
         ArgumentNullException.ThrowIfNull(spellName);
         var great = new List<string>();
-        if (appraisal is null || appraisal.IsNotFound || !NeedsAppraisal(itemType) || DefenceSkillNeeded(appraisal) is not null)
+        if (appraisal is null || appraisal.IsNotFound || !NeedsAppraisal(itemType) || DefenceSkillNeeded(appraisal, judge?.Plan) is not null)
         {
             return great; // M6 safe load (the owner, 2026-11-20): a piece that needs a defence skill to wield keeps none of its great cantrips
         }
@@ -125,8 +131,10 @@ public sealed class KeepAsideRule
     /// her buffs lift, and the live case (2026-11-20, a read-only SELECT of her inventory) was a Covenant Helm (Magic Defense 245 base) and Covenant Bracers (Missile Defense 245 base), 1,140 burden she could never wear.
     /// </summary>
     /// <param name="appraisal">The item's appraisal, or null.</param>
-    public static string? DefenceSkillNeeded(Appraisal? appraisal)
+    /// <param name="plan">The skills of the character's role: a defence it trains (<see cref="CantripPlan.Defences"/>) is no reason to leave a piece. Null: it trains none.</param>
+    public static string? DefenceSkillNeeded(Appraisal? appraisal, CantripPlan? plan = null)
     {
+        string? DefenceName(int skill) => plan?.Defences.Contains((uint)skill) == true ? null : NameOfDefence(skill);
         if (appraisal is null || appraisal.IsNotFound)
         {
             return null;
@@ -159,7 +167,11 @@ public sealed class KeepAsideRule
         return null;
     }
 
-    private static string? DefenceName(int skill) => skill switch
+    /// <summary>True for Melee, Missile and Magic Defense.</summary>
+    /// <param name="skill">The skill.</param>
+    internal static bool IsDefence(uint skill) => NameOfDefence((int)skill) is not null;
+
+    private static string? NameOfDefence(int skill) => skill switch
     {
         6 => "Melee Defense",
         7 => "Missile Defense",
@@ -212,6 +224,7 @@ public sealed class KeepAsideRule
         }
 
         missing.AddRange(new KeepAsideRule(ClimberDefault).NamesMissingFrom(spells).Select(n => "the climber's default: " + n)); // M6 14 (m6-lore-cantrips): her default is checked as a profile's block is
+        missing.AddRange(new KeepAsideRule(FighterDefault).NamesMissingFrom(spells).Select(n => "the fighter's default: " + n));
         return missing;
     }
 

@@ -5,6 +5,9 @@ fights: what her bolts do to a creature, what it does to her, and how a fight ag
 `src/Lifestone.Client/Session/Rating/`. It has no engine in it, and rating a kind or a group allocates nothing, so the
 game, the walk and the fight can ask it many times a second and the dungeon ranking can run it over every kind.
 
+Sections 1 to 15 speak of a war mage. One who swings a weapon is rated by the same records and the same sums. Section 16
+says what differs.
+
 It reads three things only: her sheet, the bestiary (`Session/Bestiary`, the one reader of a creature's facts) and the
 dats (the attack animations and the cast gestures). It never runs the simulator and reads no table made for it
 (m6-plan.md D146, ruling 7). The simulator stays the measure: section 8 holds the accuracy table.
@@ -22,6 +25,8 @@ Every formula below names the ACE function it re-expresses. ACE's source is `ven
   and `--her-sheet` fights on ([fight-sim.md](fight-sim.md), "Her sheet as a file"). So the rating and the simulator
   can be asked about exactly the same her.
 - **`HerTables`** gives both the dats' SpellTable, the vulnerabilities' rows by level and the server's seconds for a cast.
+
+One who swings has one part more, `HerSheet.Swing` (section 16, "His sheet").
 
 | What | From | ACE |
 |---|---|---|
@@ -143,6 +148,8 @@ What a sheet does not read is named in `HerSheet.Todos`:
 | `rating-damage-rating`, `rating-caster-crit` | Her damage rating and her caster's own critical frequency are not read (0 and ACE's default 5 %). |
 
 ## 2. Her bolt on it
+
+For one who swings, his swing stands in the bolt's place (section 16, "His swing at a kind").
 
 `KindRating.Of` evaluates each known projectile on the creature's current health and magic defence,
 both plain and with each matching vulnerability. It minimizes expected kill time and breaks ties by
@@ -384,8 +391,9 @@ hit than the hardest typed one. Obsidian Chittick (22507), which throws a weapon
 - **A life projectile** (Martyr's Hecatomb; 50 creature weenies) carries its DrainPercentage of the caster's health
   times its DamageRatio (WorldObject_Magic.cs:1822, SpellProjectile.cs:465-488), through her health-drain resistance;
   the caster's full health is read, the most a cast carries, and ACE's critical adds half.
-- **A finding, not resolved:** ACE's own cast of a creature's health drain takes nothing from her offline
-  (`fight-sim matchup 38144`: Drain Health Other VI lands 0 %). The rating prices it by ACE's source.
+- **A drain takes no more than its caster lacks** (WorldObject_Magic.cs:735-747). The simulator samples a creature's
+  attacks with nobody hurting it, so there its health drain takes nothing (`fight-sim matchup 38144`: Drain Health Other
+  VI lands 0 %). In a fight the creature she hits is hurt. The rating reads the most a cast takes: the safe side.
 
 **Its own magic** (`TargetMagic.Of`, from the rates of `AttackTiming`). ACE casts a spell the dats mark SelfTargeted on
 the creature itself (`Creature.CastSpell`, Monster_Magic.cs:277-286), and nothing resists it there.
@@ -432,6 +440,8 @@ or not by a chance: a strike by the evade roll, a spell by the resist roll.
 Monster_Melee.cs:36-39), so over T seconds it makes `T / m + (1 + c) / 2` tries, m the mean seconds between two: the
 renewal count of a stream begun with an arrival. A fight's loss holds `(1 + c) / 2` tries at a try's mean for each
 creature beyond its damage a second times the fight's seconds. The simulator's fights begin the same way.
+That counts the first hit as landing when its attack starts. ACE deals it at a frame of the
+animation (`AttackTiming.HitDelaySeconds`), and an attack of several strikes deals them all. Only section 16 reads both.
 
 **Its pace** is `CreaturePace.Speed` on its Run skill, its motion table's run and its scale. **Its wake reach** is its
 own range (`Bestiary.OwnAwarenessMetres`).
@@ -445,12 +455,12 @@ Not read, each a cause the accuracy check names beside a case (section 8):
 - its mana running out, a buff of its own attack and what a drain of her gives it ("Its own magic");
 - a dual wield's off hand and ACE's 1.2 dual-wield speed (`m6-attack-timing-approximate`);
 - which body part a bare-handed swing uses (`Monster_Melee.GetAttackPart`): the rating reads the hardest;
-- her shield and her missile defence modifiers.
+- her missile defence modifiers, and a shield in the hand of one who casts.
 
 ## 4. A group
 
 `GroupRating.Of(her, members, start, deathBar, trivialShare)` rates a fight against a group from her health and mana
-at its start.
+at its start. One who swings fights on his stamina and heals with kits (section 16, "His fight").
 
 - **The kill order** is `TargetSwitch`'s: the kinds go by damage a second on her over seconds to kill, the largest
   first; one her bolts do nothing to goes last. The rating orders by `TargetSwitch.Decide`'s own inequality without
@@ -594,8 +604,8 @@ trivial read does (section 4): the safe side.
 ## 6. The ground rating
 
 `RatedSpotHer.Of` hands the spot ranking (`SpotRanking`, [dungeon-maps.md](dungeon-maps.md)) the record it already
-reads, `SpotHer`, filled by the rating in place of the simulator's `kills.json` and `packs.json`. `SpotRanking` is not
-changed.
+reads, `SpotHer`, filled by the rating in place of the simulator's `kills.json` and `packs.json`. One figure of it is the
+rating's alone: `SpotKill.ApproachPauseSeconds`, the pause of one who has to walk to a creature. It is 0 for a bolt.
 
 | The ranking reads | The rating gives |
 |---|---|
@@ -608,6 +618,8 @@ changed.
 | her health back a second and its mana a point | her Heal Self (`HerSheet.Heal`) |
 | her mana back a second at rest | her regeneration and her stamina dance less her upkeep (`HerSheet.RestManaPerSecond`, section 1) |
 | a kind's death animation | the dats: its motion table's Ready to Dead (`RatedSpotHer.DeathAnimations`) |
+
+For one who swings the same rows hold his walk to a creature and his stamina ("On a ground", section 16).
 
 `RatedBody` is who she is beside her fight numbers: her name and level, her Run and Jump, her War Magic's start level
 plus ranks and her portal quests. `RatedBody.FromSheetJson` reads them from a `sheet.json`.
@@ -1312,7 +1324,7 @@ the idle a place leaves her (section 6).
 7. *Closed: the eight bestiary rows that were not ACE's.* The spells of a creature's items are read (section 3).
 8. **`HerSheetLive` is not proved against a live state:** no test builds one.
 9. **Dungeon-fit's own drift:** a run's `kills.json` and `sheet.json` can be two saves of a character playing live.
-10. **A creature's health drain** takes nothing from her in the simulator and is priced in the rating (section 3).
+10. *Closed: a creature's health drain* takes nothing in the simulator, where nobody hurts the creature (section 3).
 11. *Closed: the spread of her kill seconds* is in a fight's loss (section 4).
 12. **A pack's own spawns** are read as a variance of the loss, not pack by pack (section 3).
 13. *Closed: the simulator's creatures had no weapon's spell* (687 creature weenies get a damage aura and 717 a speed
@@ -1421,6 +1433,50 @@ seven points of Life Magic alone at +2.7 % against +1.2 % for seven of War Magic
 | the opener's seconds | 3.53 s | 4.00 s | the rating's 3.24 s a cast over its 0.92 chance to land, against the simulator's 1.09 casts of 3.67 s, which hold its first cast's waits |
 | her heal at rest | 0.58 s | 0.21 s | 19.8 health at Adja's Intervention's 34.0 a second, against 16.1 at a Mana to Health Self VI she never casts |
 | her mana at rest | 0.94 s | 0.84 s | 28.8 mana at her refill's 30.66 a second (Adja's Intervention's mana in it), against 27.8 at the simulator's best dance, 33.10 |
+
+**One who swings** (section 16). Hazzard at five levels with the bot's round, his plate and the weapon of that level,
+beside the simulator on the same him: `tools\fight-sim.ps1 kills --her Hazzard --build <his build> --build-level <n>
+--build-buffs bot --wield "<weapon>;<shield>" --wear "<his plate>"`. It plays 20,000 strikes a swing, and 1,000 fights of
+60 s for the attacks on him, over 20 spawns. The kinds are spread over the levels he meets there, with kills of 0.3 to
+145 s. An error is the rating's figure less the simulator's. Neither side counts a heal here. Both take the swing that
+deals the most a second: the rating is asked with `SwingFigures.Margin` at 1.
+
+| Level | Seconds a kill: kinds, median, p90, worst | Health lost a kill, of 0.5 and more: kinds, median, p90 | Chance he dies, one to six on him: fights, median, mean, those over by more than 0.10, those under by more than 0.10 |
+|---|---|---|---|
+| 12 | 48, 0.5 %, 1.3 %, 1.9 % | 29, 17.8 %, 59.3 % | 288, 0.000, 0.048, 35, 0 |
+| 20 | 47, 0.6 %, 1.3 %, 2.6 % | 24, 18.4 %, 64.0 % | 282, 0.000, 0.033, 22, 0 |
+| 30 | 41, 0.7 %, 1.4 %, 4.5 % | 34, 28.8 %, 98.3 % | 246, 0.000, 0.063, 38, 0 |
+| 40 | 46, 0.4 %, 1.6 %, 3.3 % | 42, 20.7 %, 81.5 % | 276, 0.000, 0.047, 35, 1 |
+| 60 | 45, 0.3 %, 0.9 %, 1.4 % | 43, 22.3 %, 87.4 % | 270, 0.000, 0.106, 60, 1 |
+
+The health a second misses as the health a kill does: the median is 18 to 28 %, and in points 0.04 to 0.28 a second. The
+most he can hold at once at a chance of 1 % is the simulator's for 188 of the 227 kinds, fewer for 37 and more for 2.
+
+**What the health's misses are** (the 172 kinds above, a level each):
+
+- **A health drain in its book:** 76, median 35.5 %, 72 of them over 10 %. The rating reads the most a drain takes, and in
+  the simulator it takes nothing (section 3). The worst of all is one of these: the Crystal Shard (23616) at 60, 15 times
+  the simulator's.
+- **A body whose parts hit unlike:** 36, median 29.6 %, 23 of them over 10 %. The bestiary holds one part, the hardest.
+  ACE takes the part of the attack's animation, or a random one (`GetAttackPart`, Monster_Melee.cs:590-631).
+- **Other spells:** 48, median 8.4 %, 22 of them over 10 %. A caster's mana does not run out in the rating
+  (`TODO(m6-creature-mana)`), and its heals and protections lengthen the kill, which the simulator's swings do not meet.
+  The table's seconds are the kill without them. With them, 376 of the kinds that fall to his Academy Dirk at 40 last
+  longer in a fight: 1.07 times in the median, 1.85 at the ninetieth hundredth.
+- **None of these:** 12, median 7.2 %, 5 of them over 10 %. They hit him for 1 to 4, and 20 spawns are a small sample of
+  the weapons they roll.
+- **Read too low by more than 10 %:** kinds he kills within one or two of their casts. The rating counts attacks as the
+  long run has them, where the first cast lands whole: for the 0.34 s of the Kilif Zefir (2610) at 20 it has 0.40 health
+  and the simulator 0.62. And two Lugians at 40 and 60 (9398, 9397), whose arms ACE shuffles at spawn
+  (`FindInventoryWeapon`, Monster_Inventory.cs:262-280): the simulator's 20 spawns held the rock 12 and 13 times.
+
+**With his kits.** The simulator plays no heal of his (`TODO(fight-sim-swing-heals)`), so these fights are held against
+lives played for this: 4,000 a fight, each hit and swing at the rating's own figures, a kit's motion, chance and roll as
+ACE has them (`Healer.cs:118-300`), and his stamina back in whole heartbeats of 5 s. Of 1,206 fights of 1 to 10 of a
+kind that he does not win without a heal, 409 end in "a heal gives less than they take" and were not played. In the
+other 797 the rating's chance that he dies is off by 0.049 in the mean, and is 0.002 too high in the median. It calls 237
+of them won at the bar of 1 %: 229 are, and the worst is at 4.0 % (ten Vile Scarecrows, 28881, at 30). It refuses 54 that
+are under 1 %. `With_kits_he_dies_as_often_as_in_a_played_fight` holds ten of the 797.
 
 ## 9. The trivial cutoff's history
 
@@ -1628,13 +1684,19 @@ usable recall permit a return without the walk. The rating uses the route's stra
 distance hints for every trip. `DenAccessDatTests` checks the outdoor legs and portal range
 on the terrain. It does not test the creatures along the road.
 
-`GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
+`GroundPickRule` takes the better of a stationary spot and a walking tour at the measured pace (`SpotHer.LivePace`) with a
 modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
 admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting
 cycle contributes actual combat XP divided by elapsed time including travel, restocking and recovery. The latest
 eligible cycle per ground is kept in memory. A full cycle weighs as much as the prediction. Its weight halves
 every five levels. Short samples (under five kills or one minute), quest errands, trials, turn-ins, assisted
 placements, grants and reconnects are excluded. The log shows the model and any measurement separately.
+
+One who swings is picked for by the same rule. [hazzard.md](hazzard.md), "Where he climbs", has his picks.
+His sheet is read only while his weapon and his shield are in his hands and the server has shown them and what he
+wears (`HandsSeen`). During a swap for a wand, or right after a login, it would hold no swing: no kind would have a
+figure and the pick would be none. A pass waits for his hands, 60 s at most (`RatingPlay.HandsWaitSeconds`). Then he is
+rated as he stands, under `TODO(rating-hands-wait)`. A change of what is in his hands asks a new pass, in the field too.
 
 The first choice maximizes net XP per hour among eligible areas. Once hunting, the character
 keeps that area until another eligible area improves the estimate by at least 20% or the current
@@ -1674,6 +1736,12 @@ A completed assessment with no eligible destination keeps her at home. The live 
 rechecks after the same interval or sooner if her sheet changes. A refused hunt or a failed
 outbound journey triggers an immediate reassessment with that ground set aside for a buff
 cycle. A pending replacement gets its turn before the old ground can block departure.
+
+One who swings asks his stops at home again when none has found a ground for a whole interval
+(`FirstPickGate.HomeStopsDue`): the bot's if its round is due, and a pass if lines of his own are.
+The next assessment then weighs him with them. Each time is a warning in the log,
+`TODO(rating-no-ground)`, with his level and how often it was. His safe grounds hang on lines that run out while he waits
+(`CharacterRole.AsksAgainWithoutGround`). A war mage only waits for the next assessment.
 
 A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
 (`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
@@ -1732,7 +1800,9 @@ On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays
 
 **The files for the MCP.** With a steer folder, each pass writes `rating-sheet.json` (her built sheet,
 `HerSheetJson`) and `rating-pick.json` (every ground's row, the pick and the named gaps) there. The MCP's `rate` reads
-them ([instructions.md](instructions.md), section 7).
+them ([instructions.md](instructions.md), section 7). Of one who swings the sheet's file holds his part too, and `rate`
+names his weapon, his attack skill and his stamina, with `his_swing` in place of her bolt. His fight has the stamina it
+leaves in place of the mana, and its reason in his own words (`GroupRating.ReasonFor`).
 
 **Generated grounds.** `tools\auto-ground.ps1 -Rating` takes her numbers from the rating on the run's `sheet.json`
 (`AutoGroundHost.RatedOf`), and the run's `kills.json` and `packs.json` are not read; without the switch the
@@ -1808,7 +1878,8 @@ at 24.8 attacks a minute in `fight-sim matchup 11540 --her Qwinnie`). Whether th
   give her (`SessionStart.AfterIdle`, `MapSpot.IdleSeconds`). Its floor is then the exact score's judgment of that
   pack on the same sheet, with no tolerance between them (`OutfitScoreTests`). Its seconds are the fight's, her heal casts in it,
   then the mana it leaves owing at her rest's mana a second, and the health it leaves missing at her heal's rate and
-  its mana, as the simulator's all in counts them. It allocates nothing beyond its reason line.
+  its mana, as the simulator's all in counts them. It allocates nothing beyond its reason line. One who swings owes his
+  stamina in place of mana, at his rest in peace, and his kits give the health (`SheetSwing.RestRates`).
 - **The reference pack** of a ground is the kinds and counts of the pack the spot ranking judges where she stands at its best
   ranked spot on her sheet as she stands: the creatures that notice her there and the friends they alert, of them the ones
   that reach her (`SpotRanking.StandingPack`, the same `PackOf` that `StandWith` judges before it scores a hit; not
@@ -1822,6 +1893,8 @@ at 24.8 attacks a minute in `fight-sim matchup 11540 --her Qwinnie`). Whether th
 - **Every judgment says which:** where the terms are not at hand, each verdict the judges used with the option off make
   carries the reason (`outfit score (report): not judged: the reference pack of <ground> is being worked out; ...`;
   `GearContext.OutfitAbsent`), so a report run's judgments each show the score's verdict or why it has none.
+- **One who swings has no other judge** (`WearTerms.FightsAlone`): the judges used with the option off price a mage's
+  casts. Where the terms are not at hand he keeps what he wears, and each verdict says why.
 - **The judges** (`WearScore`, when `GearContext.Outfit` is set): the refusals stand (unappraised, pinned, wield, the
   load's stop, a part left bare, the lore review). The great-cantrip guard, the family order, cantrips first and the
   robe guard are not asked. The single piece's judge takes `Fast`: in a free slot any gain is worn; a swap that gains
@@ -1894,6 +1967,8 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
 - **Free places.** For the top `CoversFilled` covers and her own, the search fills bare body parts, underwear and
   jewellery greedily by the positive gain over the current outfit. It then tries single replacements, including each
   body piece of the same coverage now that jewellery may duplicate a line. Pins stay put.
+  A mage's free place also takes a piece that only lights a line and lowers nothing. For one who swings it asks a gain
+  (`OutfitTerms.FillsOnGain`), so a line his fight does not feel fills nothing.
   The cover limit and greedy fill bound the work, so the result can miss an improvement requiring several simultaneous
   changes.
 - **Her empty places:** what she wears, its free places filled the same way with no replacement, is scored too
@@ -2078,6 +2153,10 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   (`GearKeepPiece.WouldLetGo`), and its line and the discard list say it would be let go; so does a spare the slot's
   limit lets go. With `off` no stand-in is
   kept.
+- **With no store** (`GearSpareTerms.Carried`: one who swings and banks nothing) a spare would ride in the pack for good.
+  So the only stand-in held is part of a better set: a great piece that covers less than the planned piece and gives as
+  much alone (a share of 1). It waits for a piece that covers the rest. No fantastic piece and none past the
+  horizon is held. The rule acts with `report` too, for a report run lets nothing go.
 - **The let-go order** (`GearKeep.LetGoOrder`): never lights, too far off, dominated, worth 0, utility whose job
   ended, spare (the lowest share first), growth (the lowest worth a point of lore first), then the lowest worth;
   inside a class the balance comes first (below), then that key, then a piece not held, then the guid. `RankOf` is 1
@@ -2164,7 +2243,8 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   search ran, or it was not appraised when the search began) is kept for the next search before a sale
   (`SaleContext.OutfitUnweighed`, `GearKeepMemory.Unweighed`, row `outfit-held`). Every piece she owns when a search
   begins counts as weighed, whether the search finishes or not (late, or its terms not at hand), so a piece is held for
-  one search at most. A piece the keep released or trimmed for the target is sold. Before a keep is made the sale says
+  one search at most. For one who swings a piece is held so only at a visit whose search was made
+  (`GearKeepMemory.SearchStands`), so a search that never runs keeps nothing. A piece the keep released or trimmed for the target is sold. Before a keep is made the sale says
   so once (`sale: the outfit search has made no keep of her outfits this session yet`).
 - **Two searches a visit.** The search before the sale decides what she keeps. The equip pass searches again after the
   sale and the buys, with her load read then (`EquipPass`, `WithWearTerms`), for what she wears. The first search reads
@@ -2222,3 +2302,170 @@ the outfit for an outdoor ground is the all-around one (`OutfitScoreDesk.AllArou
   search's plan and the keep's lines are written with "would" on an outdoor ground, whatever the search's and the
   keep's own modes.
 - **The HUD** names the place as "hunting outdoors at <ground>" in `OutfitWorn`, `OutfitFetched` and `OutfitUndone`.
+
+## 16. A swing
+
+One whose role swings a weapon is rated by the same records and the same sums as a war mage. His sheet has one part
+more, `HerSheet.Swing` (`SheetSwing`). A rule asks for that part, never for who asks or for a name. A sheet without it is
+a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` holds them bit for bit over the bestiary.
+
+### His sheet
+
+| What | From | ACE |
+|---|---|---|
+| the weapon in his hand with the auras he has now, his attack skill, the attribute behind its damage, his speed, the burden in his hands, his ratings | `HeldWeapon`: the appraisal live, the save's rows in a saved sheet | [hazzard.md](hazzard.md), "How he fights" |
+| his shield's level by damage type, with the magic on it and without | `SwingDefence.LevelOf`: no more than his Shield skill lets count | `Creature.GetShieldMod` (Creature_Combat.cs:643-719) |
+| the chance that an attack he evades takes no stamina | `SwingDefence.Spared` | `Player.OnEvade` (Player_Combat.cs:292) |
+| what he heals with | the kits and the drinks he carries (`Remedies.Held`), and his Healing | `Healer.cs:118-300`, `Food.cs` |
+| his rest's lines, his way home, his swing's margin and how far he looks for a target (`SwingFigures`) | his role and his settings file; a saved sheet has his role's | |
+
+**What another cast on him counts while the hunt can use it** (`HerSheetLive.Lasting`), so that a round about to end
+sends him to no ground he needs it for:
+
+- **In town** a line with less left than the re-buff margin (`rebuff_margin_seconds`, 300) is no part of the sheet a
+  hunt is picked by. A run that asks no buff bot (`buff_bot = off`) has nobody to renew it before he is home again, so
+  there it has to last a whole cycle (`BuffOptions.OneBuffCycleSeconds`, 2700 s). His pass at home lays his own line
+  under it first: the server keeps both, and the stronger one counts.
+- **In his ground** it counts until the margin at which a fight recasts without a lull (`--buff-hard-margin-s`, 30).
+  Then he is rated again, with nothing else changed, and he leaves while the rest of the round still stands.
+- **A line of his own** counts past its end when his mana renews it (`HerSheetLive.LineMargins`). In town that is asked
+  of every one that ends within the hunt (`BuffOptions.OneBuffCycleSeconds`, 2700 s), in his ground within the same 30 s.
+  They are renewed as they end, the first to end first: each has the mana he holds now and what comes back until then
+  (`ManaAtOne` and his regeneration), never more than his pool, less what those before it took. A line the pool is short
+  for is no part of the sheet. What his pass casts besides is not set against them, because one that has run out goes
+  before the lines he lacks: such a cast puts it off by no more than its price takes to come back.
+- A war mage's sheet counts every line that stands.
+
+### His swing at a kind
+
+`SwingBook` holds his swing at each kind, worked out once for the figures he has. The swing is the one his fight sends
+(`SwingChoice`). Its hits, its time and its stamina are `SwingMath`'s, so the rating has no formula of a swing.
+
+- **A strike stands where a cast does** in `BoltRating`. It lands when it is not evaded, and it takes stamina
+  (`StaminaPerKill`) and no mana.
+- **The seconds** run to the end of the last swing and its power bar. `AfterSeconds` is the part after the strike that
+  kills: the creature hits him no more in it. The simulator's seconds end at that strike.
+- **They spread** as a bolt's do, with the strikes that miss and the sizes of those that land.
+- **What a creature casts on itself** (section 3, "Its own magic") counts by what a strike meets of it: its armour, its
+  Melee Defense with the Quickness and the Coordination behind it, its protection against his element, its Regeneration
+  and its heals (`TargetMagic.Of`). A strike meets no Magic Defense, Focus or Self. The swing is chosen without them, as
+  his fight does.
+- **The share they stand for** is read over the kill as it is without them (`TargetMagic.StandingInKill`), because a kill
+  by a sword is long and they make it longer. For one creature that is the mean over the moment of its first cast. In a
+  pack a creature casts on itself while the others fall, so its kill is read at every place among theirs. The simulator
+  plays none of these spells on a creature, so its figure is the one without them (section 8).
+- **With no stamina** he swings without power, as his fight does. The fight counts it ("His fight"), not the kind's rating.
+
+**A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The
+creature tables say only that a build of it may hold one, so a swing at it has a ceiling and no figure
+(`SwingAnswer.DamagePerSecond`). They are 2,186 of the bestiary's 7,848 kinds. Such a kind is no target, and a pack with
+one is refused. A walk goes around it only when it may take his health before his stamina is gone
+(`RatedSpotHer.Unbeatable`): how long its kill takes is not known, but his swings last no longer than his stamina. After
+that he has his way home, with nothing evaded. Each is read as the worst armed of its kind.
+
+### What a kind does to him
+
+- **His shield** takes its part of a blow as his resistance does. A spell meets none. A blow that passes the magic on a
+  shield, or a share of the shield, meets what is left (`SwingDefence.Meets`).
+- **Where a pack stands around him is not known.** All of them are read as in front of his shield, which covers 90 degrees
+  to either side of the one he strikes (`TODO(rating-shield-behind)`).
+- **Each attack takes 1 stamina,** less those he evades for nothing.
+- **Without stamina** his Melee and Missile Defense are 0. `Incoming.SpentPerSecond` is the damage then.
+- **A first hit** lands at its frame of the attack's animation (`AttackTiming.HitDelaySeconds`).
+
+### His fight
+
+`GroupRating` walks his fight kill by kill on his stamina (`SwingFight`). His swings take it and so do the attacks on him.
+His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, Creature_Vitals.cs:210-236).
+
+- **With no heal** (`SwingFight.Walk`). Once his stamina is gone his swings have no power and he evades nothing, but for
+  the share of the fight that his heartbeat still pays. What he uses is a sum that spreads, and what he lacks is the mean
+  of its part over what he has (`TailMath.Excess`). Lacking it makes the fight longer and dearer. When he dies in no more
+  than the bar's share of such fights, the fight is won clean.
+- **With his kits** (`SwingFight.Healed`). What a fight takes beyond his safe line he heals back. In those seconds all that
+  stand attack him and none falls, and a fifth of what a kit heals comes out of his stamina. A kit gives nothing without
+  stamina. So he dies when it runs out while the rest of the fight would take his line, or when a burst between two heals
+  does. What he carries must hold the heals of a fight as bad as the bar allows.
+- **The heal** is the one his fight uses at that health (`FieldHeal.Choose`). A kit's chance falls with the health
+  missing, so it is read at the line he heals at, less what the hit that takes him under it takes on the average.
+- **The line** is his fight's own (`FightEmergency.Line`): the largest hit on him lifts it over its floor
+  ([hazzard.md](hazzard.md), "How he stays alive"). One function gives it to the fight and to the rating.
+- **A kit goes beside a swing,** so each hit on him is a chance of a burst, and not each cast.
+- **He stays while his heal keeps up** (`LosingRace.Decide`): his way home takes 15.06 s in which nothing heals him. Such a
+  fight is judged by the chance that he dies in it, and no retreat is counted.
+
+### On a ground
+
+`RatedSpotHer.Swung` fills the ranking's record (section 6):
+
+- **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m).
+- **Who comes to him costs him no walk.** That is who notices him where he stands and who is called by one that does, of
+  them all with a way to his room (`SpotRanking`, `Comes`). The way to any other is part of the kill's price: a pause of
+  0.65 s, then three quarters of his run speed. The legs of his round are walked at the same pace, and 2.85 s go by where
+  he stands at each kill. All three were measured of him in the Tusker Lodge and the Tusker Cave
+  (`SpotPace.MeasuredSwinging`, which has the counts); a mage has her own (`SpotPace.MeasuredLive`).
+- **His standing is the same for every ground** (`TODO(dungeon-fit-pace-derived)`), and it goes with what his `[Loot]` line
+  keeps of a corpse. At the Redoubt he keeps 1.6 to 1.7 pieces in place of 0.3 to 0.4, and the rating has 13 to 30 percent
+  too many kills ([hazzard.md](hazzard.md), "Where he climbs").
+- **What it misses of an hour in the Cave at 32** (run `h19-own`), in seconds a kill: his walks are 2.6 in the rating and
+  were 2.05, for he drops one when a creature comes into a clear line; his rests are 0.3 and were 0.9, for the rating counts the
+  attacks of one creature at a time on his stamina and more were on him.
+- **Every figure of mana is his stamina.** It comes back six times as fast while he rests as in a fight: he rests lying down
+  (`RestPolicy.NoCaster`), at 3 of `GetStanceMod` to a combat stance's 0.5.
+- **His health** comes back by his kits, or by his own regeneration when he carries none.
+- **A pull finds him between two rests,** so it starts midway between his rest's lines: 52.5 % of his stamina, and 72.5 %
+  of his health with something to heal with or 62.5 % without (`SheetSwing.AtPull`).
+- **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
+- **His round of a dungeon** is tried from his 24 best spots, and the best round is kept (`SpotHer.TourStarts`). It
+  goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
+  at 12 the Tusker Cave has 100 kills an hour from his best spot alone, and 220 from the best of 24. A mage's
+  has one start.
+- **A creature is his only with its pull.** What he goes to, and what comes to him where he stands, is judged with all
+  that waking it brings, at once: the kin within its hearing, on its storey, through walls too. That is his hunt's own
+  count, taken on the map's slots with each standing at its place (`SpotRanking.Pull`, `WakeReach.PullMembers`). One
+  whose pull he does not survive is no part of his round. One that comes by itself he cannot leave alone, so a place
+  where such a one comes is no stop of his. A mage's pack is judged by the line alone (section 6).
+- **Why by the pull.** In nine of his runs in these three grounds (`h13-a` to `h23-own`), 2,201 creatures were on him at
+  once whose slot of the map is known. The pack by the line, which judges a mage, holds 33 % of them. The pack by the
+  rooms, which says who comes to him, holds 85 %. More were on him than the largest pull among them in 24 of 1,441
+  stretches of fighting.
+
+  | Ground | Of those on him, in the pack by the line | By the rooms | Stretches with more on him than the largest pull |
+  |---|---|---|---|
+  | Tusker Cave | 19 % | 86 % | 12 of 551 |
+  | Tusker Lodge | 44 % | 85 % | 8 of 755 |
+  | Tusker Abode | 47 % | 76 % | 4 of 135 |
+
+- **All of a pull stand.** What is left of a large one when some of it are dead may be one he survives. The rating does
+  not promise him that.
+- **The ways between his stops** are judged by the line, as a mage's are. By the pulls of those that come there, the
+  Abode would have 40 kills an hour on the sheet of `h13-a`, and he made 229.
+- **His hunt's limit** is the largest pull he survives on the ground (`MapTour.LargestPull`), given to it with the
+  kinds. He goes to none that is larger (`FightOptions.MostTogether`). It keeps him from nothing he was promised, since
+  both count alike. Of the smaller ones, his health and his stamina at that moment decide ([hazzard.md](hazzard.md),
+  "How he stays alive"). `fight_rated_pulls = off` in his settings file takes the rule from the rating and from the
+  hunt.
+- **Not read:** what his kits cost, and that he runs out of them before the next stop in town; the load he carries, which
+  his fight counts in a blow (`DefenceRead.LoadFactor`); and his stamina drinks. His fight counts those he holds
+  (`AutopilotVitalsGuard.StaminaNow`), as one fight may have them all. Every pack of an hour may not. At level 32, with
+  18 of them, it reads four Tusker Redeemers as won, and the rating has him die to four in 57 of 100. The rating is the
+  stricter of the two, and the largest pull he survives holds his hunt to it.
+
+The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily
+(`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5. A mage's wall is read once a level.
+His is read again whenever his buffs or what is in his hands change, since both make another fighter of him: under the
+buff bot's round a Goldenback Tusker (235) is no wall to him at 12, and without a buff it is one. While his hands hold no
+weapon the server has shown, no kind is read and what was read before stands.
+
+**An early daily** asks him for the health and the full set of read armour it asks of a mage, and for no spell by name. His
+own pass casts only what takes something off a blow, so it never has all of a mage's protections up. The rating of the
+hunt's group decides, and everything it counts on him has to last the hunt, his own lines and the buff bot's. No scroll is
+bought for it. Massein's Mosswart Townsfolk (35389) may hold armour, so it has no figure and the answer is no.
+
+| TODO | What is missing |
+|---|---|
+| `rating-swing-gear` | The armour, the shield or the item for its Melee Defense that a build of the kind may hold. |
+| `rating-swing-unknown` | The bestiary lacks the kind's armour, health or Melee Defense. |
+| `rating-no-swing`, `rating-no-swing-sheet` | The dats hold no swing of what is in his hand, or a figure every swing reads is not known. No kind is rated. |
+| `rating-shield-behind` | Where the others of a pack stand. A blow from behind passes his shield. Of the plain hits on him 25 of 109 and 78 of 300 in the Tusker Cave were that large (4 points and more, where his shield leaves 1 to 3), and 34 of 233 in the Tusker Lodge. |
+| `rating-sheet-stand-in` | A saved sheet was written with another weapon or shield in his hands than the save holds. The save's are read. |

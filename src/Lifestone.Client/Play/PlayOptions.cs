@@ -148,6 +148,9 @@ public sealed record PlayOptions
     /// </summary>
     public string? ClimberStartWaitFile { get; init; }
 
+    /// <summary><c>--climber-recreate</c> or <c>--climber-resume</c>, with <c>--login-check=climber-start</c> only: what the climber start does with a climber a start keeps alive (<see cref="Lifestone.Client.Session.Scenarios.ClimberStartRule"/>).</summary>
+    public Lifestone.Client.Session.Scenarios.ClimberStartKind ClimberStart { get; init; }
+
     /// <summary>
     /// The folder <c>--play-panel-shots=DIR</c> saves one frame of each registered panel page to (M3 2.2 s0; <see cref="PanelFramesPlan"/>), or null: in a plain <c>--play</c> run, after the arrival settles, each page is
     /// opened in turn, saved at the window's size and closed, and the run quits like <c>--play-screenshot</c>. Relative paths are taken from the repository root.
@@ -756,17 +759,28 @@ public sealed record PlayOptions
     }
 
     /// <summary>
-    /// <c>--login-check=climber-start</c>'s rules (M6 onscreen start): the run is on a climber's account (<c>qwinnie</c> or <c>test</c>; no <c>--account</c> is the test account) and <c>--climber-start-wait-file</c> is read by it alone.
+    /// <c>--login-check=climber-start</c>'s rules: the run is on a climber's account (<see cref="Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt"/>), and <c>--climber-start-wait-file</c>, <c>--climber-recreate</c> and
+    /// <c>--climber-resume</c> are read by it alone.
     /// </summary>
     private static PlayOptions ClimberStartChecked(PlayOptions options, IEnumerable<CommandLineArgument> args, List<string> errors)
     {
         string? account = null;
         string? waitFile = null;
+        var recreate = false;
+        var resume = false;
         foreach (var argument in args)
         {
             if (argument.Name == "--account" && argument.HasValue)
             {
                 account = argument.Value;
+            }
+            else if (argument.Name == "--climber-recreate")
+            {
+                recreate = OptionValues.Switch(argument, errors, false);
+            }
+            else if (argument.Name == "--climber-resume")
+            {
+                resume = OptionValues.Switch(argument, errors, false);
             }
             else if (argument.Name == "--climber-start-wait-file")
             {
@@ -785,16 +799,29 @@ public sealed record PlayOptions
                 errors.Add("--climber-start-wait-file: only --login-check=climber-start reads it");
             }
 
+            if (recreate || resume)
+            {
+                errors.Add((recreate ? "--climber-recreate" : "--climber-resume") + ": only --login-check=climber-start reads it");
+            }
+
             return options;
         }
 
-        var effective = string.IsNullOrWhiteSpace(account) ? "test" : account;
-        if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.All(p => !string.Equals(p.Account, effective, StringComparison.Ordinal)))
+        if (recreate && resume)
         {
-            errors.Add($"--login-check=climber-start: the climber start runs on a climber's account ({string.Join(" or ", Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.Select(p => p.Account))}); '{effective}' is refused");
+            errors.Add("--climber-recreate and --climber-resume: the first deletes the living climber and the second goes on with it; give one of them");
         }
 
-        return options with { ClimberStartWaitFile = waitFile };
+        if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt(account) is null)
+        {
+            errors.Add($"--login-check=climber-start: the climber start runs on a climber's account ({Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAccounts}); '{account}' is refused");
+        }
+
+        return options with
+        {
+            ClimberStartWaitFile = waitFile,
+            ClimberStart = resume ? Lifestone.Client.Session.Scenarios.ClimberStartKind.Resume : recreate ? Lifestone.Client.Session.Scenarios.ClimberStartKind.Recreate : Lifestone.Client.Session.Scenarios.ClimberStartKind.Create,
+        };
     }
 
     /// <summary>

@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Creatures;
 /// <summary>
 /// M6 16 E1a, the bestiary's facade (docs/automation-engine.md section 2.1, m6-plan.md D139): the one reader of what a creature kind can do, by weenie class. It reads the sources and adds nothing to them: the ground
 /// profiles' facts first and then the world database's creature table, in <see cref="CreatureFacts"/>' own order; the table's rows (<see cref="CreatureTable"/>); the seven resistances (<see cref="CreatureResists"/>); the skill
-/// rows (<see cref="CreatureSkills"/>); the pinned awareness ranges (<see cref="CreatureAwareness"/>); and, M6 16 E1d, the behaviour table (<see cref="CreatureBehaviour"/>), whose values fill the fields no other source
+/// rows (<see cref="CreatureSkills"/>); the body's armour (<see cref="CreatureArmour"/>); the pinned awareness ranges (<see cref="CreatureAwareness"/>); and, M6 16 E1d, the behaviour table (<see cref="CreatureBehaviour"/>), whose values fill the fields no other source
 /// held and sit beside the ones the automation reads today, changing none of them. A caller asks here, never a source.
 /// </summary>
 /// <remarks>
@@ -161,6 +161,16 @@ public static class Bestiary
     /// <param name="attributes">Its attributes.</param>
     /// <param name="entry">The dats' SkillTable entry of the skill.</param>
     public static uint? SkillOf(uint wcid, uint skill, CreatureAttributes attributes, SkillTableEntry? entry) => CreatureSkills.Current(wcid, skill, attributes, entry);
+
+    /// <summary>What a strike on weenie class <paramref name="wcid"/> lands on: the armour of its parts by height and side, its Melee Defense row, its resist ratings; null for a weenie that is no creature of the tables.</summary>
+    public static CreatureArmourRow? ArmourOf(uint wcid) => CreatureArmour.Find(wcid);
+
+    /// <summary>
+    /// The Melee Defense of weenie class <paramref name="wcid"/> as ACE computes it (<see cref="SkillOf"/>), with nothing in its hands; null without the dats' SkillTable <paramref name="entry"/> of the skill or for a
+    /// weenie the tables do not hold.
+    /// </summary>
+    public static uint? MeleeDefenceOf(uint wcid, SkillTableEntry? entry) =>
+        ArmourOf(wcid) is { } armour && Find(wcid)?.Timing is { } timing ? armour.MeleeDefence.Current(timing.Attributes, entry) : null;
 
     /// <summary>
     /// M6 16 E1d: the chance a skill beats a difficulty, as ACE rolls a creature's spell against her Magic Defense and its attack against her Melee or Missile Defense (<see cref="ManaConversionModel.SkillChance(double, double)"/>, the one copy of <c>SkillCheck.GetSkillChance</c> at its regular 0.03,

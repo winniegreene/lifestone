@@ -19,7 +19,7 @@ public sealed class PassAtRestTests(ITestOutputHelper output)
 {
     private const uint Scion = 0x80002083;
 
-    private static void Creature(ApWorld w, float metres)
+    internal static void Creature(ApWorld w, float metres)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;

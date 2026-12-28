@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -66,6 +67,12 @@ public sealed record FightOptions
 
     // A snapshot for autonomous XP hunting. Quest, loot and fixed-spell jobs keep their objectives.
     internal IReadOnlySet<uint>? HuntKinds { get; init; }
+
+    /// <summary>The largest pull he survives on the ground of <see cref="HuntKinds"/> by its rating, in the count of <see cref="WakeReach.PullSize"/>: a larger one is left alone by a policy that asks the group rule. Null: no limit.</summary>
+    internal int? MostTogether { get; init; }
+
+    /// <summary>True while the plan behind <see cref="HuntKinds"/> is still being made. Null: it is made.</summary>
+    internal Func<bool>? HuntPlanPending { get; init; }
     internal HuntingGround? HuntCircuit { get; init; }
 
     // A ladder kill task uses an open-ended fight. Scripted quest fights carry their own stop or trophy instead.
@@ -811,6 +818,9 @@ public interface IStoppableFight
     /// <summary>Asks the fight to end cleanly at its next safe point; the first reason asked for is kept (a later one is logged and ignored).</summary>
     /// <param name="reason">Why.</param>
     void RequestStop(FightStopReason reason);
+
+    /// <summary>Takes back the stop asked for <paramref name="reason"/> while the fight has not come to its safe point; false when it was not asked for that, or is over.</summary>
+    bool WithdrawStop(FightStopReason reason) => false;
 
     /// <summary>
     /// M6 14 recall unblock (m6-loot-hold; live 2026-11-14 17:27:19 UTC: a corpse opened in the fight's last seconds held the Use lane her trip's recall waited on): from now on the fight opens no corpse. A loot in hand stands down

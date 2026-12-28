@@ -252,7 +252,7 @@ public sealed partial class AutopilotScenario
         _subFloorAt = _clock;
         var ground = fight.Ground;
         var floor = DerivedLineNow(session, ground) is { } line ? Math.Min(line, JourneyPlans.FightHealthPercent) : HealthFloorFor(ground, _options); // HealthFloorNow's sum, on the fight's own ground
-        if (floor <= 0 || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0 || health * 100.0 / max >= floor)
+        if (floor <= 0 || !Vitals.OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0 || health == 0 || health * 100.0 / max >= floor)
         {
             _subFloorSaid = false;
             return null;

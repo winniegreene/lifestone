@@ -53,6 +53,13 @@ public static class DisplayModes
         return [.. sizes.OrderBy(static s => (long)s.Item1 * s.Item2).ThenBy(static s => s.Item1)];
     }
 
+    /// <summary>
+    /// True when the process was started with a window size or mode of its own (Godot's <c>--resolution</c>, <c>--fullscreen</c>, <c>--windowed</c>, <c>--maximized</c>). Give it the process's
+    /// arguments: <c>OS.GetCmdlineArgs()</c> holds none that the engine took. The game's own follow <c>--</c>.
+    /// </summary>
+    public static bool AskedFor(IEnumerable<string> processArgs) => processArgs.TakeWhile(static a => a != "--")
+        .Any(static a => a is "--fullscreen" or "-f" or "--windowed" or "-w" or "--maximized" or "-m" || a.StartsWith("--resolution", StringComparison.Ordinal));
+
     /// <summary>The packed value of a size.</summary>
     public static uint Pack(int width, int height) => ((uint)(width & 0xFFFF) << 16) | (uint)(height & 0xFFFF);
 

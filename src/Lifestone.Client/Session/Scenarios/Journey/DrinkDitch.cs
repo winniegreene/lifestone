@@ -20,6 +20,9 @@ internal static class DrinkDitch
     /// <summary>The rule's tag in the log.</summary>
     public const string Tag = "m6-drinks-ditched";
 
+    /// <summary>The reading for a role that casts nothing in the field.</summary>
+    public const string NoDance = "this character casts nothing in the field, so no dance covers its mana (" + Tag + ")";
+
     /// <summary>The words when no SpellTable is stated: the dance cannot be read, so nothing is ditched.</summary>
     public const string NotStated = "the SpellTable is not stated this session (no job or station has stated it): the dance is not read, so the drinks stay (" + Tag + ")";
 
@@ -30,6 +33,12 @@ internal static class DrinkDitch
     public static bool Now(GameState state, IReadOnlyDictionary<uint, SpellInfo>? spells, out string why)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (!state.Policy.Role.CastsInTheField)
+        {
+            why = NoDance;
+            return false;
+        }
+
         var table = TableOf(state, spells);
         if (table.Count == 0)
         {

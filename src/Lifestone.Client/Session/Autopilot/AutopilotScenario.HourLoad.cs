@@ -63,7 +63,7 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        if (session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax))
+        if (Vitals.OwnHealthSpent.TryByOthers(session, out var health, out var healthMax))
         {
             load.NoteHealth(health, healthMax); // each frame: the cycle's lowest health against the vitals policy's floor (the comfort rule's outcome)
         }

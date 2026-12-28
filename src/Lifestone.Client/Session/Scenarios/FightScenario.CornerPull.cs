@@ -62,7 +62,8 @@ public sealed partial class FightScenario
     {
         var self = session.State.Self;
         if (PullRunning || _options.ArenaHere || _ground.Kind != GroundKind.Dungeon || _walk is null ||
-            self.Qualities.Level <= 0 || self.Position is not { } here || !_ground.IsWalkable(here.CellId))
+            self.Qualities.Level <= 0 || self.Position is not { } here || !_ground.IsWalkable(here.CellId) ||
+            OnlyACasterDoes(session, "the pull of a group to a corner, which a bolt begins and bolts end"))
         {
             return null;
         }

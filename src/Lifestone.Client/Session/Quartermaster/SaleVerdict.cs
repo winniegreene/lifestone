@@ -16,6 +16,9 @@ public enum SaleStep
     /// <summary>A weenie a standing keep protects (<see cref="SaleContext.OrderKept"/>), or a pinned piece (<see cref="SaleContext.OrderPinned"/>): an order fetched or bought it, or the owner keeps or pins it.</summary>
     OrderKept,
 
+    /// <summary>The weapon or the shield the hands of a role that swings need (<see cref="SaleContext.HandsNeed"/>).</summary>
+    Hands,
+
     /// <summary>Kept aside: a caster her gear rules need, a keep-aside match, a quest file's item, a kept scroll, a piece for review, a find the loot step noted.</summary>
     KeptAside,
 
@@ -28,7 +31,7 @@ public enum SaleStep
     /// <summary>A piece of the leather set while the swap is to come.</summary>
     Leather,
 
-    /// <summary>A drink she uses, over the pack budget's cut keep: sold.</summary>
+    /// <summary>A drink she uses, over the pack budget's cut keep, or a kit or a drink over the count of the role's own lines: sold.</summary>
     DrinkSurplus,
 
     /// <summary>A drink she uses: kept.</summary>
@@ -128,8 +131,16 @@ public sealed record SaleContext
     /// </summary>
     public required Func<uint, bool> DrinkSurplus { get; init; }
 
+    /// <summary>
+    /// For a kit or a drink that the role's own lines count (<see cref="RemedyLines"/>): true when they do without it (<see cref="RemedyLines.Surplus"/>), false when it is theirs. Null for any other item, and for every item of a role that carries none.
+    /// </summary>
+    public Func<uint, WorldObject, (RemedyKind Kind, bool Over)?> Remedy { get; init; } = static (_, _) => null;
+
     /// <summary>The components rule's verdict on an item (<see cref="FociComponents.Judge"/>), or null for no component.</summary>
     public required Func<uint, WorldObject, PackVerdict?> Component { get; init; }
+
+    /// <summary>True when Healing is trained: the vitals keeper heals with a kit then, and ACE refuses one to an untrained healer (<c>Healer.HandleActionUseOnTarget</c>, WeenieError 0x04FC).</summary>
+    public bool KitsInUse { get; init; }
 
     /// <summary>
     /// M6 16 E5c2: true when the guard <c>unsellable-class</c> is not asked: the item of a class ACE refuses (<see cref="VendorStock.UnsellableClass"/>: Bread, Arrow) is offered as its row says. Only the town trip's sale and its drink
@@ -170,6 +181,9 @@ public sealed record SaleContext
     /// <summary>True for a pinned guid (<see cref="Wardrobe.IsPinned"/>, the owner's policy): a pinned piece she does not wear is held from the sale as a kept weenie is. None by default; <see cref="For"/> reads the session's pins.</summary>
     public Func<uint, bool> OrderPinned { get; init; } = static _ => false;
 
+    /// <summary>Why the hands of a role that swings need a weapon or a shield (<see cref="RoleHands.Keeps"/>, by guid), whether they hold it now or not, or null. None by default; <see cref="For"/> reads the session's.</summary>
+    public Func<uint, string?> HandsNeed { get; init; } = static _ => null;
+
     /// <summary>True when the outfit search weighs <paramref name="guid"/> at its next visit: armour, clothing or jewellery, not a caster, with its appraisal read (<see cref="ArmourStore.ViewAll(GameState, out int)"/>'s rule).</summary>
     internal static bool Weighable(GameState state, uint guid)
     {
@@ -207,14 +221,16 @@ public sealed record SaleContext
         });
         var burns = new Lazy<IReadOnlyDictionary<uint, int>>(() =>
             state.Self.Spellbook is { IsKnown: true, Count: > 0 } book ? FociComponents.BookBurns(book.Spells.Keys, spells, out _) : new Dictionary<uint, int>());
-        var allFoci = new Lazy<bool>(() => FociComponents.AllFociHeld(w => HoldsFocus(state, w)));
+        var allFoci = new Lazy<bool>(() => AllFoci(state));
         var leather = new Lazy<(List<uint> Worn, List<(uint Guid, uint Wcid)> Carried)>(() => (WornWcids(state), LeatherSwap.Carried(state)));
+        var hands = new Lazy<IReadOnlyDictionary<uint, string>>(() => RoleHands.Keeps(state));
         var scrolls = new Lazy<Func<WorldObject, string?>>(() =>
         {
-            var rule = ScrollKeepRule.Hook(LadderLoader.WarMage, ground.Key, spells, () => state.Self.Spellbook, () => state.Self.Qualities, () => state.Policy.WarLadder, () => state.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(state).Covering, carry: false);
+            var rule = ScrollKeepRule.HookFor(() => state, ground.Key, spells, carry: false);
             var everySpell = EverySpellKeep.Hook(state, ground, spells, memory, SaleDesk.For(state).Facts);
-            return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
+            return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells, state.Policy.Role); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
         });
+        var remedies = new Lazy<HashSet<uint>>(() => RemedyLines.Of(state, ground)?.Surplus(state) ?? []);
         SaleContext? plain = null;
         var surplus = new Lazy<HashSet<uint>>(() =>
         {
@@ -260,20 +276,26 @@ public sealed record SaleContext
             ScrollKeep = item => scrolls.Value(item),
             Memory = memory,
             Packs = packs,
-            LeatherKeeps = (guid, wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
+            LeatherKeeps = (guid, wcid) => LeatherSet.For(state.Policy.Role) is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
             DrinkSurplus = static _ => false,
+            KitsInUse = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out _, out _) == HealingSkillState.Read,
+            Remedy = (guid, o) => state.Policy.Role.Remedies is not null && RemedyLines.KindOf(state, o, out _) is { } kind ? (kind, remedies.Value.Contains(guid)) : null,
             OrderKept = OrderKeptRead(state),
             SalvageKeeps = item => SalvageGoals.For(state).Keeps(state, item),
             OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
+            HandsNeed = guid => hands.Value.GetValueOrDefault(guid),
             ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null, FillerScorer(state, ground, character, spells)),
             GearKeep = GearKeepMemory.Deciding(state), // --gear-keep=on: a great piece the keep does not hold is sold
             OutfitHolds = OutfitScoreDesk.For(state).SearchMode != GearJudgeMode.Off ? GearKeepMemory.For(state).OutfitHold : static _ => null,
-            OutfitUnweighed = OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null } ? guid => Weighable(state, guid) ? GearKeepMemory.For(state).Unweighed(guid) : null : static _ => null,
+            // one who swings holds a piece for the next search only after a search of this visit: with none his pack fills up (121% of his capacity, live)
+            OutfitUnweighed = OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null }
+                ? guid => Weighable(state, guid) && GearKeepMemory.For(state) is var keep && (state.Policy.Role.Attack != RoleAttack.Swing || keep.SearchStands) ? keep.Unweighed(guid) : null
+                : static _ => null,
             Component = (_, o) =>
             {
                 var wcid = o.Weenie.WeenieClassId;
                 return FociComponents.IsComponent(wcid, o.ItemType)
-                    ? FociComponents.Judge(wcid, o.ItemType, allFoci.Value, burns.Value, ground.Supplies.StockOf(wcid) is not null || ground.TownStock.Any(t => t.Wcid == wcid))
+                    ? FociComponents.Judge(wcid, o.ItemType, allFoci.Value, burns.Value, SupplyLines.Buys(state, ground, wcid))
                     : null;
             },
         };
@@ -311,6 +333,16 @@ public sealed record SaleContext
             var judge = wardrobe.WithWearTerms(ground, wardrobe.JudgeOn(ground, spells), () => For(state, ground, character, spells), keptBurden: false, out var terms);
             return (judge.Context(new QualitiesSkills(state.Self.Qualities), SelfEquipJudge.Worn(state)), terms);
         };
+    }
+
+    /// <summary>
+    /// True when the pack holds the focus of every school the character casts: a mage's four, and for a role that casts its own buffs alone those of the schools it has trained.
+    /// </summary>
+    public static bool AllFoci(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return FociComponents.AllFociHeld(w => HoldsFocus(state, w)
+            || (!state.Policy.Role.CastsInTheField && ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == w) is { } focus && !FociPlan.Trained(focus.School, state.Self.Qualities)));
     }
 
     /// <summary>True when she holds the focus weenie <paramref name="wcid"/>: beside the side packs (ACE lists a focus there as ContainerType 2, <c>WorldObject.cs</c> 453-462 @95ef426d) or as an item of the main pack.</summary>
@@ -361,6 +393,7 @@ public sealed record SaleContext
 /// <list type="number">
 /// <item><c>side-pack-held</c>: inside a side pack and not a component, a healing kit, an essence or a piece the gear keep lets go (<see cref="SaleContext.GearKeep"/> answers "not held").</item>
 /// <item><c>order-protected</c>: a pinned piece (<see cref="SaleContext.OrderPinned"/>), or a weenie a standing keep names (<see cref="SaleContext.OrderKept"/>), whatever it is.</item>
+/// <item><c>gear-hands-kept</c>: the weapon and the shield the hands of a role that swings need (<see cref="SaleContext.HandsNeed"/>), before every row that would sell, drop or salvage gear.</item>
 /// <item>Kept aside. A caster: <c>gear-caster-kept</c> when her gear rules need it, then <c>fire-reserve</c> for a qualifying spare on a paired climb. Any other item: <c>kept-aside-match</c>, <c>quest-item</c>, <c>scrolls-kept</c>, <c>gear-review</c>,
 /// <c>kept-aside-noted</c>.</item>
 /// <item><c>mana-stones</c>: a stone the keep keeps. A stone it does not keep goes on as shed.</item>
@@ -368,6 +401,7 @@ public sealed record SaleContext
 /// <item>With the gear keep acting (<see cref="SaleContext.GearKeep"/>), a piece it judged is kept as <c>armour-set-saved</c> only when it holds it, after the quest item and the kept scroll; the gear rows of before (the keep-aside match,
 /// <c>gear-review</c>, <c>kept-aside-noted</c>, the set's save, rotation and the leather set) are not asked for it. Else, after those rows, <c>outfit-held</c>: a piece the outfit score's keep holds as worn, next ground or growth
 /// (<see cref="SaleContext.OutfitHolds"/>).</item>
+/// <item>A kit or a drink of the role's own lines (<see cref="SaleContext.Remedy"/>): <c>healing-kits-over</c> or <c>drinks-surplus</c> when they do without it and no guard stands on it, else <c>healing-kits-in-use</c> or <c>drinks-in-use</c>.</item>
 /// <item>A drink she uses: <c>drinks-surplus</c> (sold) when the trip's budget cut the stack and no guard stands on it, else <c>drinks-in-use</c>.</item>
 /// <item>A component the components rule keeps (its own row), then <c>dropped-before</c>.</item>
 /// <item>With salvage on (<see cref="SaleContext.SalvageKeeps"/>): <c>salvage-ust</c> and <c>salvage-bag</c>; and <c>salvage-held</c> takes the place of a table row that would sell an item to salvage.</item>
@@ -380,6 +414,9 @@ public static class SaleVerdict
 {
     /// <summary>The words before a keep's reason in the <c>order-protected</c> row's detail.</summary>
     public const string OrderKeptPrefix = "kept by an order: ";
+
+    /// <summary>The row of what the hands of a role that swings need (<see cref="SaleContext.HandsNeed"/>).</summary>
+    public const string HandsKeptRule = "gear-hands-kept";
 
     /// <summary>The row of a piece the outfit score's keep holds (<see cref="SaleContext.OutfitHolds"/>).</summary>
     public const string OutfitHeldRule = "outfit-held";
@@ -520,6 +557,11 @@ public static class SaleVerdict
             return Row("order-protected", SaleStep.OrderKept, OrderKeptPrefix + keep); // before the caster split and every row that sells: a keep holds every stack
         }
 
+        if (book.HandsNeed(guid) is { } hands)
+        {
+            return Row(HandsKeptRule, SaleStep.Hands, hands);
+        }
+
         if (caster)
         {
             // CasterKeep takes priority over the workshop. Remaining casters go on as loot.
@@ -605,7 +647,7 @@ public static class SaleVerdict
             shed = true; // a stone beyond the kit's target is loot to sell: the trip notes it in the layout's memory
         }
 
-        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid)) is null)
+        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid), book.Cantrips.Plan) is null)
         {
             return Row("gear-rotation", SaleStep.Rotation);
         }
@@ -621,7 +663,7 @@ public static class SaleVerdict
     /// <summary>The kept-aside rows that hold gear by the rules of before the gear keep: the wear review, the loot step's note and the set's save; none for a piece that needs a defence skill.</summary>
     private static (string? Name, string? Detail) GearHeldBefore(uint guid, Appraisal? appraisal, SaleContext book)
     {
-        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal, book.Cantrips.Plan) is not null)
         {
             return (null, null); // M6 safe load (the owner, 2026-11-20): a piece that needs a defence skill to wield is not kept, whatever noted it
         }
@@ -642,6 +684,14 @@ public static class SaleVerdict
     /// <summary>The verdict's order from the drinks on (see the class remarks). <paramref name="keepJudged"/>: the gear keep acts and judged the piece, so the table's <c>gear-review</c> row is not asked for it.</summary>
     private static SaleAnswer AfterGear(uint guid, WorldObject item, SaleContext book, uint wcid, bool shed, bool keepJudged)
     {
+        if (book.Remedy(guid, item) is { } remedy)
+        {
+            var over = (remedy.Over || book.DrinkSurplus(guid)) && Unsellable(guid, item, book) is null;
+            return remedy.Kind == RemedyKind.Kit
+                ? Row(over ? "healing-kits-over" : "healing-kits-in-use", over ? SaleStep.DrinkSurplus : SaleStep.DrinkKept)
+                : Row(over ? "drinks-surplus" : "drinks-in-use", over ? SaleStep.DrinkSurplus : SaleStep.DrinkKept);
+        }
+
         if (ResupplyRun.DrinkInUse(wcid))
         {
             return book.DrinkSurplus(guid) && Unsellable(guid, item, book) is null ? Row("drinks-surplus", SaleStep.DrinkSurplus) : Row("drinks-in-use", SaleStep.DrinkKept);
@@ -716,7 +766,8 @@ public static class SaleVerdict
             BuyerTakes: book.Ground.Vendors.Any(v => v.Buys(item.ItemType)),
             Component: component,
             Shed: shed,
-            WearReview: !keepJudged && book.Packs.WearReview.Contains(guid)));
+            WearReview: !keepJudged && book.Packs.WearReview.Contains(guid),
+            KitInUse: book.KitsInUse));
         if (verdict.Action == PackAction.Drop && GearScore.Attuned(book.Appraisal(guid)))
         {
             // M6 sprint (m6-drop-refused, docs/session.md section 149): no drop row offers an item ACE refuses to drop: an attuned one (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393 @95ef426d, WeenieError 0x0426)

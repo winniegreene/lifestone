@@ -507,11 +507,16 @@ public static class AutopilotQuestRule
     private static bool ExitLeadsTo(HuntingGround ground, uint cell, int level, uint goal, TravelRoutes routes, out string plan)
     {
         var landblock = cell >> 16;
-        var input = new RungRouteInput(ground, RungDirection.Home, RungWhere.AtGround, TownNetworkTrip.PlaceKeyOf(landblock, routes) ?? RungRoute.Hex(landblock), level, false, false, false, PortalTie.Unknown, false);
-        var decided = RungRoute.Decide(input, routes);
+        var decided = RungRoute.Decide(HomeWithoutRecall(ground, TownNetworkTrip.PlaceKeyOf(landblock, routes) ?? RungRoute.Hex(landblock), level), routes);
         plan = decided.RouteKey;
         var first = decided.Legs.Count == 0 ? null : decided.Legs[0];
         return first is { Kind: RungLegKind.Hop, Portal: { } p } && first.Label.StartsWith("exit:", StringComparison.Ordinal) && SamePlace(p.DestLandblock, goal, routes);
+    }
+
+    /// <summary>The input of the way home from inside <paramref name="ground"/> for a character with no recall to cast.</summary>
+    private static RungRouteInput HomeWithoutRecall(HuntingGround ground, string place, int level)
+    {
+        return new RungRouteInput(ground, RungDirection.Home, RungWhere.AtGround, place, level, false, false, false, PortalTie.Unknown, false);
     }
 
     private static bool SamePlace(uint landblock, uint goal, TravelRoutes routes) =>

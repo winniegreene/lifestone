@@ -38,7 +38,7 @@ public enum EverySpellTier
     /// </summary>
     Travel = 4,
 
-    /// <summary>Every other line a catalog scrivener sells (the bot's lines that are no line of her own profile among them: Sprint, Jumping Mastery).</summary>
+    /// <summary>Every other line a catalog scrivener sells (the bot's lines that are no line of the character's own profile among them: Sprint, Jumping Mastery; and a buff its role does not cast).</summary>
     Rest = 5,
 }
 
@@ -157,6 +157,9 @@ public sealed record EverySpellInput
     /// bought as her coin allows, and its pick says so (<see cref="EverySpellPlan.CoveredNote"/>).
     /// </summary>
     public Func<string, bool> Covered { get; init; } = static _ => false;
+
+    /// <summary>The character's role: a buff line its profile does not cast (<see cref="CharacterRole.Casts"/>) is in the last tier, not among its buffs. A role that casts nothing in the field buys no line its profile does not cast.</summary>
+    public CharacterRole Role { get; init; } = CharacterRole.WarMage;
 
     /// <summary>
     /// M6 14 own buffs: her bootstrap lines, by the shop's names, in the bootstrap's order (<see cref="EverySpellPlan.BootstrapLines"/>): the <see cref="EverySpellTier.Bootstrap"/> tier, right after the gates. Empty: no such tier.
@@ -437,17 +440,20 @@ public static class EverySpellPlan
     /// </summary>
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="incoming">The ground's incoming elements.</param>
-    public static IReadOnlyList<string> BuffLines(ScrivenerCatalog catalog, IReadOnlyList<string> incoming)
+    /// <param name="role">The role that buys them: a line its profile does not cast is left out, and the mastery it attacks with leads the catalog's self buffs. Null (the default): the war mage's, whose profile casts them all.</param>
+    public static IReadOnlyList<string> BuffLines(ScrivenerCatalog catalog, IReadOnlyList<string> incoming, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(incoming);
+        role ??= CharacterRole.WarMage;
+        bool OfItsOwn(string line) => catalog.Stock.LineSpells(line) is not { Count: > 0 } sold || role.Casts(sold.Select(s => s.SpellId)); // a line no shop sells is never bought: left as it stands
         var buffs = ArenaProfile.Lines.Where(l => l.IsBuff).ToList();
         return [.. buffs.Where(l => ArenaProfile.RefreshGroupOf(l) == RefreshGroup.Protection).Select(l => StockLine(catalog, l))
             .Concat(catalog.Lines.Where(l => l.Kind is ScrivenerLineKind.Armor or ScrivenerLineKind.Protection or ScrivenerLineKind.ItemArmor).Select(l => StockLine(catalog, l.Name)))
             .Concat(incoming.Select(e => ProtectionOf.GetValueOrDefault(e)).OfType<string>())
             .Concat(buffs.Select(l => StockLine(catalog, l)))
-            .Concat(catalog.Lines.Where(l => l.Kind is ScrivenerLineKind.SelfBuff or ScrivenerLineKind.Recovery or ScrivenerLineKind.CasterAura).Select(l => StockLine(catalog, l.Name)))
-            .Distinct(StringComparer.Ordinal)];
+            .Concat(catalog.RoleLines.Concat(catalog.Lines).Where(l => l.Kind is ScrivenerLineKind.SelfBuff or ScrivenerLineKind.Recovery or ScrivenerLineKind.CasterAura).Select(l => StockLine(catalog, l.Name)))
+            .Distinct(StringComparer.Ordinal).Where(OfItsOwn)];
     }
 
     /// <summary>
@@ -466,7 +472,8 @@ public static class EverySpellPlan
     /// <param name="feeCount">The count of the fee's ware to price, or null for the stock of it she needs, never over the line's keep.</param>
     /// <param name="potions">The Mana Potion rule's two figures (<see cref="ManaPotionRule"/>), or null for the defaults: over <c>MaxLevel</c> the line is left out, at or under it the line is the count to carry.</param>
     /// <param name="scarabs">The scarab counts of her settings file; the defaults when null.</param>
-    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null, ScarabFigures? scarabs = null)
+    /// <param name="state">The read model, for the lines her role has a use for (<see cref="SupplyLines"/>); null: the ground's own.</param>
+    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null, ScarabFigures? scarabs = null, GameState? state = null)
     {
         var figures = potions ?? PotionFigures.Defaults;
         var needs = (scarabs ?? ScarabFigures.Defaults).TownStopUnder; // the fee term is the stock of the ware she needs
@@ -476,9 +483,9 @@ public static class EverySpellPlan
         long home = 0, town = 0, fee = 0;
         int homeLines = 0, townLines = 0, ditched = 0;
         string feeLine = "no fee line";
-        foreach (var line in ground.Supplies.Stock)
+        foreach (var line in state is null ? ground.Supplies.Stock : SupplyLines.Home(state, ground))
         {
-            if (ground.PriceOf(line.Wcid) is not { } price || price <= 0)
+            if (ground.SupplyPriceOf(line.Wcid) is not { } price || price <= 0)
             {
                 continue; // carried: no home vendor sells it, no coin buys it
             }
@@ -501,7 +508,7 @@ public static class EverySpellPlan
             homeLines++;
         }
 
-        foreach (var line in ground.TownStock)
+        foreach (var line in state is null ? ground.TownStock : SupplyLines.Town(state, ground))
         {
             if (Out(line.Wcid))
             {
@@ -540,7 +547,7 @@ public static class EverySpellPlan
         ArgumentNullException.ThrowIfNull(input);
         var stock = input.Catalog.Stock;
         var damage = DamageLines(input.Catalog);
-        var buffs = BuffLines(input.Catalog, input.Incoming);
+        var buffs = BuffLines(input.Catalog, input.Incoming, input.Role);
         var evals = new List<(EverySpellPick Pick, int Order, long Burden)>();
         foreach (var line in stock.LineNames)
         {
@@ -612,7 +619,7 @@ public static class EverySpellPlan
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(line);
-        var (tier, _, covered) = TierOf(input, line, DamageLines(input.Catalog), BuffLines(input.Catalog, input.Incoming));
+        var (tier, _, covered) = TierOf(input, line, DamageLines(input.Catalog), BuffLines(input.Catalog, input.Incoming, input.Role));
         return Evaluate(input, line, tier, input.Catalog.Stock.LineSpells(line), covered);
     }
 
@@ -676,6 +683,11 @@ public static class EverySpellPlan
         if (input.PlanLines.TryGetValue(line, out var plan) && plan.Kind is not (LearnNeedKind.BotCovers or LearnNeedKind.NoGain) && !(plan.Kind == LearnNeedKind.Known && plan.LineKind is not (ScrivenerLineKind.Dance or ScrivenerLineKind.Revitalize or ScrivenerLineKind.Sustain))) // M6 audit (finding 7, the owner 2026-11-19): a known sustain line keeps the plan's level (0.95), never the buff bar's 0.75: the fight casts a heal only at 0.95 (VitalsMeans.Pick)
         {
             return Say(EverySpellVerdict.PlanLine, string.Create(c, $"the spell plan's line ({ResupplyRun.LearnNeedToken(plan.Kind)}, target {ScrivenerLearnPlan.Numeral(plan.Target)}): its rule decides"));
+        }
+
+        if (input.Role is { CastsInTheField: false } role && !role.Casts(levels.Select(s => s.SpellId)))
+        {
+            return Say(EverySpellVerdict.NotCast, "not one of the lines this character casts on itself, and it casts nothing in a fight; not bought", levels.LastOrDefault());
         }
 
         var usable = levels.Where(s => s.Level <= BuffReach.BookTop).ToList();

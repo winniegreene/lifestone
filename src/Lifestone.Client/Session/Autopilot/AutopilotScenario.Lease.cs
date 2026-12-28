@@ -74,7 +74,7 @@ public sealed partial class AutopilotScenario
 
         // A switch will be taken as a hunt order. Check the same hard
         // requirements now, before spending time building a map for it.
-        var ladder = _options.GroundRules?.Ladder ?? (_ladder ??= LadderLoader.WarMage);
+        var ladder = _options.GroundRules?.Ladder ?? (_ladder ??= _options.RoleLadder);
         if (RungOwner.OrderedHuntRefusal(ladder, ground, level, warnings, out var gate, LadderQuestDone, _options.GroundRules, _context.Routes, session.State.Self.Qualities.TryGetVitae(out _)) is { } refused)
         {
             return refused;
@@ -110,7 +110,7 @@ public sealed partial class AutopilotScenario
         }
 
         var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var read) ? read : 0;
-        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ladder = _ladder ??= _options.RoleLadder;
         var warnings = new List<string>();
         var lease = new HuntLease(order.Id, ask.Ground, ask.Until, session.Clock.Time.GetUtcNow(), ask.Saved, ask.Tries);
         string? refused = null;

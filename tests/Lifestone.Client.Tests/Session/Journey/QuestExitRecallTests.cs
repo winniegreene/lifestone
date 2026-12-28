@@ -114,6 +114,23 @@ public sealed class QuestExitRecallTests
         }
     }
 
+    /// <summary>His way home by command binds his hands: while his health does not last it the quest takes the walk, before the first send and before it is sent again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_recall_his_health_does_not_last_is_not_sent_and_he_walks_out(bool sentOnce)
+    {
+        QuestRig? made = null;
+        var rig = made = Rig(out var run, "worcer-heirlooms", 18, 18, bound: (QuestRig.HomeCell, new Vector3(84, 7.7f, 94)), shortNow: () => sentOnce && made!.Acts.Count == 0 ? null : "one is on him");
+        rig.RecallRefusedWith = 0x001D;
+
+        rig.Run(run);
+
+        Assert.Equal(sentOnce ? ["recall"] : [], rig.Acts);
+        Assert.Contains(rig.Lines("quest exit:"), l => l.Contains("one is on him", StringComparison.Ordinal));
+        Assert.Equal(DungeonCell, rig.Travel.Requests.First().Destination.Location.Position.CellId);
+    }
+
     [Fact]
     public void With_the_option_off_the_quest_walks_out_as_before()
     {
@@ -150,7 +167,7 @@ public sealed class QuestExitRecallTests
         Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.RecallFailedWalksOut("the Redoubt")));
     }
 
-    private static QuestRig Rig(out QuestRun run, string key, int first, int last, (uint Cell, Vector3 At) bound, bool on = true, bool worcer = false, bool lubziklan = false)
+    private static QuestRig Rig(out QuestRun run, string key, int first, int last, (uint Cell, Vector3 At) bound, bool on = true, bool worcer = false, bool lubziklan = false, Func<string?>? shortNow = null)
     {
         var rig = new QuestRig();
         var quest = QuestCatalog.Get(key);
@@ -168,6 +185,7 @@ public sealed class QuestExitRecallTests
 
         var context = rig.Context();
         context.Facts.QuestExitRecall = on;
+        context.Facts.WayHomeShort = shortNow is null ? null : _ => shortNow();
         context.Facts.BoundAt = new CellFrame(bound.Cell, new AcFrame(bound.At, Quaternion.Identity));
         run = new QuestRun(context, quest, JourneyPlans.FromHome, null, $"{first}-{last}") { ExitReadForTest = (10, 8) };
         return rig;

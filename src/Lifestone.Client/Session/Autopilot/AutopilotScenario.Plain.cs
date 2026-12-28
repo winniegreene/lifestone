@@ -21,7 +21,7 @@ public sealed partial class AutopilotScenario
     private QuestReason _questReason; // why the running errand's quest runs, as StartErrand's caller said
 
     /// <summary>What the fight's upkeep read when it last stopped the fight: the buff lines under the margin, or her health in percent. The next move takes it.</summary>
-    private (int? RebuffDue, int? HealthPercent) _plainUpkeep;
+    private (int? RebuffDue, int? HealthPercent, int Stronger) _plainUpkeep;
 
     /// <summary>The last way out the travel rule chose (<see cref="AutopilotTravelRule.Out"/>): whether it recalls by her portal tie or ties on the way in.</summary>
     private TravelDecision? _plainOut;
@@ -61,8 +61,8 @@ public sealed partial class AutopilotScenario
         return best;
     }
 
-    private static QuestReason LadderReason(Quest quest, bool early = false) =>
-        quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
+    internal static QuestReason LadderReason(Quest quest, bool early = false) =>
+        quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early, AgainSeconds: band.Once ? null : quest.TimerSeconds ?? 0) : new QuestReason(QuestPurpose.Ladder);
 
     /// <summary>The run's story, in a player's words. The host hands each scenario it installs the one story it keeps, so the story outlives a rebuild.</summary>
     public AutopilotStory Story
@@ -80,6 +80,8 @@ public sealed partial class AutopilotScenario
     internal bool LevelStopPending => _levelStopDue;
 
     private int? _plainKillTrip;
+    private PlainTripFor _plainTripFor;
+    private bool Banks => _session?.State.Policy.BanksWithBuffBot ?? true;
 
     internal int StopLevel => DenRunOrdered ? 0 : _options.Level;
 
@@ -99,6 +101,11 @@ public sealed partial class AutopilotScenario
     {
         get
         {
+            if (_session is { } session && AutopilotPlain.StaysAlive(session.State, Hunting && LootFight() is { PullRestWaiting: true }) is { } alive)
+            {
+                return alive;
+            }
+
             if (!Hunting || _options.Leases.Current is not { Phase: LeasePhase.On } hunt || hunt.Ground != _ground.Key)
             {
                 return Plain;
@@ -213,12 +220,24 @@ public sealed partial class AutopilotScenario
             ReferenceEquals(spec, DenTravelSpec) && _plainOut is { PortalRecall: true },
             ReferenceEquals(spec, RungOutSpec) && _plainOut is { TiesPortal: true },
             (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
-            spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null);
+            spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
+            OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass { Why: null },
+            OwnPassWhy: spec?.Kind == StationKinds.Buff ? (_station as SkippedPass)?.Why : null,
+            Role: _session?.State.Policy.Role,
+            RebuffStronger: ReferenceEquals(spec, UpkeepSpec) ? _plainUpkeep.Stronger : 0,
+            ChestSet: spec?.Kind == StationKinds.Pathwarden && _session is { } atChest ? ArmourSet.FirstOf(atChest.State.Policy.Role) : null,
+            NoBank: !Banks,
+            TripFor: spec?.Kind == StationKinds.Logistics ? _plainTripFor : PlainTripFor.Counters);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {
             facts = facts with { KillTripGoal = goal };
             _plainKillTrip = null;
+        }
+
+        if (spec?.Kind == StationKinds.Logistics)
+        {
+            _plainTripFor = PlainTripFor.Counters;
         }
 
         var plain = AutopilotPlain.Describe(facts);

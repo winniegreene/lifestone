@@ -145,7 +145,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         private readonly Dictionary<(MageStatKind Kind, uint Id), (uint Ranks, uint Spent, uint Class)> _stats = [];
         private int _seen;
         private long _total;
-        private byte _sequence = 80; // M5 7 P7n: this world's own: a counter shared by the tests in parallel jumped a quality's 8-bit stamp past 127 and the reducer dropped the raise as stale (the "trip 5 s" flake)
+        private readonly Dictionary<(PrivateUpdateKind Kind, uint Key), byte> _sequences = []; // one 8-bit count a quality, as ACE keeps them (SequenceManager.GetNextSequence): with one count for all, a stat first raised late came past 127 and the reducer dropped it as stale
 
         public XpServer(ActionHarness h, ulong total, long available)
         {
@@ -262,8 +262,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
             }
         }
 
-        private void Update(PrivateUpdateKind kind, uint key, long value = 0, AttributeDesc attribute = default, VitalDesc vital = default, SkillDesc skill = default) =>
-            _h.R.Reducer.OnPrivateUpdate(_h.R.Context, new PrivateUpdateMsg(kind, ++_sequence, key, value, attribute, vital, skill));
+        private void Update(PrivateUpdateKind kind, uint key, long value = 0, AttributeDesc attribute = default, VitalDesc vital = default, SkillDesc skill = default)
+        {
+            var sequence = _sequences[(kind, key)] = (byte)(_sequences.GetValueOrDefault((kind, key)) + 1);
+            _h.R.Reducer.OnPrivateUpdate(_h.R.Context, new PrivateUpdateMsg(kind, sequence, key, value, attribute, vital, skill));
+        }
     }
 
     /// <summary>The world of one ground's trip: the mage in the ground (or at the home), each home vendor at his profile place with his shop scripted from his <c>sells</c>, the stock held as told, the purse in coin and notes.</summary>
@@ -291,11 +294,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
                 Vendor.StandAt(Ground.Home.LifestoneCell, Ground.Home.LifestonePoint);
             }
 
-            foreach (var v in Ground.Vendors)
+            foreach (var v in Ground.Vendors.Concat(Ground.Healers.Where(h => Ground.Vendors.All(x => x.Guid != h.Guid))))
             {
                 Vendor.PlaceAt(v.Guid, v.Name, v.Cell, v.Point, 3f, v.Wcid);
                 var shop = Shops.Add(v.Guid, v.BuysItemTypes);
-                foreach (var ware in v.Sells)
+                foreach (var ware in v.Sells.Concat(Ground.Healers.Where(h => h.Guid == v.Guid && !ReferenceEquals(h, v)).SelectMany(h => h.Sells)))
                 {
                     shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, MiscType, ware.Price));
                     if (ComponentWeenies.All.FirstOrDefault(w => w.Wcid == ware.Wcid) is { Wcid: not 0 } component)

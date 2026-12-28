@@ -1,6 +1,7 @@
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Tests.Shared.Net;
 using Xunit;
 
@@ -56,6 +57,68 @@ public sealed partial class FightScenarioTests
         Assert.True(attacker.Dead);
         Assert.False(passive.Dead);
         Assert.All(rig.CastTargets, target => Assert.Equal(VirindiGuid, target));
+    }
+
+    /// <summary>It never strikes again: only the session heard it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_creature_that_struck_the_player_before_the_fight_began_is_its_first_target(bool planned)
+    {
+        var rig = new Rig(fight: new FightOptions { HuntKinds = new HashSet<uint>(planned ? [TuskerSlave] : []) });
+        var tusker = rig.Add(TuskerGuid, TuskerSlave, FloorCell, 25);
+        var attacker = rig.Add(VirindiGuid, Virindi, FloorCell, 30, "Virindi", flags: Attackable);
+        ThreatBoard.For(rig.View);
+        MeleeHit(rig);
+
+        using var scenario = rig.Scenario(new FakeWalk { Tour = new RecordingTour() });
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(scenario));
+
+        Assert.Equal((true, false), (attacker.Dead, tusker.Dead));
+        Assert.All(rig.CastTargets, target => Assert.Equal(VirindiGuid, target));
+        Assert.Equal(1, scenario.Defended);
+        Assert.Equal(1, LinesWith(rig, "s before this fight began (damage notice); fighting it before the targets"));
+    }
+
+    /// <summary>A fight a creature in reach began before the hunt had its plan: it stands ready until the plan is there, and for no longer than an attacker is remembered.</summary>
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(1000, 20)]
+    public void With_the_plan_still_being_made_and_nobody_attacking_the_fight_stands_ready(double planAt, double endsAt)
+    {
+        var now = 0.0;
+        var rig = new Rig(fight: new FightOptions { HuntKinds = new HashSet<uint>(), HuntPlanPending = () => now < planAt });
+        rig.Add(TuskerGuid, TuskerSlave, FloorCell, 25);
+        using var scenario = ToTheFight(rig, rig.Scenario(new FakeWalk { Tour = new RecordingTour() }));
+        var began = rig.View.Clock.Now;
+
+        while (scenario.Failure is null && now < 60)
+        {
+            now = rig.View.Clock.Now - began;
+            rig.Frame(scenario);
+        }
+
+        Assert.Contains("no eligible target", scenario.Failure, StringComparison.Ordinal);
+        Assert.InRange(now, endsAt, endsAt + 0.5);
+        Assert.Empty(rig.CastTargets);
+        Assert.Equal(1, LinesWith(rig, "is still being made and no creature attacks"));
+    }
+
+    [Fact]
+    public void One_that_strikes_while_the_fight_waits_for_the_plan_is_fought()
+    {
+        var rig = new Rig(fight: new FightOptions { HuntKinds = new HashSet<uint>(), HuntPlanPending = () => true });
+        var attacker = rig.Add(VirindiGuid, Virindi, FloorCell, 30, "Virindi");
+        using var scenario = ToTheFight(rig, rig.Scenario(new FakeWalk { Tour = new RecordingTour() }));
+        for (var i = 0; i < 50; i++)
+        {
+            rig.Frame(scenario);
+        }
+
+        MeleeHit(rig);
+
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(scenario));
+        Assert.True(attacker.Dead);
     }
 
     [Fact]

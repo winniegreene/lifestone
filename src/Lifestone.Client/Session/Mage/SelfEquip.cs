@@ -45,7 +45,7 @@ public interface IGearSkills
 
 /// <summary>
 /// M5 7 D125: the mage's numbers from the read model: the four magic skills by their formula (Focus + Self) / 4, Arcane Lore by Focus / 3 (<see cref="FighterGearCheck.ArcaneLoreFormula"/>) and Mana Conversion by (Focus + Self) / 6
-/// (<c>ManaOrder</c>'s), each through <see cref="SkillRules"/>. Any other skill reads null (<c>TODO(m5-self-equip-skill-formula)</c>: a requirement on it is unmet, named).
+/// (<c>ManaOrder</c>'s), each through <see cref="SkillRules"/>, and the two skills of a swordsman's hands (<see cref="RoleHands.FormulaOf"/>). Any other skill reads null (<c>TODO(m5-self-equip-skill-formula)</c>: a requirement on it is unmet, named).
 /// </summary>
 /// <param name="q">The player's qualities.</param>
 /// <param name="over">The enchantments the skills and attributes are read over in place of her registry (the run-speed rule's standing set, <see cref="StandingBuffs.Over"/>), or null for her registry.</param>
@@ -99,7 +99,7 @@ public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immuta
         MageTemplate.Run => (Vitals.CreaturePace.RunFormula, SkillRules.UntrainedClass),
         MageTemplate.MeleeDefense => (MeleeDefenseFormula, SkillRules.UntrainedClass),
         MissileDefense => (MissileDefenseFormula, SkillRules.UntrainedClass),
-        _ => null,
+        _ => RoleHands.FormulaOf(skill), // a looted weapon that casts asks its own skill (LootGenerationFactory_Magic.cs TryMutate_ItemSkillLimit)
     };
 }
 
@@ -307,13 +307,16 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-caster</c>): this judge with other caster terms (the element, the useful cantrips, the damage types and the notes kept).</summary>
     /// <param name="caster">The terms.</param>
-    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = OutfitNamed };
+    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, WearsCasters = WearsCasters, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = OutfitNamed };
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters held back for the run (a swap whose wield did not land, <c>ResupplyStation.SwapBestCaster</c>): the pick (<see cref="BestCaster"/>), the rearm (<see cref="HeldCaster.Rearm"/>) and the spend
     /// (<see cref="ShortCasters"/>) pass them over, named. The session's one memory when the wardrobe builds the judge (<see cref="Quartermaster.Wardrobe.HeldBack"/>, M6 16 E5e2); a judge of no session has its own, empty.
     /// </summary>
     public CasterHeldBack HeldBack { get; init; } = new();
+
+    /// <summary>False for a role that swings: <see cref="Judge"/> puts no caster in the hands <see cref="RoleHands"/> fills. <see cref="BestCaster"/> still names the one its own buffs are cast with.</summary>
+    public bool WearsCasters { get; init; } = true;
 
     /// <summary>
     /// M6 14 (<c>m6-armour</c>): the armour and jewellery pick's terms (<see cref="WearScore"/>), or null for the judge of before (a wearable with a useful cantrip worn in a free slot, armour by <see cref="GearScore.Armour"/>'s summed armour):
@@ -335,13 +338,13 @@ public sealed class SelfEquipJudge
 
     /// <summary>This judge with the outfit search's plan (<see cref="OutfitNamed"/>), or with none.</summary>
     /// <param name="named">True for a piece the plan names, or null.</param>
-    public SelfEquipJudge WithOutfitNamed(Func<GearCandidate, bool>? named) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = named };
+    public SelfEquipJudge WithOutfitNamed(Func<GearCandidate, bool>? named) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = Wear, HeldBack = HeldBack, WearsCasters = WearsCasters, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = Outfit, OutfitAbsent = OutfitAbsent, OutfitNamed = named };
 
     /// <summary>M6 14 (<c>m6-armour</c>): this judge with the wear pick's terms.</summary>
     /// <param name="wear">The terms.</param>
     /// <param name="outfit">The outfit score's terms, or null to keep this judge's.</param>
     /// <param name="outfitAbsent">Why the outfit score has no terms with the option on or in report, or null to keep this judge's.</param>
-    public SelfEquipJudge WithWear(WearTerms wear, Quartermaster.OutfitTerms? outfit = null, string? outfitAbsent = null) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = outfit ?? Outfit, OutfitAbsent = outfit is null ? outfitAbsent ?? OutfitAbsent : null, OutfitNamed = OutfitNamed }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
+    public SelfEquipJudge WithWear(WearTerms wear, Quartermaster.OutfitTerms? outfit = null, string? outfitAbsent = null) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, WearsCasters = WearsCasters, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Outfit = outfit ?? Outfit, OutfitAbsent = outfit is null ? outfitAbsent ?? OutfitAbsent : null, OutfitNamed = OutfitNamed }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
 
     /// <summary>
     /// M6 3 a2 : the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
@@ -841,6 +844,11 @@ public sealed class SelfEquipJudge
         if (OutfitNamed is { } named && (candidate.ItemType & CasterType) == 0 && GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery)
         {
             return named(candidate) ? WearNamed(candidate, worn, named) : new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "not in her outfit for this ground (the visit's outfit search)");
+        }
+
+        if (!WearsCasters && (candidate.ItemType & CasterType) != 0)
+        {
+            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "the hands are for a weapon and a shield");
         }
 
         return (candidate.ItemType & CasterType) != 0 ? JudgeCaster(candidate, appraisal, worn, skills) : (candidate.ItemType & WearableTypes) != 0 ? JudgeWearable(candidate, appraisal, worn, skills) : new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, "not a caster or a wearable");

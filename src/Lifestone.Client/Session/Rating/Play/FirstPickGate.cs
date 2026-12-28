@@ -30,8 +30,11 @@ public sealed class FirstPickGate
     private Action? _rateAgain;
     private double? _retryAt;
     private double _since = double.NaN;
+    private double _emptySince = double.NaN; // the first wait for want of a ground since the stops at home were last asked
     private bool _open;
     private IReadOnlyDictionary<string, IReadOnlySet<uint>>? _huntKinds;
+    private IReadOnlyDictionary<string, int>? _huntPulls;
+    private readonly Dictionary<string, (RatedGround Row, int Cycle)> _said = new(StringComparer.Ordinal);
 
     internal bool Armed => _ask is not null;
 
@@ -55,6 +58,11 @@ public sealed class FirstPickGate
             return false; // no completed assessment (the original timeout still applies)
         }
 
+        if (double.IsNaN(_emptySince))
+        {
+            _emptySince = now;
+        }
+
         // A town assessment can precede the last protective buffs. Check again
         // at departure once before backing off for a full map-build interval.
         if (_noCandidate && _recheckedEmptyPick)
@@ -71,14 +79,36 @@ public sealed class FirstPickGate
         return true;
     }
 
+    /// <summary>
+    /// True once each time the assessments have found no ground for <see cref="BoundSeconds"/> of waiting at home: what she stands with may have run down since, so the stops at home are due before the next one. The time counts over
+    /// a sheet that changes while she waits, whose new assessment ends the wait for the old one.
+    /// </summary>
+    /// <param name="now">The session clock, which a new run may set back.</param>
+    internal bool HomeStopsDue(double now)
+    {
+        if (!_noCandidate || _huntKinds is null || double.IsNaN(_emptySince) || (now >= _emptySince && now - _emptySince < BoundSeconds))
+        {
+            return false;
+        }
+
+        _emptySince = double.NaN;
+        return true;
+    }
+
     internal IReadOnlySet<uint>? HuntKinds(string ground) => _huntKinds?.GetValueOrDefault(ground);
 
     internal IReadOnlySet<uint>? PlanFor(string key) => _ask is null ? null : HuntKinds(key) ?? Empty;
+
+    /// <summary>The largest pull he survives on the ground of that plan; null for no limit.</summary>
+    internal int? PullFor(string key) => _huntPulls is { } pulls && pulls.TryGetValue(key, out var most) ? most : null;
 
     internal bool Unavailable(string key) => _ask is not null && (_noCandidate || PlanFor(key)?.Count == 0);
 
     /// <summary>True while the first departure is still to be weighed.</summary>
     public bool Holding => _ask is not null && (!_open || _retryAt is not null);
+
+    /// <summary>What the last pick that named <paramref name="ground"/>, as the one it is on or as the best, said of it, with the pick's buff cycle; null when none did.</summary>
+    internal (RatedGround Row, int Cycle)? LastSaid(string ground) => _said.TryGetValue(ground, out var said) ? said : null;
 
     /// <summary>Hold a departure while the previous sheet or its allowed grounds are being replaced.</summary>
     public void Invalidate()
@@ -103,14 +133,23 @@ public sealed class FirstPickGate
     public void Picked(GroundPick pick)
     {
         ArgumentNullException.ThrowIfNull(pick);
+        foreach (var row in new[] { pick.TodayRated, pick.Best })
+        {
+            if (row is not null)
+            {
+                _said[row.Key] = (row, pick.Cycle);
+            }
+        }
+
         _noCandidate = pick.Best is null;
         if (!_noCandidate)
         {
             _recheckedEmptyPick = false;
             _retryAt = null;
+            _emptySince = double.NaN;
         }
         // Publish each completed snapshot, including a pass with no viable destination.
-        _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;
+        (_huntKinds, _huntPulls) = _ask is not null && pick.Mode == RatingPlayMode.On ? (pick.HuntKinds, pick.HuntPulls) : (null, null);
         if (!Holding || _retryAt is not null)
         {
             return;

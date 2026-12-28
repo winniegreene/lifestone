@@ -123,7 +123,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The rung that is open to her now, with the reason (the rung read moves her to another rung's ground, or holds her only by lapses her pass recasts), or null when the next rung is shut.</summary>
     private (string Rung, string Why)? NextRungOpen(IGameSessionView session, int level)
     {
-        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ladder = _ladder ??= _options.RoleLadder;
         var choice = AskRung(session, ladder, level, "the ladder errand's check", probe: true);
         var decision = choice.Decision;
         if (decision.Kind == LadderStepKind.Moved && decision.Rung?.GroundKey is { } key && !string.Equals(key, _ground.Key, StringComparison.Ordinal))

@@ -12,6 +12,22 @@ public static class TailMath
     /// </summary>
     public static double SkewedTail(double mean, double variance, double thirdCumulant, double level) => level <= mean ? 1.0 : SkewedUpper(mean, variance, thirdCumulant, level);
 
+    /// <summary>
+    /// The chance that a loss ever reaches <paramref name="level"/>, however long it goes on, against a steady <paramref name="gain"/>, all of them a second: Lundberg's bound e^(-r level), where r is the positive root of
+    /// mean + r variance / 2 + r^2 third / 6 = gain, the loss's cumulants. 1 where it takes as much as the gain.
+    /// </summary>
+    public static double EverReached(double mean, double variance, double thirdCumulant, double gain, double level)
+    {
+        var over = gain - mean;
+        if (!(over > 0) || !(level > 0))
+        {
+            return 1;
+        }
+
+        var root = thirdCumulant > 0 ? (Math.Sqrt((variance * variance / 4) + (2 * thirdCumulant * over / 3)) - (variance / 2)) / (thirdCumulant / 3) : 2 * over / variance;
+        return Math.Exp(-root * level);
+    }
+
     /// <summary>The fitted distribution's own chance of a sum over <paramref name="level"/>, at any level: <see cref="SkewedTail"/> without its reading of a level at or under the mean as reached.</summary>
     public static double SkewedUpper(double mean, double variance, double thirdCumulant, double level)
     {
@@ -34,6 +50,27 @@ public static class TailMath
 
     /// <summary>Under this skew the fitted gamma is a normal to the 7 digits <see cref="RatingMath.UpperTail"/> holds.</summary>
     private const double MinSkew = 1e-4;
+
+    /// <summary>
+    /// What a normal sum lies over a level, 0 where it does not reach it: the chance that it does, and the mean, the variance and the third central moment of the part over it.
+    /// </summary>
+    /// <param name="over">The sum's mean less the level.</param>
+    /// <param name="variance">The sum's variance.</param>
+    public static (double Chance, double Mean, double Variance, double Third) Excess(double over, double variance)
+    {
+        if (!(variance > 0))
+        {
+            return (over > 0 ? 1.0 : 0.0, Math.Max(0, over), 0, 0);
+        }
+
+        var sigma = Math.Sqrt(variance);
+        var chance = RatingMath.UpperTail(-over / sigma);
+        var density = sigma * Math.Exp(-(over * over) / (2 * variance)) / Math.Sqrt(2 * Math.PI);
+        var mean = Math.Max(0, (over * chance) + density);
+        var square = ((over * over) + variance) * chance + (over * density);
+        var cube = ((over * over * over) + (3 * over * variance)) * chance + (((over * over) + (2 * variance)) * density);
+        return (chance, mean, Math.Max(0, square - (mean * mean)), cube - (3 * mean * square) + (2 * mean * mean * mean));
+    }
 
     /// <summary>
     /// The regularized upper incomplete gamma function Q(a, x): its series under x &lt; a + 1 and its continued fraction over (Press et al., Numerical Recipes, 3rd ed., section 6.2). A shape over

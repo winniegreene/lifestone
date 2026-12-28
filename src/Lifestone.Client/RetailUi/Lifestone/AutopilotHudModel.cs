@@ -85,10 +85,10 @@ public static class AutopilotHudModel
         for (var i = 0; i < story.Length; i++)
         {
             var entry = input.Story[i];
-            story[i] = PlainNumbers.Ago(input.Now - entry.At) + "  " + entry.Text;
+            story[i] = PlainNumbers.Ago(input.Now - entry.At) + "  " + AutopilotVoice.Of(entry.Text, input.Gender); // turned before the age is joined: a "She" after it is no longer a sentence's first word
         }
 
-        return new AutopilotHudView(
+        var view = new AutopilotHudView(
             "Autopilot: " + ModeWord(input.Mode),
             heading,
             active ? NowLines(input) : [doing],
@@ -106,7 +106,17 @@ public static class AutopilotHudModel
             Notice = RareNotice(input.Rares, brief: false),
             ShortNotice = RareNotice(input.Rares, brief: true),
         };
+        return input.Gender != AutopilotVoice.Man ? view : view with
+        {
+            NowLines = Voiced(view.NowLines, input.Gender),
+            WhyLines = Voiced(view.WhyLines, input.Gender),
+            NextLines = Voiced(view.NextLines, input.Gender),
+            ProgressLines = Voiced(view.ProgressLines, input.Gender),
+            SuppliesLines = Voiced(view.SuppliesLines, input.Gender),
+        };
     }
+
+    private static IReadOnlyList<string> Voiced(IReadOnlyList<string> lines, int gender) => [.. lines.Select(line => AutopilotVoice.Of(line, gender))];
 
     /// <summary>The notice of the rare finds not yet clicked away: the one's name, or how many.</summary>
     private static string RareNotice(IReadOnlyList<string>? rares, bool brief) => rares switch
@@ -145,7 +155,7 @@ public static class AutopilotHudModel
             var health = input.TargetHealth is > 0 and <= 1 and var share
                 ? string.Create(CultureInfo.InvariantCulture, $" ({Math.Max(1, Math.Round(share * 100))}%)") : string.Empty;
             var spell = input.SpellName is { Length: > 0 } cast ? " with " + cast : string.Empty;
-            lines.Add($"Fighting {Article(name)}{health}{spell}.");
+            lines.Add(input.ClosesIn ? $"Walking up to {Article(name)}{health}, to swing at it." : $"Fighting {Article(name)}{health}{spell}.");
         }
 
         if (input.Attackers >= 2)

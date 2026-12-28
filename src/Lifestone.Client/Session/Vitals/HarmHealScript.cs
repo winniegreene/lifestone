@@ -214,7 +214,7 @@ public sealed class HarmHealScript
     /// <param name="session">The session (its Action API and read model).</param>
     /// <param name="spells">The SpellTable's spells (power, school, cost).</param>
     /// <param name="keeper">The keeper that restores the health at the end; its recovery thresholds are the station's (below 75%, until 90% by default).</param>
-    /// <param name="swap">The caster swap of a fighter (<see cref="CasterSwap.ForCharacter"/>), or null for the mage: with a swap the means are the kit and the potion, without it Heal Self.</param>
+    /// <param name="swap">The caster swap of a fighter (<see cref="CasterSwap.InTheField"/>), or null for the mage: with a swap the means are the kit and the potion, without it Heal Self.</param>
     /// <param name="options">The options, or null for the defaults.</param>
     /// <param name="log">Where the script logs.</param>
     public HarmHealScript(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsKeeper keeper, CasterSwap? swap, HarmHealOptions? options, ILogSink log)

@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
@@ -112,6 +113,13 @@ public abstract partial class QuestStepLeg
         }
 
         var name = NameOf(best);
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            _seenBlocked = HuntLine(best) == ShotAnswer.Blocked ? "something stands between them" : null;
+            (_seen, LastSightAt) = (best, now);
+            return best;
+        }
+
         if (Skirmish.BoltFor(WcidOf(best), out var boltWhy, out _) is not { } bolt)
         {
             if (!_noBoltNamed)
@@ -180,10 +188,23 @@ public abstract partial class QuestStepLeg
         return best;
     }
 
-    private ShotAnswer HuntLine(uint guid) =>
-        S.Actions.Shots is { } shots && Skirmish.BoltFor(WcidOf(guid), out _, out _) is { } bolt
-            ? shots.Check(S, bolt.Id, guid).Answer
+    private ShotAnswer HuntLine(uint guid)
+    {
+        if (S.Actions.Shots is not { } shots)
+        {
+            return ShotAnswer.NotChecked;
+        }
+
+        if (S.State.Policy.Role.Attack != RoleAttack.Swing)
+        {
+            return Skirmish.BoltFor(WcidOf(guid), out _, out _) is { } bolt ? shots.Check(S, bolt.Id, guid).Answer : ShotAnswer.NotChecked;
+        }
+
+        // no bolt to aim with: whether he sees it, by the sweep the step for a line makes (Skirmish.SpotRound)
+        return shots.ReachWorld(S) is { } world && S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && o.Position is { } at
+            ? world.Clear(in here, in at, o.Weenie.WeenieClassId) ? ShotAnswer.Clear : ShotAnswer.Blocked
             : ShotAnswer.NotChecked;
+    }
 
     // A nearby body behind a wall is not a melee attack. Actual attacks are
     // handled before the proximity fallback, even when the attacker is hidden.

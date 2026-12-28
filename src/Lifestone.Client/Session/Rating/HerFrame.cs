@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Rating;
 
@@ -16,9 +17,9 @@ public sealed class HerFrame
 
     private readonly Lazy<IReadOnlyList<WornPiece>> _wornNow;
 
-    private HerFrame(PlayerQualities qualities, string name, uint guid, Func<uint, bool> knows, HerCaster caster, Lazy<IReadOnlyList<WornPiece>> wornNow, ArmourSheet.PieceLines lines, double keepCastChance)
+    private HerFrame(PlayerQualities qualities, string name, uint guid, Func<uint, bool> knows, HerCaster caster, HisHands? hands, Lazy<IReadOnlyList<WornPiece>> wornNow, ArmourSheet.PieceLines lines, double keepCastChance)
     {
-        (Qualities, Name, Guid, Knows, Caster, _wornNow, Lines, KeepCastChance) = (qualities, name, guid, knows, caster, wornNow, lines, keepCastChance);
+        (Qualities, Name, Guid, Knows, Caster, Hands, _wornNow, Lines, KeepCastChance) = (qualities, name, guid, knows, caster, hands, wornNow, lines, keepCastChance);
     }
 
     internal PlayerQualities Qualities { get; }
@@ -31,6 +32,8 @@ public sealed class HerFrame
 
     internal HerCaster Caster { get; }
 
+    internal HisHands? Hands { get; }
+
     /// <summary>What she wears and wields now (<see cref="SelfEquipJudge.Worn"/>).</summary>
     internal IReadOnlyList<WornPiece> WornNow => _wornNow.Value;
 
@@ -40,8 +43,14 @@ public sealed class HerFrame
     /// <summary>The cast chance her wardrobe keeps (<see cref="Quartermaster.Wardrobe.KeepCastChance"/>).</summary>
     internal double KeepCastChance { get; }
 
-    internal HerFrame WithBuffs(GameState state, GearBuffs buffs) => new(buffs.Qualities, Name, Guid, Knows, HerCaster.Of(state, buffs.Qualities), _wornNow,
-        (piece, type) => buffs.Armour(type, Lines(piece, type)), KeepCastChance);
+    /// <summary><see cref="GearBuffs.Regrow"/> of the buffs the frame stands under, or null.</summary>
+    internal Func<IEnumerable<EnchantmentDesc>, ImmutableArray<EnchantmentDesc>>? Regrow { get; private init; }
+
+    internal HerFrame WithBuffs(GameState state, GearBuffs buffs) => new(buffs.Qualities, Name, Guid, Knows, HerCaster.Of(state, buffs.Qualities), Hands, _wornNow,
+        (piece, type) => buffs.Armour(type, Lines(piece, type)), KeepCastChance)
+    {
+        Regrow = buffs.Regrow,
+    };
 
     /// <summary>The state as it stands, read as it is asked: the game thread's.</summary>
     /// <param name="state">The live state.</param>
@@ -51,7 +60,7 @@ public sealed class HerFrame
         ArgumentNullException.ThrowIfNull(state);
         var ledger = ArmourBuffLedger.For(state);
         var book = state.Self.Spellbook;
-        return new HerFrame(state.Self.Qualities, state.Self.Name ?? string.Empty, state.Self.Guid, book.Knows, HerCaster.Of(state), new Lazy<IReadOnlyList<WornPiece>>(() => SelfEquipJudge.Worn(state), LazyThreadSafetyMode.None),
+        return new HerFrame(state.Self.Qualities, state.Self.Name ?? string.Empty, state.Self.Guid, book.Knows, HerCaster.Of(state), HisHands.Of(state), new Lazy<IReadOnlyList<WornPiece>>(() => SelfEquipJudge.Worn(state), LazyThreadSafetyMode.None),
             (piece, type) => LiveFightLine.PieceLines(ledger, piece, type, now), Quartermaster.Wardrobe.For(state).KeepCastChance);
     }
 
@@ -79,7 +88,7 @@ public sealed class HerFrame
         }
 
         var spells = state.Self.Spellbook.Spells;
-        return new HerFrame(state.Self.Qualities.Copy(), state.Self.Name ?? string.Empty, state.Self.Guid, spells.ContainsKey, HerCaster.Of(state), new Lazy<IReadOnlyList<WornPiece>>(wornNow),
+        return new HerFrame(state.Self.Qualities.Copy(), state.Self.Name ?? string.Empty, state.Self.Guid, spells.ContainsKey, HerCaster.Of(state), HisHands.Of(state), new Lazy<IReadOnlyList<WornPiece>>(wornNow),
             (piece, type) => lines.TryGetValue((piece, type), out var held) ? held : throw new InvalidOperationException($"{UnlistedTodo}: 0x{piece:X8}"), Quartermaster.Wardrobe.For(state).KeepCastChance);
     }
 }

@@ -27,6 +27,9 @@ public sealed class BuildGrowthTests
         Assert.Equal(100u, CharacterBuild.Parse(Qwinnie.Replace("\"Self\": 100", "\"Willpower\": 100", StringComparison.Ordinal)).Start[MageTemplate.Self]); // Self by its retail name
         Assert.Contains("outside ACE's 10 to 100", CharacterBuild.Parse(Qwinnie.Replace("\"Strength\": 10", "\"Strength\": 5", StringComparison.Ordinal)).Invalid(330), StringComparison.Ordinal);
         Assert.Contains("sum to 331, over the heritage's 330", CharacterBuild.Parse(Qwinnie.Replace("\"Strength\": 10", "\"Strength\": 11", StringComparison.Ordinal)).Invalid(330), StringComparison.Ordinal);
+        Assert.Same(CharacterRole.WarMage, build.Role);
+        Assert.Same(CharacterRole.Fighter, CharacterBuild.Parse(Qwinnie.Replace("\"base\"", "\"plays_as\": \"fighter\", \"base\"", StringComparison.Ordinal)).Role);
+        Assert.Throws<FormatException>(() => CharacterBuild.Parse(Qwinnie.Replace("\"base\"", "\"plays_as\": \"other\", \"base\"", StringComparison.Ordinal)));
         Assert.Throws<FormatException>(() => CharacterBuild.Parse("""{"start": {"Strength": 10}}"""));
         Assert.Throws<FormatException>(() => CharacterBuild.Parse("""{"start": {"Strength": 10, "Endurance": 100, "Coordination": 10, "Quickness": 10, "Focus": 100, "Self": 100, "Luck": 1}}"""));
     }
@@ -59,6 +62,7 @@ public sealed class BuildGrowthDatTests(DatSetFixture fixture, ITestOutputHelper
             Assert.True(grown.Plan.Spent <= grown.TotalXp);
             Assert.Equal(grown.TotalXp - grown.Plan.Spent, grown.Plan.Remainder);
             Assert.Empty(grown.Untrained.Intersect(grown.Trained));
+            Assert.StartsWith("TODO(dungeon-fit-build-floors): ", grown.Open, StringComparison.Ordinal);
         }
 
         // More levels, more credits: what a lower level trains, a higher one has trained too.

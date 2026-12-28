@@ -224,7 +224,7 @@ public static class CantripRoom
     /// <param name="state">The session's read model (its appraisals, her skills, the item's name for the log).</param>
     /// <param name="guid">The item.</param>
     /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line (<see cref="CantripVerdictLog.Once"/>: each piece's verdicts once), or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, Func<uint, string?> spellName, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
@@ -247,7 +247,7 @@ public static class CantripRoom
     /// <param name="guid">The item.</param>
     /// <param name="appraisal">The item's appraisal.</param>
     /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line, or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, Appraisal appraisal, Func<uint, string?> spellName, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
@@ -258,7 +258,7 @@ public static class CantripRoom
 
         // The owner, 2026-11-22: a piece that needs a defence skill is never picked up, so it is no keeper either: the sale reads it as loot (SaleVerdict's M6 safe load row) and the pack layout no longer holds it in the
         // review pack (live, sprint 15: 23 such pieces there, 12,427 burden).
-        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal, plan ?? CantripPlan.Of(state.Policy.Role)) is not null)
         {
             return false;
         }
@@ -277,7 +277,7 @@ public static class CantripRoom
     /// <param name="state">The session's read model.</param>
     /// <param name="guid">The item.</param>
     /// <param name="spells">The SpellTable's spells (their names).</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line, or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
@@ -306,6 +306,9 @@ public static class CantripRoom
 
     /// <summary>The third: a drink she uses.</summary>
     public const string KeepDrink = "a drink she uses: never dropped in the field";
+
+    /// <summary>The field's keep for a kit or a drink of the role's own lines (<see cref="RemedyLines"/>).</summary>
+    public const string KeepRemedy = "a healing kit or a drink the character carries for itself: never dropped in the field";
 
     /// <summary>
     /// M6 16 E5c2: the field's own keeps, in one place: why the make-room rule never drops an item the rule book's verdict sells, or null when it may. They are the deliberate differences between what the town sells and what
@@ -341,7 +344,7 @@ public static class CantripRoom
             }
         }
 
-        return ResupplyRun.DrinkInUse(item.Weenie.WeenieClassId) ? KeepDrink : null;
+        return ResupplyRun.DrinkInUse(item.Weenie.WeenieClassId) ? KeepDrink : book.Remedy(guid, item) is not null ? KeepRemedy : null;
     }
 
     /// <summary>
@@ -355,7 +358,7 @@ public static class CantripRoom
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(book);
-        return KeepAsideRule.NeedsAppraisal(item.ItemType) && book.Appraisal(guid) is { IsNotFound: false } appraisal && KeepAsideRule.DefenceSkillNeeded(appraisal) is null
+        return KeepAsideRule.NeedsAppraisal(item.ItemType) && book.Appraisal(guid) is { IsNotFound: false } appraisal && KeepAsideRule.DefenceSkillNeeded(appraisal, book.Cantrips.Plan) is null
             ? CantripGrade.KeptOf(book.Cantrips.AllOf(appraisal, book.SpellName))
             : default;
     }

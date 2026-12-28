@@ -34,6 +34,9 @@ public readonly record struct PullRestInput(uint Mana, uint ManaMax, uint Health
 /// <param name="StaminaTarget">M6 7 AN: the stamina the rest goes on to (0: stamina does not hold it). M6 rest dance (docs/session.md section 211): the ground's stamina line's share, never the stamina the rest began with; 0 on a ground with no stamina line.</param>
 public readonly record struct PullRestPlan(bool Wanted, uint ManaTarget, uint HealthTarget, double BoundSeconds, string Why, uint StaminaTarget = 0)
 {
+    /// <summary>True when the stamina is under its floor.</summary>
+    public bool StaminaShort { get; init; }
+
     /// <summary>
     /// M6 8 (live 2026-11-11 14:59 UTC): the mana target as it stands now, never above the maximum she has now. A buff that lapses while she rests or drinks lowers the maximum under a target planned before it
     /// (242 planned, 217 after): the old target can never be met, so a potion was drunk at the maximum, restored nothing, and the potions stood aside for the fight.
@@ -157,6 +160,6 @@ public static class PullRestRule
         var health = string.Create(CultureInfo.InvariantCulture, $"health {input.Health}/{input.HealthMax} under {rule.HealthPercent}%");
         var stamina = string.Create(CultureInfo.InvariantCulture, $"stamina {input.Stamina}/{input.StaminaMax} under {staminaFloor}%");
         var why = string.Join(", ", new[] { manaShort ? mana : null, healthShort ? health : null, staminaShort ? stamina : null }.Where(s => s is not null));
-        return new PullRestPlan(true, manaTarget, healthTarget, bound, why, staminaTarget);
+        return new PullRestPlan(true, manaTarget, healthTarget, bound, why, staminaTarget) { StaminaShort = staminaShort };
     }
 }

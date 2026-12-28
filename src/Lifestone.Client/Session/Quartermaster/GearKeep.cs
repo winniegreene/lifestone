@@ -71,6 +71,14 @@ public sealed record GearKeepJob(uint Skill, string Name);
 /// <param name="Report">True for <c>--gear-spares=report</c>: a piece only the bar or the horizon lets go stays held as the lowest spare, and its line says "would".</param>
 public sealed record GearSpareTerms(int? HorizonLore, string HorizonWhy, double Margin, Func<OwnedArmour, bool> Storable, bool Report)
 {
+    /// <summary>
+    /// True when no store holds a spare, so it rides in the pack. Then only a part of a better set is one: it covers less than the planned piece and gives as much alone, so it is worn once another piece covers the rest.
+    /// </summary>
+    public bool Carried { get; init; }
+
+    /// <summary>The share of a planned piece a spare recovers at least.</summary>
+    internal double Bar => Carried ? 1 : GearKeep.SpareBar;
+
     internal bool ProjectPeridot { get; init; }
 }
 
@@ -527,7 +535,7 @@ public static class GearKeep
             }
 
             var (letGo, notWhy) = never ? (GearLetGo.NeverLights, "its magic can never light for her as she is built")
-                : vector is null ? (GearLetGo.WorthZero, KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is { } skill ? "it needs " + skill : "she cannot wield it")
+                : vector is null ? (GearLetGo.WorthZero, KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal, context.GreatJudge?.Plan) is { } skill ? "it needs " + skill : "she cannot wield it")
                 : !inPool.Contains(p.Guid) ? (GearLetGo.Dominated, "another piece of its shape is as good on every line, armour, light and burden")
                 : EndedJob(vector, jobs ?? []) is { } ended ? (GearLetGo.UtilityEnded, string.Create(c, $"no planned job needs {MageTemplate.SkillName(ended)}"))
                 : (GearLetGo.WorthZero, "no outfit she plans uses it");
@@ -537,7 +545,7 @@ public static class GearKeep
         if (spares is not null)
         {
             pieces = SlotSpares(pieces, spares);
-            pieces = Fantastics(pieces, p => spares.Storable(p.Piece) ? shows.GetValueOrDefault(p.Guid) : null);
+            pieces = spares.Carried ? pieces : Fantastics(pieces, p => spares.Storable(p.Piece) ? shows.GetValueOrDefault(p.Guid) : null);
             pieces = [.. pieces.Select(p => shows.TryGetValue(p.Guid, out var shown) ? p with { Showing = shown } : p)];
             if (spares.ProjectPeridot && !report && rating is not null)
                 PeridotUpgrade.Project(pieces, search, worn, inPool, vectors, context.Pinned, spares.Margin);
@@ -703,6 +711,7 @@ public static class GearKeep
         var fixedGuids = fixedWorn.Select(w => w.Guid).ToHashSet();
         var wornByGuid = worn.ToDictionary(w => w.Guid);
         bool TooFar(OutfitVector v) => v.Light == OutfitLight.Lore && spares.HorizonLore is { } h && v.LoreAt > h;
+        bool Stands(OutfitVector other, OutfitVector planned) => StandsFor(other, planned) && (!spares.Carried || other.Shape != planned.Shape);
         var candidates = owned.Where(o => !fixedGuids.Contains(o.Guid) && vectors.TryGetValue(o.Guid, out var v) && v.Light != OutfitLight.Never && !TooFar(v) && (keptAlready.Contains(o.Guid) || spares.Storable(o))).ToList();
         var count = 0;
         foreach (var run in runs)
@@ -719,7 +728,7 @@ public static class GearKeep
                 var rest = pick.Pieces.Where(p => p.Guid != piece.Guid).ToList();
                 var at = new Dictionary<int, (OutfitVerdict Empty, OutfitVerdict Pick)>();
                 var found = new List<(OwnedArmour Piece, double Share, double Value)>();
-                foreach (var other in candidates.Where(o => !picked.Contains(o.Guid) && StandsFor(vectors[o.Guid], v)))
+                foreach (var other in candidates.Where(o => !picked.Contains(o.Guid) && Stands(vectors[o.Guid], v)))
                 {
                     var ov = vectors[other.Guid];
                     var lore = ov.Light == OutfitLight.Lore ? Math.Max(run.Profile.Lore ?? 0, ov.LoreAt) : run.Profile.Lore ?? 0;
@@ -731,8 +740,8 @@ public static class GearKeep
 
                     var with = FastOf(run, fixedWorn, wornByGuid, [.. rest, other], asked);
                     count++;
-                    var share = Share(sides.Empty, sides.Pick, with, tie);
                     var value = OutfitScore.Gain(sides.Empty, with, tie);
+                    var share = spares.Carried && value <= 0 ? 0 : Share(sides.Empty, sides.Pick, with, tie);
                     var saved = sides.Empty.HealthLost - with.HealthLost;
                     found.Add((other, share, value));
                     if (!shows.TryGetValue(other.Guid, out var shown) || share > shown.Share || (share == shown.Share && value > shown.Value))
@@ -742,7 +751,7 @@ public static class GearKeep
                 }
 
                 // the stand-ins over the bar, the preferred first (smaller, then the lower workmanship, then the higher share), as many as the slot's spares; with none over it, the best one is named for the log
-                var chosen = found.Where(f => f.Share >= SpareBar)
+                var chosen = found.Where(f => f.Share >= spares.Bar)
                     .OrderBy(f => PartsOf(f.Piece.Piece)).ThenBy(f => WorkmanshipOf(f.Piece.Piece)).ThenByDescending(f => f.Share).ThenByDescending(f => f.Value).ThenBy(f => f.Piece.Guid)
                     .Take(SparesPerSlot * v.Places).ToList();
                 if (chosen.Count == 0 && found.Count > 0)
@@ -753,8 +762,8 @@ public static class GearKeep
                 foreach (var f in chosen)
                 {
                     var kept = keptAlready.Contains(f.Piece.Guid);
-                    var verdict = kept ? "already kept, so no spare is added" : f.Share >= SpareBar ? "a spare" : "under the bar";
-                    lines.Add(string.Create(c, $"gear-keep: stand-in for '{piece.Piece.Name}' 0x{piece.Guid:X8} ({run.Profile.Name}, {run.Profile.GroundName}): {f.Piece} ({SizeOf(f.Piece.Piece)}) recovers {f.Share * 100:0.#}% of it (the bar {SpareBar * 100:0}%): {verdict}"));
+                    var verdict = kept ? "already kept, so no spare is added" : f.Share >= spares.Bar ? "a spare" : "under the bar";
+                    lines.Add(string.Create(c, $"gear-keep: stand-in for '{piece.Piece.Name}' 0x{piece.Guid:X8} ({run.Profile.Name}, {run.Profile.GroundName}): {f.Piece} ({SizeOf(f.Piece.Piece)}) recovers {f.Share * 100:0.#}% of it (the bar {spares.Bar * 100:0}%): {verdict}"));
                     if (!kept && (!best.TryGetValue(f.Piece.Guid, out var had) || f.Share > had.Share))
                     {
                         best[f.Piece.Guid] = new StandIn(piece.Piece.Name, run.Profile.Name, run.Profile.GroundName, f.Share, f.Value, false);
@@ -764,7 +773,7 @@ public static class GearKeep
         }
 
         var now = runs[0];
-        foreach (var far in owned.Where(o => !keptAlready.Contains(o.Guid) && !fixedGuids.Contains(o.Guid) && vectors.TryGetValue(o.Guid, out var v) && TooFar(v) && spares.Storable(o)))
+        foreach (var far in owned.Where(o => !spares.Carried && !keptAlready.Contains(o.Guid) && !fixedGuids.Contains(o.Guid) && vectors.TryGetValue(o.Guid, out var v) && TooFar(v) && spares.Storable(o)))
         {
             var fv = vectors[far.Guid];
             var all = FastOf(now, fixedWorn, wornByGuid, now.Pick!.Pieces, fv.LoreAt);
@@ -865,8 +874,13 @@ public static class GearKeep
             return null;
         }
 
-        var under = far is null && standIn!.Share < SpareBar;
-        var why = far ?? string.Create(c, $"the stand-in for '{standIn!.Backs}' ({standIn.Profile}, {standIn.Ground}): it recovers {standIn.Share * 100:0.#}% of what that piece gives, {(under ? "under" : "over")} the bar {SpareBar * 100:0}%");
+        var under = far is null && standIn!.Share < spares.Bar;
+        var why = far ?? string.Create(c, $"the stand-in for '{standIn!.Backs}' ({standIn.Profile}, {standIn.Ground}): it recovers {standIn.Share * 100:0.#}% of what that piece gives, {(under ? "under" : "over")} the bar {spares.Bar * 100:0}%");
+        if (spares.Carried && far is null)
+        {
+            why = string.Create(c, $"alone it gives {standIn!.Share * 100:0.#}% of what '{standIn.Backs}' gives ({standIn.Profile}, {standIn.Ground}) and it leaves a part of the body bare: {(under ? "no store holds it, so it goes" : "it waits for a piece that covers the rest")}");
+        }
+
         if (far is null && !under)
         {
             return new GearKeepPiece(p, true, GearKeepReason.Spare, standIn!.Value, standIn.Ground, GearLetGo.Spare, standIn.Share, why) { StandsInFor = standIn.Backs };
@@ -1221,8 +1235,14 @@ public sealed class GearKeepMemory
     /// <summary>Pieces in a completed search snapshot. Starting a job alone cannot release an item for sale.</summary>
     public HashSet<uint> Weighed { get; } = [];
 
+    /// <summary>True from a search that was made to the beginning of the next one: a visit that made none has weighed nothing.</summary>
+    public bool SearchStands { get; private set; }
+
+    internal void BeginSearch() => SearchStands = false;
+
     internal void RecordSearch(OutfitSearchResult result, IReadOnlySet<uint> snapshot, OutfitField field)
     {
+        SearchStands = result.Made;
         if (!result.Made)
         {
             return;
@@ -1257,10 +1277,15 @@ public sealed class GearKeepMemory
 
     /// <summary>
     /// The keep's answer on a piece while it acts under the session's <c>--gear-keep</c> (<see cref="Acts"/>, <see cref="Answer"/>), else null for every piece. The sale's verdict and the wear pick's review both ask it, so a piece the
-    /// keep judged is kept or sold by the keep alone (docs/rating.md section 14, "The sale").
+    /// keep judged is kept or sold by the keep alone (docs/rating.md section 14, "The sale"). It never holds what the hands of the role judge (<see cref="RoleHands.Judges"/>): they hold what they need themselves.
     /// </summary>
     /// <param name="state">The session's read model.</param>
-    public static Func<uint, GearKeepAnswer?> Deciding(GameState state) => For(state) is var keep && keep.Acts(OutfitScoreDesk.For(state).KeepMode) ? keep.Answer : static _ => null;
+    public static Func<uint, GearKeepAnswer?> Deciding(GameState state)
+    {
+        Func<uint, GearKeepAnswer?> keep = For(state) is var memory && memory.Acts(OutfitScoreDesk.For(state).KeepMode) ? memory.Answer : static _ => null;
+        return state.Policy.Role.Attack != RoleAttack.Swing ? keep
+            : guid => state.Objects.TryGet(guid, out var o) && RoleHands.Judges(state, SelfEquipJudge.CandidateOf(state, o)) ? new GearKeepAnswer(false, "the hands hold the weapons and shields they need") : keep(guid);
+    }
 
     /// <summary>The keep's answer for the sale on <paramref name="guid"/>, or null when the keep did not judge it.</summary>
     /// <param name="guid">The item she holds.</param>

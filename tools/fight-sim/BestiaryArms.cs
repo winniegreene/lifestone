@@ -135,10 +135,11 @@ internal static class Arms
         [.. Built(entry.World, entry.Wcid).Select(o => Cell.List(
             [o.Chance, (long)o.Arms.Melee, (long)o.Arms.Missile, (long)o.Arms.Ammo, (long)o.Arms.OffHand, (long)o.Arms.Shield, Cell.List([.. o.Spells.Select(s => (Cell)(long)s)]), (long)o.Wards]))]);
 
-    private static bool Casts(WorldFacts world, uint item) => world.ItemSpells.TryGetValue(item, out var book) && book.Any(world.SpellsOnWielder.Contains);
+    /// <summary>Whether ACE casts a spell of the item on the creature that wields it.</summary>
+    public static bool Casts(WorldFacts world, uint item) => world.ItemSpells.TryGetValue(item, out var book) && book.Any(world.SpellsOnWielder.Contains);
 
     /// <summary>Every weenie class a creature's build may put in its pack: the wielded rows of its create list and the rows of its wielded treasure.</summary>
-    private static IEnumerable<uint> Possible(WorldFacts world, uint wcid)
+    public static IEnumerable<uint> Possible(WorldFacts world, uint wcid)
     {
         var created = world.CreateLists.TryGetValue(wcid, out var list) ? list.Where(c => (c.Destination & AceIds.Wield) != 0).Select(c => c.Wcid) : [];
         var rolled = world.Numbers.TryGetValue((Source.DataId, wcid, AceIds.WieldedTreasureType), out var table) && world.Treasure.TryGetValue((uint)table, out var rows) ? rows.Select(r => r.Wcid) : [];

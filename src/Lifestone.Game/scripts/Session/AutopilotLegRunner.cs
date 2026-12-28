@@ -314,7 +314,7 @@ public sealed partial class AutopilotLegRunner : Node
         }
 
         logic.Toggle(_host.Session ?? session, reason: AutopilotHostLogic.ResumeReason);
-        return logic.Mode == AutopilotMode.Running ? "Lifestone: the autopilot has the controls again: it checks his state first, then resumes." : "Lifestone: the autopilot did not start (" + logic.Status.LastDecision + ").";
+        return logic.Mode == AutopilotMode.Running ? "Lifestone: the autopilot has the controls again: it checks her state first, then resumes." : "Lifestone: the autopilot did not start (" + logic.Status.LastDecision + ").";
     }
 
     /// <summary>Called for each scenario the kit makes (the start and every hand-back): the review frames follow its states, the soak line reads it, its chat lines go to the chat.</summary>

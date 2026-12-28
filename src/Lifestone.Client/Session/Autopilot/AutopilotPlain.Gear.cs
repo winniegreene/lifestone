@@ -26,6 +26,11 @@ public static partial class AutopilotPlain
     /// <param name="ground">The ground's name.</param>
     public static string FoundPieceWorn(string item, string ground) => $"Put on the {item} she just found: her gear for {ground} earns more with it.";
 
+    /// <summary>Between two fights she took up a weapon or a shield she had looted, because she fights better with it on the ground than with the one in her hand.</summary>
+    /// <param name="item">Its name.</param>
+    /// <param name="ground">The ground's name.</param>
+    public static string FoundWeaponTaken(string item, string ground) => $"Took up the {item} she found: she fights better with it at {ground}.";
+
     /// <summary>The swap to the planned outfit did not hold, and what she wore went back on.</summary>
     /// <param name="ground">The ground's name.</param>
     public static string OutfitUndone(string ground) => $"Could not put on her best gear for {ground}, so what she wore went back on.";

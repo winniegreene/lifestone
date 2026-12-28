@@ -161,10 +161,12 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <summary>D126 (a): the walks dropped for a line under the hard floor (or inside a pending trip's horizon).</summary>
     public int WalksDroppedForBuffs { get; private set; }
 
+    private bool RefreshPassedOver => _hookSession is { } session && OnlyACasterDoes(session, "the recast of its buffs in the field");
+
     /// <inheritdoc />
     public void RequestLeaveRefresh(double horizonSeconds, double reachMetres, string detail)
     {
-        if (LeaveRefreshAsked)
+        if (LeaveRefreshAsked || RefreshPassedOver)
         {
             return;
         }
@@ -182,7 +184,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <inheritdoc />
     public void RequestBuffRefresh(double marginSeconds, double reachMetres, string detail)
     {
-        if (BuffRefreshAsked || _phase == Phase.Refresh)
+        if (BuffRefreshAsked || _phase == Phase.Refresh || RefreshPassedOver)
         {
             return;
         }
@@ -388,7 +390,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
         var horizon = _buffOptions.LookaheadMarginSeconds; // M6 7 AZ: only lines really about to lapse (the margin alone); the fight's mean no longer widens it: a full pass belongs at home before the trip (AW), not in a fight
         if (PickBatchLine(clock, horizon, false, chain: true, ref _lullBatchEnd, out var due))
         {
-            var reserve = LadderLoader.WarMage.Vitals.RefreshManaReserve;
+            var reserve = LadderLoader.For(session.State.Policy.Role).Vitals.RefreshManaReserve;
             if (session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) && mana < reserve)
             {
                 if (!_refreshReserveLogged)

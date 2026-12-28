@@ -159,6 +159,12 @@ public static class RecoveryRules
     public static HealingSkillState ReadHealingSkill(PlayerQualities q, out int value, out bool specialised)
     {
         ArgumentNullException.ThrowIfNull(q);
+        return ReadHealingSkillOver(q, q.Enchantments, out value, out specialised);
+    }
+
+    /// <summary>The same with <paramref name="on"/> on the player in place of the registry.</summary>
+    internal static HealingSkillState ReadHealingSkillOver(PlayerQualities q, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> on, out int value, out bool specialised)
+    {
         value = 0;
         specialised = false;
         if (!q.IsKnown || !q.TryGetSkill(HealingSkillId, out var skill))
@@ -171,7 +177,7 @@ public static class RecoveryRules
             return HealingSkillState.Untrained;
         }
 
-        if (!SkillRules.TryCurrent(q, HealingSkillId, in HealingFormula, SkillRules.TrainedClass, out var current))
+        if (!SkillRules.TryCurrentOver(q, HealingSkillId, in HealingFormula, SkillRules.TrainedClass, on, out var current))
         {
             return HealingSkillState.Unknown;
         }

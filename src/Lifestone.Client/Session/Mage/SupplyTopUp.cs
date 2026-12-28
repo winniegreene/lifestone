@@ -58,6 +58,9 @@ public sealed record TopUpLine(StockLine Line, int Held, int Target, string Why)
 {
     /// <summary>The line as the audit prints it: <c>name held&lt;target (why)</c>.</summary>
     public string Text => string.Create(CultureInfo.InvariantCulture, $"{Line.Name} {Held}<{Target} ({Why})");
+
+    /// <summary>What the line is carried for when it is a kit's or a drink's. The trip can buy the kind in another ware, so the check after it looks for this and not for the weenie.</summary>
+    public RemedyKind? Remedy { get; init; }
 }
 
 /// <summary>What the session's first audit read of her supplies (<see cref="SupplyTopUp.Read"/>).</summary>
@@ -120,7 +123,7 @@ public static class SupplyTopUp
             }
 
             var floor = Math.Max(line.TripUnder, line.StopUnder);
-            if (use is not null)
+            if (use is not null && !counters.IsRemedy(i)) // the keep of a kit or drink line is by its use already
             {
                 var used = use.UseOf(line.Wcid);
                 var visits = Math.Max(1, use.Visits);
@@ -132,7 +135,7 @@ public static class SupplyTopUp
             }
             else
             {
-                shortLines.Add(new TopUpLine(line, held, keep, "its keep: no measure of her use"));
+                shortLines.Add(new TopUpLine(line, held, keep, "its keep: no measure of her use") { Remedy = counters.RemedyAt(i) });
             }
         }
 

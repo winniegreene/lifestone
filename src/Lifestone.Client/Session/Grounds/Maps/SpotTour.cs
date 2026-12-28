@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
@@ -23,6 +24,16 @@ public sealed record SpotPace(double StandSecondsPerKill, double WalkPauseSecond
     /// steering; the spots verb says so each run.
     /// </summary>
     public static SpotPace MeasuredLive { get; } = new(1.22 + 0.74 + 1.17, 2.22, 6.53 / 10.84);
+
+    /// <summary>
+    /// The same of one who swings: the swordsman with his loot on, in the Tusker Lodge 2026-12-25T01:16Z to 04:10Z and in the Tusker Cave 04:14Z to 05:00Z and 2026-12-27T23:15Z to 2026-12-28T01:05Z
+    /// (<c>climb/step3-levelup.log</c> of <c>cache/live/h14-own</c>, <c>h16-own</c> and <c>h19-own</c>; 18,888 s of fight windows, 1,714 kills). Standing: 2.85 s a kill, what is left of the windows when his swings at the
+    /// seconds the rating gives one (the log's <c>[swing] class</c> lines), the walks of the round and his rests are taken out: 2.66 in the Lodge, 3.06 and 3.10 in the Cave. It is his corpses, his scrolls and the wait for a
+    /// creature to come to his hand. <c>TODO(dungeon-fit-pace-derived)</c>: it goes with what he keeps of a corpse, 0.33 to 0.39 pieces in those two. At the Holtburg Redoubt his <c>[Loot]</c> line keeps 1.57 to 1.71, and the corpse
+    /// alone takes him 4.4 to 4.7 s (<c>h06-a</c>, <c>h09-a</c>). Before a walk: 0.65 s from <c>run started</c> to the first key (<c>MoveIntent Command</c>), over 1,063 walks. On a walk: 24,866 m in 3,857 s of moving, 6.45 m/s, 0.75 of his run speed
+    /// at each hour (the rating's own lines).
+    /// </summary>
+    public static SpotPace MeasuredSwinging { get; } = new(2.85, 0.65, 0.75);
 }
 
 /// <summary>One stop of a walked tour: a place she fights from, and the slots she kills there.</summary>
@@ -41,14 +52,18 @@ public sealed record MapTourStop(int Candidate, uint Cell, Vector3 Point, IReadO
 /// <param name="KillsPerHour">Her kills an hour.</param>
 /// <param name="XpPerHour">The experience an hour.</param>
 /// <param name="Reason">One line: what the figure is made of.</param>
-public sealed record MapTour(IReadOnlyList<MapTourStop> Stops, int Slots, double WalkMetres, double RoundSeconds, double KillsPerHour, double XpPerHour, string Reason);
+public sealed record MapTour(IReadOnlyList<MapTourStop> Stops, int Slots, double WalkMetres, double RoundSeconds, double KillsPerHour, double XpPerHour, string Reason)
+{
+    /// <summary>The largest pull of the ground he survives, as his hunt counts one (<see cref="WakeReach.PullSize"/>): every creature of the round is within it. Null for one whose pulls are not counted (<see cref="SpotHer.Calls"/>).</summary>
+    internal int? LargestPull { get; init; }
+}
 
 public static partial class SpotRanking
 {
     /// <summary>
     /// The best spots as <see cref="Rank(DungeonMap, SpotHer, int, ICollection{string}?)"/> gives them, and the dungeon's walked tour beside them (docs/dungeon-fit.md, "The tour"). The tour's stops are each room's
-    /// place with the most slots in line among the places that score (so each is safe by the spot's own rules: her walk to it, where she stands, every shot in line). The round starts at the best spot and goes
-    /// on to the nearest stop that adds a slot, by the map's walk over the ways she can take; it ends where one more stop stops paying. A slot is back once a round at most, and once every return time when the
+    /// place with the most slots in line among the places that score (so each is safe by the spot's own rules: her walk to it, where she stands, every shot in line). The round starts at the best spot, or at each of the best
+    /// <see cref="SpotHer.TourStarts"/> with the best round kept, and goes on to the nearest stop that adds a slot, by the map's walk over the ways she can take; it ends where one more stop stops paying. A slot is back once a round at most, and once every return time when the
     /// round is shorter. Null when no spot scores or her run speed is not known.
     /// </summary>
     /// <param name="map">A map with candidates.</param>
@@ -67,9 +82,17 @@ public static partial class SpotRanking
             Shut = doors is null ? new HashSet<MapWay>() : new HashSet<MapWay>(doors.Ways.Select(i => map.Ways[i]), ReferenceEqualityComparer.Instance),
             Behind = doors?.Slots ?? new HashSet<int>(),
         };
-        var ranked = Rank(walked, her, most, context);
-        tour = ranked.BestSpots.Count == 0 ? null : context.Tour(ranked.BestSpots[0]);
-        return ranked with { Candidates = map.Candidates };
+        var ranked = Rank(walked, her, Math.Max(most, her.TourStarts), context);
+        tour = null;
+        foreach (var first in ranked.BestSpots.Take(her.TourStarts))
+        {
+            if (context.Tour(first) is { } round && (tour is null || round.XpPerHour > tour.XpPerHour))
+            {
+                tour = round;
+            }
+        }
+
+        return ranked with { BestSpots = [.. ranked.BestSpots.Take(most)], Candidates = map.Candidates };
     }
 
     private sealed partial class Context
@@ -92,7 +115,7 @@ public static partial class SpotRanking
             var bestCount = 1;
             var bestBack = 0f;
             var walked = 0f;
-            var distances = From(start);
+            var distances = From(start.C);
             while (stops.Count > 0)
             {
                 var next = stops.Where(s => s.Hits.Any(h => !counted.Contains(h.Slot.Id)))
@@ -106,7 +129,7 @@ public static partial class SpotRanking
                 stops.Remove(go.Stand);
                 walked += go.Metres;
                 round.Add((go.Stand, go.Metres, [.. go.Stand.Hits.Where(h => counted.Add(h.Slot.Id))]));
-                distances = From(go.Stand);
+                distances = From(go.Stand.C);
 
                 // The round closed from here: the walk back to the first stop. Past a drop there is none, and the round goes on to a stop that has one.
                 var back = SpotFacts.Walked(distances, start.C.Cell, start.C.Point);
@@ -123,12 +146,15 @@ public static partial class SpotRanking
             var reason = bestCount == 1
                 ? string.Create(CultureInfo.InvariantCulture, $"no round beats the best spot: {best.Xp:N0} XP an hour standing at it")
                 : string.Create(CultureInfo.InvariantCulture, $"walks {bestCount} stops over {slots} slots ({kinds}); a round is {metres:0} m and {best.Round:0} s, {100 * best.Walking / best.Round:0}% of it walking at {speed * her.Pace.WalkSpeedShare:0.0} m/s; {best.Kills:0} kills and {best.Xp:N0} XP an hour");
-            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason);
+            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason) { LargestPull = LargestPull() };
         }
 
+        private readonly Dictionary<int, Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>> _from = [];
+
         /// <summary>Her walk from a stop to every room, over the ways she can take (<see cref="Opens"/>).</summary>
-        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(Stand stop) =>
-            SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
+        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(MapCandidate stop) =>
+            _from.TryGetValue(stop.Id, out var walks) ? walks
+                : _from[stop.Id] = SpotFacts.Distances(map, [(stop.Cell, stop.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
 
         /// <summary>
         /// What a round pays an hour in a session (docs/rating.md, "A session on a ground"). A round leaves her idle only while she walks: its walking seconds over its kills. A stop whose shots
