@@ -192,6 +192,6 @@ public sealed class DungeonLegs(DatSet dats, CellStructureLibrary? structures = 
         _collision = new LandblockCollisionBuilder(dats, Geometry, cells);
         var player = DatSpotWorld.PlayerBody(dats, Geometry) ?? throw new InvalidOperationException("TODO(dungeon-legs-body): the human Setup does not load, so no body proves a dungeon's legs");
         var bolt = DatSpotWorld.WidestBolt(dats, Geometry) ?? throw new InvalidOperationException("TODO(dungeon-legs-body): no bolt Setup loads for the maps' world");
-        return new DatSpotWorld(dats, Geometry, _animations, cells, c => _collision.Build(c), player, bolt);
+        return new DatSpotWorld(dats, Geometry, _animations, cells, c => _collision.Build(c), player, bolt) { SillJumps = true };
     }
 }
