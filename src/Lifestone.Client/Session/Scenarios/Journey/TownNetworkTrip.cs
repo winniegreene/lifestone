@@ -449,7 +449,7 @@ public static class TownNetworkTrip
     }
 
     /// <summary>The portals from <paramref name="start"/> into <paramref name="place"/>: an edge into the place reached from the start directly or by the start's way home up to that edge's place; null when none.</summary>
-    private static List<RungPortal>? HopsTo(TravelPlace place, string start, int level, TravelRoutes routes)
+    internal static List<RungPortal>? HopsTo(TravelPlace place, string start, int level, TravelRoutes routes)
     {
         if (start == place.Key)
         {

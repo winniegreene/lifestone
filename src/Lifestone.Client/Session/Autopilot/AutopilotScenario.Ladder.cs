@@ -2640,12 +2640,19 @@ public sealed partial class AutopilotScenario
     /// the wand's 16 Pyreal Motes are about 400 Nubilous Golem kills (a 4% drop, the world database's create list row 46840), past the 900 s a turn-in is sized for. A trophy turn-in's hunt is the fight's own (its station only
     /// turns in), so it keeps <see cref="QuestTripSeconds"/>. The Trip state's watchdog (no progress for 900 s) still bounds a stall. A quest's hold (<see cref="QuestHunt.HoldBeforeStep"/>) is a hunt too, and gets one fight's seconds.
     /// A quest's timed part (<see cref="Quest.TimedPart"/>) adds its seconds, ladder or not: the Lady Aerfalle Keep's 5,400 s would otherwise outlast the turn-in's 900.
+    /// A quest with its own travel (<see cref="Quest.Travel"/>) makes a trip to each landblock its go steps name, and may wait out each creature's return (<see cref="QuestStep.RespawnSeconds"/>).
     /// </summary>
     /// <param name="key">The quest's key.</param>
     public static double QuestSeconds(string key)
     {
         var quest = QuestCatalog.All.FirstOrDefault(q => q.Key == key);
         var timed = quest?.TimedPart?.Seconds ?? 0;
+        if (quest?.Travel is not null)
+        {
+            var trips = quest.Steps.Where(s => s is { Kind: QuestStepKind.Go, Place: not null }).Select(s => s.Place!.Cell >> 16).Distinct().Count();
+            timed += ((trips - 1) * QuestTripSeconds) + quest.Steps.Sum(s => s.RespawnSeconds ?? 0);
+        }
+
         return quest is { Ladder: not null }
             ? QuestTripSeconds + timed + ((quest.Steps.Count(s => s.Kind == QuestStepKind.HuntUntil) + (quest.Hunt?.HoldBeforeStep is null ? 0 : 1)) * QuestStation.FightExpectedSeconds)
             : QuestTripSeconds + timed;

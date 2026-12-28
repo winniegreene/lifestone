@@ -405,7 +405,7 @@
     },
     {
       "kind": "pick-up",
-      "what": "the A silvery, mysterious key from the Oak Chest",
+      "what": "the silvery key from the Oak Chest",
       "place": null,
       "target": {
         "wcid": 3609,
@@ -1510,9 +1510,17 @@
         "name": "Yanshi",
         "landblocks": [
           "0xB46F",
-          "0xB470"
+          "0xB470",
+          "0xB56F",
+          "0xB570",
+          "0xB66F",
+          "0xB670",
+          "0xB76F",
+          "0xB770",
+          "0xB86F",
+          "0xB870"
         ],
-        "source": ""
+        "source": "0xB46F: weenie_properties_position object_Id 42847 position_Type 2 (the Town Network's portal to Yanshi): destination; 0xB470: landblock_instance guid 0x7B470038 (weenie 43067, the portal back to the Town Network): cell; 0xB870: landblock_instance guid 0x7B870000 (weenie 1398, yanshi-tunnel): cell; the others: the landblocks of the walk planner's way between them"
       },
       {
         "key": "shoushi",
@@ -1527,25 +1535,42 @@
         "key": "samsur",
         "name": "Samsur",
         "landblocks": [
-          "0x977B"
+          "0x977B",
+          "0x977C",
+          "0x987B",
+          "0x987C",
+          "0x987D"
         ],
-        "source": ""
+        "source": "0x977B: the travel file's samsur; 0x987D: landblock_instance guid 0x7987D000 (weenie 1123, dungeon-manor): cell; 0x977C: weenie_properties_position object_Id 1092 position_Type 2 (dungeon-manor-out): destination; the others: the landblocks of the walk planner's way between them"
       },
       {
         "key": "rithwic",
         "name": "Rithwic",
         "landblocks": [
-          "0xC98C"
+          "0xC98C",
+          "0xC88C",
+          "0xC98D",
+          "0xC98E",
+          "0xC98F",
+          "0xC990"
         ],
-        "source": ""
+        "source": "0xC98C: weenie_properties_position object_Id 42817 position_Type 2 (the Town Network's portal to Rithwic): destination; 0xC88C: landblock_instance guid 0x7C88C066 (weenie 43065, the portal back to the Town Network): cell; 0xC990: landblock_instance guid 0x7C990001 (weenie 1432, rithwic-crypt): cell; the others: the landblocks of the walk planner's way between them"
       },
       {
         "key": "zaikhal",
         "name": "Zaikhal",
         "landblocks": [
-          "0x8090"
+          "0x8090",
+          "0x808F",
+          "0x808E",
+          "0x808D",
+          "0x808C",
+          "0x808B",
+          "0x808A",
+          "0x8089",
+          "0x8088"
         ],
-        "source": ""
+        "source": "0x8090: weenie_properties_position object_Id 42831 position_Type 2 (the Town Network's portal to Zaikhal): destination, and landblock_instance guid 0x78090080 (weenie 43066, the portal back): cell; 0x8088: landblock_instance guid 0x78088000 (weenie 3630, carved-cave): cell; the others: the landblocks of the walk planner's way between them"
       },
       {
         "key": "lost-light-holtburg",

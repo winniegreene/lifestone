@@ -386,10 +386,14 @@ public static class RungRoute
     /// <summary>The route key's suffix of a plan cut at a place (<c>&lt;route&gt;@&lt;place&gt;</c>).</summary>
     public const string StopAtSeparator = "@";
 
+    /// <summary>The route key of a plan made of the portals into a quest's own place.</summary>
+    public const string TripRoute = "quest-place";
+
     /// <summary>
     /// M6 6 C2: the plan without <see cref="RungRouteInput.StopAtPlace"/>, cut after its first leg that arrives in the place (a hop or an enter in one of the place's landblocks, a recall landing there); the run, the gate, the tie and the entry's Use
     /// after it are dropped. The tied ground's Primary Portal Recall is not planned (it lands in the ground, not in the place: the route is). The body already in the place: no legs (<see cref="Here"/>). A place the travel file does not know, or a
     /// plan none of whose legs arrives in it, is the named stop <c>rung-change:stop-at-unknown:&lt;key&gt;</c> or <c>rung-change:stop-at-off-route:&lt;key&gt;</c>; the uncut plan's own stop (a gate, <c>TODO(m6-ground-route)</c>) stays its own.
+    /// A place only a quest's own travel reaches (<see cref="TravelRoutes.OfQuests"/>) lies on no ground's route: its portals from the body's place are the plan (<see cref="TripRoute"/>).
     /// </summary>
     private static RungPlan StopAt(RungRouteInput input, TravelRoutes routes, LeverDoors doors, string stopAt)
     {
@@ -404,6 +408,12 @@ public static class RungRoute
         if (input.Place == place.Key)
         {
             return new(input.Direction, input.Ground.Key, Here + StopAtSeparator + place.Key, [], tiedKnown ? "known" : TiedOf(input), GemOf(input), "pass", null, $"the body already stands in {place.Key} (stop_at={place.Key}): no travel");
+        }
+
+        if (place.Landblocks.Any(routes.OfQuests.Contains) && TownNetworkTrip.HopsTo(place, input.Place, input.Level, routes) is { Count: > 0 } trip)
+        {
+            return new(input.Direction, input.Ground.Key, TripRoute + StopAtSeparator + place.Key, [.. trip.Select(h => new RungLeg(RungLegKind.Hop, h.Key, h))], TiedOf(input), GemOf(input), "pass", null,
+                $"{place.Key} is a quest's place: its portals from {input.Place}, {string.Join(",", trip.Select(h => h.Key))} (stop_at={place.Key})");
         }
 
         var plan = whole.Direction == RungDirection.Home ? Home(whole, routes, doors) : Out(whole, routes, doors);

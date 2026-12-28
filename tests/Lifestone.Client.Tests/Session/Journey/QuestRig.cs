@@ -308,15 +308,21 @@ internal sealed class QuestRig
         var status = ScenarioStatus.Running;
         while (status == ScenarioStatus.Running && Now < end)
         {
-            R.Tick(dt);
-            Pump();
-            pump?.Invoke();
-            R.Tick();
-            status = run.Step(new View(R, this), Now);
+            status = Turn(run, dt, pump);
         }
 
         Assert.NotEqual(ScenarioStatus.Running, status);
         return (run, status);
+    }
+
+    /// <summary>One tick of the rig and one step of a run over it.</summary>
+    public ScenarioStatus Turn(IStationRun run, double dt = 0.25, Action? pump = null)
+    {
+        R.Tick(dt);
+        Pump();
+        pump?.Invoke();
+        R.Tick();
+        return run.Step(new View(R, this), Now);
     }
 
     /// <summary>A quest step (the loader's record, built by hand).</summary>

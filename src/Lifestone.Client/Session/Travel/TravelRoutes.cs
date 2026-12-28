@@ -397,9 +397,20 @@ public sealed class TravelRoutes
 
     /// <summary>The routes of a character of <paramref name="role"/>: <see cref="Default"/> with the places and portals its quests bring (<see cref="Quest.Travel"/>), and <see cref="Default"/> itself when they bring none.</summary>
     public static TravelRoutes For(CharacterRole role) => ByRole.GetValue(role, static r =>
-        QuestCatalog.For(r).Where(q => q.Travel is not null).ToList() is { Count: > 0 } quests
-            ? Parse(FileName, quests.Aggregate(LoadedText(), (text, q) => QuestPlaces.Merge(text, q.Key, q.Travel!)))
-            : Default);
+    {
+        if (QuestCatalog.For(r).Where(q => q.Travel is not null).ToList() is not { Count: > 0 } quests)
+        {
+            return Default;
+        }
+
+        var routes = Parse(FileName, quests.Aggregate(LoadedText(), (text, q) => QuestPlaces.Merge(text, q.Key, q.Travel!)));
+        var known = Default.Places.SelectMany(p => p.Landblocks).ToHashSet();
+        routes.OfQuests = routes.Places.SelectMany(p => p.Landblocks).Where(b => !known.Contains(b)).ToHashSet();
+        return routes;
+    });
+
+    /// <summary>The landblocks that only the quests' own places hold (<see cref="For"/>); none on <see cref="Default"/>.</summary>
+    public IReadOnlySet<ushort> OfQuests { get; private set; } = new HashSet<ushort>();
 
     /// <summary>The file's name field.</summary>
     public string Name { get; }
