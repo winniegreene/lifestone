@@ -174,7 +174,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
             Version++;
         }
 
-        RemedyChoice? Choose(RemedyKind kind, long budget) => RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget), kind == caller);
+        RemedyChoice? Choose(RemedyKind kind, long budget) => RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget), callsTrips: kind == caller || kind == RemedyKind.Stamina); // at no stamina no kit heals him
     }
 
     /// <summary>

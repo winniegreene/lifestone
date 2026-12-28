@@ -311,6 +311,29 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal(answered, caster.Charged.Count > 0);
     }
 
+    /// <summary>His spell tabs hold what he learned. A pass of his lays out no tabs of the war mage's, so it takes nothing off them and puts nothing on.</summary>
+    [RequiresDatsFact]
+    public void His_pass_leaves_his_spell_tabs_as_they_are()
+    {
+        var (w, hands, context, caster) = World();
+        RealSpells(w, caster);
+        var state = w.Trip.Vendor.State;
+        w.Trip.Vendor.H.R.Reducer.ApplyFavoriteAdd(CharacterRole.Fighter.Buffs.LineNamed("Heavy Weapon Mastery Self")!.Spells[0].Id, 0, 0);
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+
+        w.Run(autopilot, _ => caster.Charged.Count > 0 || w.Now > 300, 40000, _ =>
+        {
+            hands.Pump();
+            caster.Pump();
+        });
+
+        var net = w.Trip.Vendor.H.Net;
+        Assert.NotEmpty(caster.Charged);
+        Assert.Empty(net.Of(FakeSendKind.RemoveSpellFavorite));
+        Assert.DoesNotContain(net.Of(FakeSendKind.AddSpellFavorite), s => s.Amount < 2); // tabs I and II; what a cast puts on a tab goes on another (PlayerRulesGate)
+    }
+
     /// <summary>
     /// Something hits him while his first cast is under way. The cast lands and the pass ends there: his weapon and shield are back before the fight begins, and the panel says why the rest waits. A later pass casts what was left, and no line
     /// twice.

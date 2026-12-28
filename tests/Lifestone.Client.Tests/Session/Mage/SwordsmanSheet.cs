@@ -149,6 +149,9 @@ internal static class SwordsmanSheet
         Vitals = [.. sheet.Vitals.Select(v => v.Id == MageTemplate.MaxMana ? v with { Current = now ?? max } : v)],
     };
 
+    /// <summary>The healer's drink of stamina (<c>healers.json</c>). With one in the pack his drinks call no trip.</summary>
+    public static readonly HandItem StaminaTincture = new("Stamina Tincture", 27326, 0x20, 0, 50) { Value = 100 };
+
     /// <summary>What the lines of his kits and drinks keep on this sheet, beside the kit of his starter pack: no trip is for them and no sale takes one (values and burdens: <c>healers.json</c>).</summary>
     public static void Supplies(HandsServer hands, int kits = 6)
     {

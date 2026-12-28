@@ -1,6 +1,9 @@
 using Lifestone.Client.Interiors;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
+using Lifestone.Data.CharacterCreation;
 
 namespace Lifestone.Client.Session.Grounds;
 
@@ -16,6 +19,15 @@ public static class GroundRules
     {
         ArgumentNullException.ThrowIfNull(ground);
         return ground.Targets.Where(t => t.Role == GroundRole.Target).Select(t => t.Wcid).ToArray();
+    }
+
+    /// <summary>The Melee Defense of each of the ground's target kinds (<see cref="Bestiary.MeleeDefenceOf"/>), without those the bestiary does not hold. Built per call: the callers keep the list.</summary>
+    /// <param name="ground">The ground.</param>
+    public static IReadOnlyList<uint> MeleeDefences(this HuntingGround ground)
+    {
+        var (formula, least) = QualitiesSkills.Formula(MageTemplate.MeleeDefense)!.Value;
+        var entry = new SkillTableEntry(MageTemplate.MeleeDefense, "Melee Defense", string.Empty, 0, 0, 0, 0, false, least, formula, 0, 0, 0);
+        return [.. ground.TargetWcids().Select(wcid => Bestiary.MeleeDefenceOf(wcid, entry)).OfType<uint>()];
     }
 
     /// <summary>

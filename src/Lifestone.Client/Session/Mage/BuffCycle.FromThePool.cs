@@ -2,8 +2,10 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -21,8 +23,8 @@ public sealed partial class BuffCycle
         // The lines whose mana is kept for them, and for which a pass begins
         public bool First => Blow || Serves(Line);
 
-        // What has run out; a line of a blow that he lacks; one that serves his swings or his rests; what still stands and is renewed; the rest
-        public int Rank => RunOut ? 0 : Active ? 3 : Blow ? 1 : Serves(Line) ? 2 : 4;
+        // Of these, what has run out; a line of a blow that he lacks; one that serves his swings or his rests; what still stands and is renewed; the rest
+        public int Rank => RunOut && First ? 0 : Active ? 3 : Blow ? 1 : Serves(Line) ? 2 : 4;
     }
 
     // The lines that change no blow and pay all the same: his strikes land by the one, and the other cuts his rests short
@@ -43,6 +45,9 @@ public sealed partial class BuffCycle
     /// <summary>The DamageType bits the creatures of his ground deal, wherever he stands (<see cref="ArmourBanes.FieldMask"/>); null or 0: not known, and every type counts alike.</summary>
     public uint? GroundDamageTypes { get; set; }
 
+    /// <summary>The Melee Defense of each kind he hunts on his ground (<see cref="GroundRules.MeleeDefences"/>); null or none: not known, and the mastery of his weapon goes after every line of a blow.</summary>
+    public IReadOnlyList<uint>? GroundDefences { get; set; }
+
     /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
     public bool LinesDue => _dueLines.Count > 0;
 
@@ -56,7 +61,7 @@ public sealed partial class BuffCycle
 
     /// <summary>
     /// The one question before such a pass, whoever would begin it: his hands can hold a caster, a line is due, and the mana is full or pays for every due line of a blow and those of <see cref="BuffProfiles.SwordsmanFirst"/>; for every due line
-    /// where none of these is due. So the lines a pass could not pay for wait until the mana is back, and the weapon is not put away again while it fills. A line that has run out waits for its own price alone: he fights without it until it is cast. <see cref="_dueLines"/> holds the due lines after it.
+    /// where none of these is due. So the lines a pass could not pay for wait until the mana is back, and the weapon is not put away again while it fills. One of these that has run out waits for its own price alone: he fights without it until it is cast. <see cref="_dueLines"/> holds the due lines after it.
     /// </summary>
     private bool PassPays(double now, double margin, out uint mana)
     {
@@ -68,13 +73,13 @@ public sealed partial class BuffCycle
 
         var have = mana;
         var asked = _dueLines.Where(d => d.First).Sum(d => (long)d.Price);
-        return have >= Math.Min(max, asked > 0 ? asked : _dueLines.Sum(d => (long)d.Price)) || _dueLines.Exists(d => d.RunOut && d.Price <= have);
+        return have >= Math.Min(max, asked > 0 ? asked : _dueLines.Sum(d => (long)d.Price)) || _dueLines.Exists(d => d.RunOut && d.First && d.Price <= have);
     }
 
     /// <summary>
     /// The lines a pass has to cast now, the most useful first: wanted, not held back by a failed pass, a level of it can be cast, a piece it lands on carries less than that level or loses it within the margin, and it takes something off a
-    /// blow of his ground's creatures. What has run out goes first and what still stands goes last, and between them the two lines of <see cref="BuffProfiles.SwordsmanFirst"/> follow those of a blow. The other lines that change no blow, and those on
-    /// a piece not examined, come after all of them in the profile's order.
+    /// blow of his ground's creatures. Of the lines of a blow and the two of <see cref="BuffProfiles.SwordsmanFirst"/>, what has run out goes first and what still stands goes last, and between them the two follow those of a blow. The other
+    /// lines that change no blow, and those on a piece not examined, come after all of them in the profile's order, whether they stood before or not.
     /// </summary>
     private void ReadDueLines(double now, double margin)
     {
@@ -113,7 +118,7 @@ public sealed partial class BuffCycle
                 continue;
             }
 
-            var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
+            var worth = Worth(blow ??= Blow(now, margin), w, index, info, now + margin) ?? double.Epsilon;
             if (worth > 0)
             {
                 NoteNotDue(w, null);
@@ -142,8 +147,23 @@ public sealed partial class BuffCycle
         }
     }
 
-    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
-        w.Armour ? blow.OnPieces(info.Id, w.OnShield) : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is { } row ? blow.OnHim(row) : null;
+    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info, double until) =>
+        w.Armour ? blow.OnPieces(info.Id, w.OnShield)
+        : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is not { } row ? null
+        : w.Name == FighterProfile.Brawler.WeaponMastery.Name ? OnAKill(blow, row, until)
+        : blow.OnHim(row);
+
+    /// <summary>
+    /// What the mastery of his weapon takes off what a kill costs him: with fewer strikes that miss, a kill takes less time, and fewer blows fall in it. The mean over the creatures of his ground; null where they or his weapon are not
+    /// known. Never 0: where every strike lands the line still comes due, after those of a blow.
+    /// </summary>
+    private double? OnAKill(BlowFactor blow, EnchantmentDesc row, double until)
+    {
+        var on = GearBuffs.Active(_state.Self.Qualities, until);
+        return GroundDefences is { Count: > 0 } defences && SwingSheetLive.AttackOf(_state, on) is { } without && SwingSheetLive.AttackOf(_state, [.. on, row]) is { } with
+            ? Math.Max(double.Epsilon, blow.Kept * defences.Average(d => 1 - (SwingMath.HitChance(without, d) / SwingMath.HitChance(with, d))))
+            : null;
+    }
 
     /// <summary>What a blow of his ground's creatures keeps of its damage as he stands now (<see cref="BlowFactor.Kept"/>).</summary>
     public double BlowKept(double now)
@@ -273,7 +293,7 @@ public sealed partial class BuffCycle
         foreach (var w in _order)
         {
             if (HasPieces(w) && Wants(w) && KeptUp(w) && ActiveState(w, now, out _, out var left) && left - _options.RebuffMarginSeconds is > 0 and var until && until * back < max && !_dueLines.Exists(d => d.Line == w)
-                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Serves(w) || Worth(Blow(now, left), w, index, info) > 0))
+                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Serves(w) || Worth(Blow(now, left), w, index, info, now + left) > 0))
             {
                 _later.Add((until, PriceOf(w, index, max, out _)));
             }

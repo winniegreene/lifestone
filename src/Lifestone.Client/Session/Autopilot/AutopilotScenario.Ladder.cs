@@ -1997,6 +1997,7 @@ public sealed partial class AutopilotScenario
     }
 
     private uint? _fieldMask;
+    private IReadOnlyList<uint>? _fieldDefences;
 
     /// <summary>
     /// M6 14 (<c>m6-banes</c>): the autopilot's own buff cycle (its reads: what is due, what stands, where a pass runs), made once, and told before every read where she stands (<see cref="BuffCycle.FieldDamageTypes"/>):
@@ -2011,6 +2012,7 @@ public sealed partial class AutopilotScenario
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         _buffCycle ??= BuffPasses.Reading(session, _context.Spells, _buffOptions, _log);
         _buffCycle.GroundDamageTypes = _fieldMask ??= ArmourBanes.FieldMask(_ground);
+        _buffCycle.GroundDefences = _fieldDefences ??= _ground.MeleeDefences();
         _buffCycle.FieldDamageTypes = inFight || JourneyGrounds.At(StationWhere.Den, session.State.Self.Position, _ground) ? _fieldMask : null;
         return _buffCycle;
     }

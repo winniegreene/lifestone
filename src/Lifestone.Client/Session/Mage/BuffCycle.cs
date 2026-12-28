@@ -605,6 +605,7 @@ public sealed partial class BuffCycle
         _climbing = climbing;
         FieldDamageTypes = options.FieldDamageTypes;
         GroundDamageTypes = options.GroundDamageTypes;
+        GroundDefences = options.GroundDefences;
         LeftToBot = options.LeftToBot;
         _buffBar = climbing ? Grounds.LadderLoader.For(state.Policy.Role).PlanBuffChance : options.CastChance; // M6 7 AK (the owner, 2026-11-06): 0.75 is the bar during buffing, read on the live skill; 0.95 stays for combat
         _bootstrapLines = climbing ? BuffReach.Bootstrap.Count : 0;

@@ -532,9 +532,9 @@ unless it says off). Health to Stamina Self takes half his health, up to the lev
   fights the spell spends what he holds over that, and with no use free only as much health as Heal Self repays. In a fight
   for his life it may spend them all (`SecondWind.Uses`).
 - **When.** Where his own buffs may be cast: nothing that can attack him within 24 m and no attack heard for 10 s
-  (`SwapQuiet`). A rest that begins sooner waits for that on his feet, and one that begins for his health alone asks for no
-  spell. An attack or a creature that comes within the 24 m ends the move: the cast in flight finishes, and sword and shield
-  come back.
+  (`SwapQuiet`). In a rest that begins sooner he lies down all the same, and gets up for the spell once it may go. A rest that
+  begins for his health alone asks for no spell. An attack or a creature that comes within the 24 m ends the move: the cast in
+  flight finishes, and sword and shield come back.
 - **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
   counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
   mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the
@@ -701,10 +701,11 @@ attack on him takes a point of stamina besides, and his rests give that back. At
 4 Stamina Tinctures and 2 Potions of Healing. His settings file can name each count
 (`healing_kits_to_carry`, `stamina_drinks_to_carry`, `health_drinks_to_carry`), and 0 is none.
 
-**When he goes for more.** The kits call the trip, with less than half a kit's uses left. The drinks call none, or the
-health drinks do when his file says no kits. With no kit and no health drink left the line is under its stop, as a mage's is
-without tapers, unless his hunts on this ground never asked for a heal. A trip that cannot pay its kits clear of the trip line
-is not made (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his buyers give for the loot he carries: the
+**When he goes for more.** The kits call the trip, with less than half a kit's uses left, and so do the stamina drinks with
+none left: at no stamina a kit heals nothing. The health drinks call one only when his file says no kits. With no kit and no
+health drink left the line is under its stop, as a mage's is without tapers, unless his hunts on this ground never asked for a
+heal; no stamina drink left never presses. A trip that cannot pay what called it clear of the trip line is not made, and the
+drinks count on what the kits he lacks leave (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his buyers give for the loot he carries: the
 ground's share of the two (`trip_spend_percent`), and all of both when nothing is left that heals him. The first audit of a
 session fills his stock up before he goes out, when the money pays one kit or one drink at least.
 
@@ -863,9 +864,10 @@ ledger counts it by the shield's own id (`ArmourBuffLedger`).
 **When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
 hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
 mana is full or pays for every due line that takes something off a blow or comes right after those ("The most useful line
-first", below); for every due line where none of these is due. A line that stood this session and has run out waits for its own price alone: he
-fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
-why, and no fight is stopped for a pass that could not begin. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
+first", below); for every due line where none of these is due. One of these lines that stood this session and has run out
+waits for its own price alone: he fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
+why, and no fight is stopped for a pass that could not begin. A pass casts what the mana at hand pays for, what has run out
+of these lines first, and ends: when the 40 mana of a line on what he
 wears are not there, the 20 of one at the shield may be. It turns no stamina into mana, drinks nothing and rests for
 nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait. The pool fills while he
 fights, and his weapon is not put away for a line that still stands or was never cast while it does.
@@ -883,9 +885,10 @@ spell counts while the server has it on the piece: it goes with the last of the 
 the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
 shield the server counts no more than his Shield skill, and half of it while the skill is only trained
 (`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
-ground deals, or more armour on a shield that is over that cap. Two lines that change no blow come next, before what still
-stands is renewed: Rejuvenation, which cuts his rests short, and the mastery of his weapon, by which more of his strikes land
-(`BuffProfiles.SwordsmanFirst`). The rest come last, and of them Focus and Willpower, which serve his casts alone. The log names the due lines as a pass begins, each with its price and its worth.
+ground deals, or more armour on a shield that is over that cap. The mastery of his weapon is weighed with them: more of his
+strikes land by it, a kill takes less time, and it is worth the blows of the time it saves (`BuffCycle.OnAKill`). Where nearly
+every strike lands that is near nothing. Rejuvenation changes no blow and comes next, before what still stands is renewed,
+since it cuts his rests short (`BuffProfiles.SwordsmanFirst`). So does the mastery while his weapon or his ground is not known. The rest come last, and of them Focus and Willpower, which serve his casts alone. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once

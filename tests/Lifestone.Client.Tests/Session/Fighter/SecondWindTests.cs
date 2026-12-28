@@ -269,6 +269,21 @@ public sealed class SecondWindTests
         Assert.Equal(here, rig.Wind.LargestBlow(rig.P.View, rig.P.Now) > 0);
     }
 
+    /// <summary>The spell waits until the last attack on him is ten seconds old. In a rest he lies as long as it waits, and gets up for it.</summary>
+    [Fact]
+    public void In_a_rest_soon_after_an_attack_he_lies_until_the_spell_may_go()
+    {
+        var w = new WindRig(hunt: true, [WindRig.First]);
+        SwordsmanPullRestTests.HasABody(w.P.R);
+        w.Spent();
+        w.Hit();
+
+        Assert.True(w.Run(() => w.Lines("rest: lying down (0x") == 1, 5));
+        Assert.Empty(w.Casts);
+        Assert.True(w.Run(() => w.Casts.Count > 0, 60));
+        Assert.Equal(1, w.Lines("rest: standing up ("));
+    }
+
     /// <summary>Of the lines that change no blow only two have his mana before the spell: the one that cuts his rests short and the one his strikes land by. They are cast before what still stands is renewed, and Focus goes last.</summary>
     [Fact]
     public void The_spell_waits_for_no_line_that_neither_guards_him_nor_serves_his_swings()

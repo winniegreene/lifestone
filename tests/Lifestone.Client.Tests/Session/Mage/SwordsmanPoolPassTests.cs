@@ -33,7 +33,7 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
     {
         var sheet = new WorldActionRig();
         var created = SwordsmanSheet.Description(level: 5);
-        uint[] magic = [MageTemplate.ItemEnchantment, MageTemplate.LifeMagic, FighterTemplate.Shield];
+        uint[] magic = [MageTemplate.ItemEnchantment, MageTemplate.LifeMagic, MageTemplate.CreatureEnchantment, FighterTemplate.Shield];
         sheet.H.Describe(created with
         {
             Attributes = [.. created.Attributes.Select(a => a.Id == MageTemplate.Self ? a with { Start = max } : a)],
@@ -124,6 +124,46 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         Assert.Equal([20u, 40u], spent);
         Assert.DoesNotContain(BladeBane, Casts(t).Select(c => c.Line));
         Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    /// <summary>A line that takes nothing off a blow and serves neither his swings nor his rests gets no first place by running out. No pass begins for its price, and it leaves the mana to the line of a blow that he lacks.</summary>
+    [Fact]
+    public void A_line_that_changes_no_blow_waits_its_turn_when_it_has_run_out()
+    {
+        var t = Rig(mana: 100, max: 100, [("Regeneration Self", 2)], ground: Bludgeon);
+        t.Run(t.Pass());
+        var paid = Assert.Single(Casts(t)).Mana;
+        t.Tick(1_800); // a line stands 1,800 s
+        Learn(t, "Bludgeon Protection Self", 3);
+        t.Caster.SetVitals((uint)paid, Stamina(t).Max);
+
+        Assert.False(Due(t));
+        Assert.True(t.While(_ => !Due(t), 300));
+        t.Run(t.Pass());
+        Assert.Equal(["Regeneration Self", "Bludgeon Protection Self"], Casts(t).Select(c => c.Line));
+    }
+
+    /// <summary>
+    /// The mastery of his weapon is worth the blows of the time that a kill then takes less: over creatures that his strikes seldom land on it goes before a line of a few hundredths, over those they always land on after every line of a
+    /// blow, and where nothing is known of them after those too.
+    /// </summary>
+    [Theory]
+    [InlineData(200u, true)]
+    [InlineData(1u, false)]
+    [InlineData(null, false)]
+    public void The_mastery_of_his_weapon_is_weighed_by_the_strikes_it_lands(uint? defence, bool first)
+    {
+        const string Mastery = "Heavy Weapon Mastery Self";
+        var t = Rig(mana: 400, max: 400, [(Mastery, 4), ("Bludgeon Protection Self", 1)], ground: Bludgeon);
+        t.View.Actions.Identify(t.Dirk);
+        Assert.True(t.While(_ => !t.State.Appraisals.TryGet(t.Dirk, out var _), 60));
+        var pass = t.Pass();
+        pass.GroundDefences = defence is { } d ? [d] : null;
+
+        t.Run(pass);
+
+        Dump(t);
+        Assert.Equal(first ? [Mastery, "Bludgeon Protection Self"] : ["Bludgeon Protection Self", Mastery], Casts(t).Select(c => c.Line));
     }
 
     /// <summary>The mana pays for the cheapest line and the pool is not full: whoever would begin a pass, nothing is cast and his hands keep what they hold.</summary>

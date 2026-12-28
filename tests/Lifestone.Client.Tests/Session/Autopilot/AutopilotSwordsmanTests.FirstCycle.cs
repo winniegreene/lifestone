@@ -70,6 +70,7 @@ public sealed partial class AutopilotSwordsmanTests
     public void With_nothing_to_heal_with_he_shops_before_he_goes_out()
     {
         var (w, hands) = AfterHisFirstJourney(stocked: false);
+        hands.Give(SwordsmanSheet.StaminaTincture);
         var autopilot = w.Autopilot(Climb);
 
         w.Run(autopilot, _ => w.Factory.Fights.Count > 0, 6000, _ => hands.Pump());

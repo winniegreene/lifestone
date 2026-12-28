@@ -115,7 +115,7 @@ public readonly record struct LogisticsVerdict(LogisticsKind Kind, LogisticsCaus
     /// <summary>M6 7 AU: the focus behind a <see cref="LogisticsCause.Foci"/> trip, else null.</summary>
     public FocusNeed? Focus { get; init; }
 
-    /// <summary>For the healing kits' line, the uses left in all the kits held; else null.</summary>
+    /// <summary>For the line of what heals him, the uses left in all the kits held; else null.</summary>
     public int? KitUses { get; init; }
 
     /// <summary>M6 14 T: the pyreals the sale behind a <see cref="LogisticsCause.Sale"/> trip is expected to pay (each offered item's Value at its best buyer's rate), else 0.</summary>
@@ -1706,7 +1706,7 @@ public sealed class LogisticsCounters
         OutlookCounted = true;
         if (due >= 0)
         {
-            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0) { KitUses = IsRemedy(due) ? (int)_remedies!.Amount(RemedyKind.Kit) : null };
+            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0) { KitUses = RemedyAt(due) is RemedyKind.Kit or RemedyKind.Health ? (int)_remedies!.Amount(RemedyKind.Kit) : null };
         }
 
         return LogisticsVerdict.AllWell;
@@ -1839,7 +1839,14 @@ public sealed class LogisticsCounters
                 var cost = (long)price * (ClearOf(_lines[i]) - _held[i]);
                 var spends = IsRemedy(i) ? RemedyPurse(state) : purse;
                 var whole = IsRemedy(i) && _lines[i].StopUnder > 0; // nothing is left that heals him
-                if ((whole ? spends : TripShare(spends)) < cost)
+                var unpaid = false;
+                if (RemedyAt(i) is { } remedy && _remedies!.Choice(remedy) is { Paid: false })
+                {
+                    unpaid = true; // what a visit buys before it leaves its share too little
+                    cost += remedy == RemedyKind.Stamina && _remedies.Choice(RemedyKind.Kit) is { } kits ? (long)kits.Price * Math.Max(0, kits.Keep - kits.Held) : 0;
+                }
+
+                if (unpaid || (whole ? spends : TripShare(spends)) < cost)
                 {
                     _heldBack[i] = true;
                     _heldBackCoin[i] = whole ? cost : PurseFor(cost);

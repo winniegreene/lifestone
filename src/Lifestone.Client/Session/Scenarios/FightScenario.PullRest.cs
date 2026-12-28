@@ -326,7 +326,7 @@ public sealed partial class FightScenario
                     return ScenarioStatus.Running;
                 }
 
-                PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding && !_pullRestWindSoon);
+                PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
                 if (!session.State.Policy.Role.CastsInTheField)
                 {
                     Remedies(session, clock);
@@ -626,7 +626,6 @@ public sealed partial class FightScenario
     /// <summary>The rest's stamina by the spell instead, once nothing is near (<see cref="SecondWind"/>): true when the move began, or while he gets up for it. A rest that his health alone called for spends no health: his stamina is back before it.</summary>
     private bool PullRestWindBegins(IGameSessionView session, double clock)
     {
-        _pullRestWindSoon = false;
         if (_pullRestStanding || !_pullRestPlan.StaminaShort || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) || stamina >= _pullRestPlan.StaminaTarget)
         {
             return false;
@@ -634,7 +633,6 @@ public sealed partial class FightScenario
 
         var wind = SecondWind.Of(session.State);
         var read = wind.Look(session, _spells, _log, clock);
-        _pullRestWindSoon = read.Soon;
         if (StaminaWays.Choose(onHim: false, spell: read.Pick is not null, rest: true, drink: false) != StaminaWay.Spell || read.Pick is not { } pick)
         {
             return false;
@@ -649,8 +647,6 @@ public sealed partial class FightScenario
 
         return true;
     }
-
-    private bool _pullRestWindSoon; // he stays on his feet: the spell goes as soon as the last attack is long enough ago
 
     /// <summary>What ends the rest now: a hit, a health fall, or a creature in sight (read each <see cref="PullRestLookSeconds"/>); null while nothing does.</summary>
     private string? PullRestCutBy(IGameSessionView session, double clock, GroundPullRest rule)

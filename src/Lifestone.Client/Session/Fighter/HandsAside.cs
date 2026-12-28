@@ -58,13 +58,35 @@ internal sealed class HandsAside
     }
 
     /// <summary>The shield a swap put away and that has not come back, or 0.</summary>
-    public static uint ShieldOf(GameState state)
+    public static uint ShieldOf(GameState state) => AsideOf(state, EquipMask.Shield);
+
+    /// <summary>The melee weapon he fights with, or 0: the one a swap put away and that has not come back, else the one in his hand.</summary>
+    public static uint WeaponOf(GameState state)
+    {
+        const EquipMask Melee = EquipMask.MeleeWeapon | EquipMask.TwoHanded;
+        if (AsideOf(state, Melee) is not 0 and var put)
+        {
+            return put;
+        }
+
+        foreach (var worn in state.Self.Inventory.Equipped)
+        {
+            if (((EquipMask)worn.Location & Melee) != 0)
+            {
+                return worn.Guid;
+            }
+        }
+
+        return 0;
+    }
+
+    private static uint AsideOf(GameState state, EquipMask slot)
     {
         if (BySession.TryGetValue(state, out var aside))
         {
             foreach (var (guid, location) in aside._pieces)
             {
-                if ((location & EquipMask.Shield) != 0 && aside.IsAside(state, guid, location))
+                if ((location & slot) != 0 && aside.IsAside(state, guid, location))
                 {
                     return guid;
                 }

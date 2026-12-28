@@ -113,6 +113,23 @@ public static class SwingSheetLive
         return new(weapon.Sheet(attack, (uint)attribute, (uint)quickness, (uint)endurance, on, ratings), unknown) { Stamina = stamina, Reading = held.Reading };
     }
 
+    /// <summary>
+    /// His attack skill (<see cref="SwingSheet.Attack"/>) with <paramref name="on"/> on him and the weapon he fights with, which a swap may have put away; null while the server has not shown the weapon, and for one of a skill
+    /// other than his own.
+    /// </summary>
+    internal static uint? AttackOf(GameState state, ImmutableArray<EnchantmentDesc> on)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var guid = HandsAside.WeaponOf(state);
+        if (guid == 0 || !state.Objects.TryGet(guid, out var item) || !state.Appraisals.TryGet(guid, out var a) || Read(item.Name, a, CombatStances.SwordCombat, 0, on).Weapon is not { } weapon)
+        {
+            return null;
+        }
+
+        var me = new QualitiesSkills(state.Self.Qualities, on);
+        return weapon.Skills.Max(me.Current) is { } skill ? SwingMath.AttackSkill((uint)Math.Max(0, skill), weapon.OffenceFactor(SwingAuras.Of(on))) : null;
+    }
+
     internal const string RecklessTodo = "TODO(swing-reckless): he has trained Recklessness or Sneak Attack: what they add to a hit is not counted";
 
     /// <summary>What a heartbeat of a fight gives back of his stamina with <paramref name="on"/> on him (<see cref="SwingMath.StaminaPerBeat"/>).</summary>

@@ -252,7 +252,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool PassStopTakenBack(IGameSessionView session, IStoppableFight fight)
     {
-        if (session.State.Policy.Role.CastsInTheField || fight.StopReason != BuffMargin || PassWaits(session) is not { } what || !fight.WithdrawStop(BuffMargin))
+        if (session.State.Policy.Role.CastsInTheField || fight.StopReason is not { } reason || (reason != BuffMargin && reason != PassOwed) || PassWaits(session) is not { } what || !fight.WithdrawStop(reason))
         {
             return false;
         }
