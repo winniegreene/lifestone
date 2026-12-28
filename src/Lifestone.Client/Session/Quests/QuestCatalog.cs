@@ -71,6 +71,11 @@ public static class QuestCatalog
     /// </summary>
     public static IReadOnlyList<Quest> All => Loaded.Value;
 
+    private static readonly Lazy<IReadOnlyList<Quest>> InCitedOrder = new(() => [.. All.OrderBy(q => q.SharesSteps)]);
+
+    /// <summary><see cref="All"/> for a line that cites a quest file: a file that shares another's steps (<c>steps_of</c>) comes after the rest, so what two files share is cited where it is written.</summary>
+    public static IReadOnlyList<Quest> Cited => InCitedOrder.Value;
+
     /// <summary>The quests a character of <paramref name="role"/> is given (<see cref="QuestOffer"/>), in <see cref="All"/>'s order.</summary>
     public static IReadOnlyList<Quest> For(CharacterRole role) => ListOf(role).Offered;
 
@@ -327,7 +332,7 @@ public static class QuestCatalog
                 throw Fail("$.steps", "is not a non-empty array");
             }
 
-            var steps = Steps(stepsElement);
+            var steps = Steps(stepsElement, out var shares);
 
             var done = Done(q.Object("done"));
             var timer = TimerSeconds(q.Take("timer_seconds"));
@@ -353,14 +358,15 @@ public static class QuestCatalog
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom, SharesSteps = shares,
             };
         }
 
         /// <summary>The file's steps in order, each entry that stands for another file's steps (<c>steps_of</c>) read out into them.</summary>
-        private List<QuestStep> Steps(JsonElement array)
+        private List<QuestStep> Steps(JsonElement array, out bool shares)
         {
             var entries = array.EnumerateArray().Select((e, i) => new Section(this, e, string.Create(CultureInfo.InvariantCulture, $"$.steps[{i}]"))).Select(s => (Section: s, Shared: SharedSteps(s))).ToList();
+            shares = entries.Exists(e => e.Shared is not null);
             var total = entries.Sum(e => e.Shared?.Count ?? 1);
             var steps = new List<QuestStep>(total);
             foreach (var (section, shared) in entries)

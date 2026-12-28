@@ -47,6 +47,18 @@ public sealed class SharedStepsTests
         Assert.Contains(path + " ", Assert.Throws<QuestFileException>(() => Read(file)).Message, StringComparison.Ordinal);
     }
 
+    /// <summary>What the wand's and the sword's files share is cited from the wand's, which writes it: where the item of each of its steps comes from, and where whom it is used on stands.</summary>
+    [Fact]
+    public void What_two_files_share_is_cited_where_it_is_written()
+    {
+        var steps = QuestCatalog.Get("atlan-wand").Steps;
+        var cited = steps.Select(s => s.Item?.Wcid).OfType<uint>().Select(w => ItemSources.Of(w, "quest", out var refusal)?.Source ?? refusal!.Detail)
+            .Concat(PlaceStands.Targets.Where(t => steps.Any(s => s.Target?.Wcid == t.Wcid)).Select(t => t.Source)).ToList();
+
+        Assert.Contains(cited, c => c.Contains("atlan-wand", StringComparison.Ordinal));
+        Assert.DoesNotContain(cited, c => c.Contains("atlan-sword", StringComparison.Ordinal));
+    }
+
     /// <summary>A recall that is only the way home asks no spell of who goes home by command; any other recall does, and so does each of them of who casts it.</summary>
     [Fact]
     public void Only_a_way_home_goes_by_command()

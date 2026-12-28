@@ -451,6 +451,9 @@ public sealed record Quest
     /// <summary>What a character must be able to do for the quest that its steps and its ladder do not say (the file's optional <c>for</c>), or null (<see cref="QuestOffer"/>).</summary>
     public QuestFor? For { get; init; }
 
+    /// <summary>True when the file takes steps of another quest's file (<c>steps_of</c>).</summary>
+    internal bool SharesSteps { get; init; }
+
     /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
     public QuestDowngrade? Downgrades { get; init; }
 

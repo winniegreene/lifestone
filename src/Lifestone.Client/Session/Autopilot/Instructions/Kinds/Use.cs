@@ -57,7 +57,7 @@ public sealed class Use : IErrandKind
     /// <param name="item">The item used on it, or null.</param>
     internal static (Quest Quest, QuestStep Step)? Paired(uint target, uint? item)
     {
-        foreach (var quest in QuestCatalog.All)
+        foreach (var quest in QuestCatalog.Cited)
         {
             foreach (var step in quest.Steps)
             {
