@@ -33,6 +33,17 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
     public static readonly HandItem TrainingWand = new("Training Wand", 12748, 0x8000, EquipMask.Held, 50) { Value = 25 };
     public static readonly HandItem AcademyWand = new("Academy Wand", 12759, 0x8000, EquipMask.Held, 50) { Value = 200 };
 
+    /// <summary>
+    /// What the sword quest makes, bonded and attuned: base Heavy Weapons 325 to wield. SELECT type, value FROM ace_world.weenie_properties_int WHERE object_Id = 46094 (1, 5, 9, 33, 44 to 49, 51, 109, 114 and 158 to 160), and the
+    /// floats 22, 29 and 62 of weenie_properties_float. It has no WeaponType (353).
+    /// </summary>
+    public static readonly HandItem MadeAtlanSword = new("Minor Smoldering Atlan Sword", 46094, 0x1, EquipMask.MeleeWeapon, 600, Damage: 52, Time: 35, Skill: 44)
+    {
+        DamageType = 0x10,
+        Ints = new Dictionary<uint, int> { [33] = 1, [46] = 2, [47] = 6, [51] = 1, [109] = 100, [114] = 1, [158] = 2, [159] = 44, [160] = 325 },
+        Floats = new Dictionary<uint, double> { [22] = 0.43, [29] = 1.08, [62] = 1.08 },
+    };
+
     /// <summary>More PropertyInts of its appraisal (a wield requirement).</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; init; } = new Dictionary<uint, int>();
 

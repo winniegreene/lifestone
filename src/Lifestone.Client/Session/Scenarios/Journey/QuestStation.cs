@@ -1542,11 +1542,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
     }
 
+    private bool _waitsForSkill; // the wear step left the made thing in the pack
+
     /// <summary>
     /// A wear, check, act, check (<see cref="QuestStepLeg.Wear"/>). An order's compiled step (<see cref="Quest.Compiled"/>) wears the copy named at the take (<see cref="QuestStep.ItemGuid"/>; one no longer held stops
     /// <c>wear:not-held</c>), or with no pin the first held unworn copy of its weenie (none held stops <c>wear:not-held</c>: the take left it to this step, for an earlier item of the order was to bring it). It reads the one guard
     /// before anything is sent (<see cref="GuardOrderWear"/>) and names every piece it took off (<see cref="CompiledWearGuard.TookOff"/>). A file quest's wear is unchanged: the first held copy, its take-offs unguarded (the file's
-    /// pieces are the quest's own).
+    /// pieces are the quest's own). What the quest makes for a hand that has not the skill yet stays in the pack, and the step is done (<see cref="RoleHands.ShortOf"/>).
     /// </summary>
     private IEnumerable<ActionHandle?> WearStep(QuestStep step)
     {
@@ -1560,6 +1562,16 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (_quest.Compiled && copyGuid == 0 && !WornWcid(item) && InPack(item).Count == 0)
         {
             Stop("wear:not-held", $"no copy of {step.Item} is held at the step (the order's take left it to this step: an earlier item of the order was to bring one)");
+        }
+
+        if (_quest.Ladder?.Wield is { } asks && asks.Wcid == item && !WornWcid(item) && RoleHands.ShortOf(S.State, asks) is { } held)
+        {
+            // the made thing waits for the skill, so the quest is done: his hands take it later, and no sale has a quest's done item (ResupplyRun.QuestItemWcids)
+            var skill = MageTemplate.SkillName(asks.Skill);
+            Say(Autopilot.AutopilotPlain.KeepsUntilSkill(step.Item.Name, skill, (int)asks.Base, held));
+            Log(string.Create(CultureInfo.InvariantCulture, $"wear: {step.Item} waits in the pack: base {skill} {held} is under the {asks.Base} it asks to be wielded"));
+            (_waitsForSkill, _read) = (true, string.Create(CultureInfo.InvariantCulture, $"worn=waits base={held}/{asks.Base}"));
+            yield break;
         }
 
         var guard = _quest.Compiled ? GuardOrderWear(step, copyGuid) : null;
@@ -2432,7 +2444,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private IEnumerable<ActionHandle?> KeepsUntilLore()
     {
-        if (_quest.Done.Item is not { Wcid: { } wcid } item || WornWcid(wcid) || InPack(wcid).FirstOrDefault() is not (var guid and not 0))
+        if (_waitsForSkill || _quest.Done.Item is not { Wcid: { } wcid } item || WornWcid(wcid) || InPack(wcid).FirstOrDefault() is not (var guid and not 0))
         {
             yield break;
         }

@@ -36,6 +36,37 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(runs ? 0 : 1, w.Lines.Count(l => l.StartsWith($"autopilot quest: key={key}: skipped: {QuestCatalog.NoUseToken}: ", StringComparison.Ordinal)));
     }
 
+    /// <summary>The sword's roll is lost in the first run of its errand: nothing is set aside, and he starts it again by himself at his next way home.</summary>
+    [Fact]
+    public void The_swords_errand_whose_roll_was_lost_starts_again()
+    {
+        const string Key = "atlan-sword", Fail = "combine:" + RecipeOutcomes.FailedRoll;
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
+        var (w, hands) = AfterHisFirstJourney();
+        var timers = w.Quests = new QuestTimers("Hazzard");
+        var station = w.Factory.Script!;
+        var calls = 0;
+        w.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.Quest)
+            {
+                return station(spec);
+            }
+
+            return ++calls > 1
+                ? LadderErrandTests.Completes(spec, errand, timers)
+                : new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => LadderErrandTests.Fields(spec, done: false, Fail)) { Failure = Fail + ": both bars are gone" };
+        };
+        var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = false });
+        autopilot.TrophyQuests = [errand];
+
+        w.Run(autopilot, _ => timers.Get(Key) is not null, 40000, _ => hands.Pump());
+
+        Assert.Equal(2, calls);
+        Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: ", StringComparison.Ordinal) && l.Contains("the roll was lost", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("set aside for one bu", StringComparison.Ordinal));
+    }
+
     /// <summary>On his ground with a trophy due: the trip is the one a recall makes possible, and the line names the command that takes him home.</summary>
     [Fact]
     public void A_trophy_due_on_his_ground_goes_in_from_home_and_the_line_names_the_lifestone_command()

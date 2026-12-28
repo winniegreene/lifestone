@@ -164,11 +164,11 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
     // ------------------------------------------------------------------------------------------------ the autopilot over the scripted ACE
 
-    private static string Fields(StationSpec spec, bool done, string fail) =>
+    internal static string Fields(StationSpec spec, bool done, string fail) =>
         $"key={spec.Arguments[JourneyPlans.QuestArgument]} from={spec.Arguments[JourneyPlans.FromArgument]} steps={(done ? 1 : 0)}/1 done={(done ? "yes" : "no")} xp=+{(done ? 100 : 0)} reward_line={(done ? 100 : 0)} timer={(done ? "saved" : "none")} ok={(done ? "yes" : "no")} fail={fail}";
 
     /// <summary>A station that ends well and records the completion, as the real one does through <see cref="JourneyContext.CompleteQuest"/>; <paramref name="also"/> is what the errand did to the world.</summary>
-    private static ScriptedRun Completes(StationSpec spec, Quest quest, QuestTimers timers, Action? also = null) => new(
+    internal static ScriptedRun Completes(StationSpec spec, Quest quest, QuestTimers timers, Action? also = null) => new(
         spec.Name,
         _ =>
         {

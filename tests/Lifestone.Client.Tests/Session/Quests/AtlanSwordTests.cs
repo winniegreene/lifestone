@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 
@@ -16,7 +17,7 @@ namespace Lifestone.Client.Tests.Session.Quests;
 /// </summary>
 public sealed class AtlanSwordTests
 {
-    private const uint Mote = 6353, Bar = 6329, QualityIngot = 6331, Dross = 6330, Glyph = 19409, Infused = 6345, Sword = 46088, Stone = 6320, StonedSword = 46094;
+    private const uint Mote = 6353, Sliver = 6355, Nugget = 6354, Bar = 6329, QualityIngot = 6331, Dross = 6330, Glyph = 19409, Infused = 6345, Sword = 46088, Stone = 6320, StonedSword = 46094;
 
     /// <summary>The two recipes that differ from the wand's: source, target, result and the one line both branches say.</summary>
     public static TheoryData<int, uint, uint, uint, string> Recipes => new()
@@ -104,5 +105,107 @@ public sealed class AtlanSwordTests
             Assert.Equal(fail is null ? home.Place.Cell >> 16 : 0x90D0u, rig.R.H.State.Self.Position!.Value.CellId >> 16);
             Assert.Equal(fail is not null, rig.Lines("quest: key=test-sword").Any(l => l.Contains("fail=recall:not-known", StringComparison.Ordinal)));
         }
+    }
+
+    /// <summary>
+    /// The last combine's roll lost: both bars are gone and the dross is in his pack. The run stops by name, which keeps the errand callable (<c>AutopilotSwordsmanTests</c>), and the chain starts again at its first step with the whole
+    /// hunt open.
+    /// </summary>
+    [Fact]
+    public void A_lost_roll_goes_back_to_the_hunt()
+    {
+        var rig = new QuestRig();
+        var state = rig.R.H.State;
+        state.Policy = Policies.Swordsman();
+        rig.PackItem(0x80000701, Bar, "Pyreal Bar");
+        rig.PackItem(0x80000702, Bar, "Pyreal Bar");
+        rig.OnRecipe = (source, target) =>
+        {
+            rig.Removed(target);
+            rig.Removed(source);
+            rig.PackItem(0x80000703, Dross, "Pyreal Ingot");
+            rig.System("You combine the two bars into an ingot.");
+            rig.R.UseDone();
+        };
+        int Held(uint wcid) => GearInventory.CountOf(state, [], wcid);
+        var roll = Recipe(Bar);
+        Assert.Equal(roll.Index, QuestResume.From(File, Held).Step);
+
+        var (_, status) = rig.Run(new QuestRun(rig.Context(), Only(roll, new QuestThing(QualityIngot, "Quality Pyreal Ingot")), JourneyPlans.FromHome, null));
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains("fail=combine:failed-roll", Assert.Single(rig.Lines("quest: key=test-sword from=")), StringComparison.Ordinal);
+        Assert.True(AutopilotScenario.RecipeRollLost("combine:failed-roll"));
+        Assert.Equal((0, 1), (Held(Bar), Held(Dross)));
+        Assert.Equal(0, QuestResume.From(File, Held).Step);
+        var open = HuntStockRule.OpenHunt(File, Held)!.Value;
+        Assert.Equal((QuestStepKind.HuntUntil, 16, 0), (open.Step.Kind, open.Step.Count, open.Held));
+    }
+
+    /// <summary>Cut short anywhere, his chain starts again where the wand's does for the same things held, the glyph and what is made of it being his own.</summary>
+    [Fact]
+    public void A_cut_chain_starts_again_where_the_wands_does()
+    {
+        const uint Home = 0xA9B4, WandGlyph = 19410, WandInfused = 46141, BareWand = 46122, StonedWand = 46128;
+        Dictionary<uint, uint> hers = new() { [Glyph] = WandGlyph, [Infused] = WandInfused, [Sword] = BareWand, [StonedSword] = StonedWand };
+        foreach (var (held, step) in new ((uint Wcid, int Count)[], int)[]
+        {
+            ([], 0),
+            ([(Mote, 15)], 0),
+            ([(Mote, 16)], 6), // at home: the recall after the hunt is passed
+            ([(Mote, 2), (Sliver, 2), (Nugget, 1), (Bar, 1)], 7), // 18 motes' worth in the chain's own forms
+            ([(Bar, 2)], 9),
+            ([(QualityIngot, 1)], 10),
+            ([(QualityIngot, 1), (Glyph, 1)], 19),
+            ([(Infused, 1)], 20),
+            ([(Sword, 1)], 22), // at home: the recall down from the roof is passed
+            ([(Stone, 1)], 0), // from the stone's own errand: no forging is skipped
+            ([(Sword, 1), (Stone, 1)], 24),
+            ([(StonedSword, 1)], 25),
+        })
+        {
+            var his = QuestResume.From(File, w => held.Where(i => i.Wcid == w).Sum(i => i.Count), Home);
+            var her = QuestResume.From(Wand, w => held.Where(i => hers.GetValueOrDefault(i.Wcid, i.Wcid) == w).Sum(i => i.Count), Home);
+            Assert.True(his.Step == step && her.Step == step && his.WalkFirst == her.WalkFirst, $"{string.Join(", ", held)}: {his} and hers {her}");
+        }
+    }
+
+    /// <summary>
+    /// The last two steps: the stone in the sword, then the sword in his hand. Made before his base Heavy Weapons is 325 it stays in his pack: the errand is done, no wield is sent and the player reads why. At 325 it goes into his hand
+    /// in the dirk's place, and his shield stays on.
+    /// </summary>
+    [Theory]
+    [InlineData(323, "worn=waits base=323/325", "Academy Dirk + Round Shield")]
+    [InlineData(325, "worn=yes", "Minor Smoldering Atlan Sword + Round Shield")]
+    public void The_made_sword_goes_into_his_hand_or_waits_in_his_pack_until_his_skill_is_there(int heavyWeapons, string read, string inHand)
+    {
+        const string Waits = "Keeping the Minor Smoldering Atlan Sword in her pack for now: it asks for 325 Heavy Weapons before any buff, and she has 323. She takes it in hand once she gets there.";
+        var rig = new QuestRig();
+        rig.R.H.State.Policy = Policies.Swordsman();
+        rig.R.H.Describe(SwordsmanSheet.At(60, (uint)heavyWeapons));
+        var hands = new HandsServer(rig.R);
+        hands.Wear(HandItem.AcademyDirk);
+        hands.Wear(HandItem.RoundShield);
+        var bare = hands.Give(HandItem.MadeAtlanSword with { Name = "Atlan Sword", Wcid = Sword });
+        rig.PackItem(0x80000E01, Stone, "Minor Smoldering Stone");
+        rig.OnRecipe = (source, target) =>
+        {
+            Assert.Equal((0x80000E01u, bare), (source, target));
+            hands.Lose(bare);
+            hands.Give(HandItem.MadeAtlanSword);
+            rig.System("The gem slips into the weapon altering its properties.");
+            rig.R.UseDone();
+        };
+
+        var quest = QuestRig.Quest("test-sword", File.Done, null, [.. File.Steps.TakeLast(2).Select((s, i) => s with { Index = i })]) with { Ladder = File.Ladder };
+        var (run, status) = rig.Run(new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, null), pump: hands.Pump);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.Failure);
+        Assert.Contains(rig.Lines("quest_step: n=1 kind=wear"), l => l.Contains(read, StringComparison.Ordinal));
+        Assert.Equal(inHand, hands.Hands);
+        Assert.Equal(heavyWeapons >= 325, hands.Ops.Contains("wield:Minor Smoldering Atlan Sword"));
+        Assert.Equal(heavyWeapons >= 325 ? null : Waits, ((IStationSays)run).Said?.Text);
+        Assert.Null(AutopilotPlain.Jargon(Waits));
+        Assert.Equal("Keeping the Minor Smoldering Atlan Sword in his pack for now: it asks for 325 Heavy Weapons before any buff, and he has 323. He takes it in hand once he gets there.", HisWords.Of(Waits));
     }
 }

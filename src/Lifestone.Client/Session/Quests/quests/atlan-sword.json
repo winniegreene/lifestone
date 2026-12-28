@@ -172,7 +172,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "weenie 46094: ValidLocations MeleeWeapon; its wield rule is weenie_properties_int types 158 to 160: 2 RawSkill, 44 Heavy Weapons, 325, the ladder's wield. Made before the skill is there it waits in the pack, kept (Mage.RoleHands.Keeps), and goes into the hand at the step the skill gets there",
+      "source": "weenie 46094: ValidLocations MeleeWeapon; its wield rule is weenie_properties_int types 158 to 160: 2 RawSkill, 44 Heavy Weapons, 325, the ladder's wield. Made before the skill is there it waits in the pack, where no sale takes it (ResupplyRun.QuestItemWcids), and his hands take it once the skill is there (Mage.RoleHands)",
       "todo": null
     }
   ],
@@ -188,7 +188,7 @@
   "sources": [
     "the chain: atlan-wand.json with another glyph (19409 for 19410), recipe 806 for 6027, the ingot 6345 for 46141, the bare sword 46088 for the wand 46122 and recipe 6066 for 6068",
     "giver, timer_seconds, level: none, as the wand's",
-    "ladder: from 60, before 126, once, the wand's band: Alchemy's 6 credits are free from 26 on (docs/hazzard.md, 'What his credits buy'), and the level-up spend has the base skill at 60 (WieldSpendTests). wield: SELECT type, value FROM weenie_properties_int WHERE object_Id = 46094 AND type IN (158, 159, 160): 2 RawSkill, 44 Heavy Weapons, 325",
+    "ladder: from 60, before 126, once, the wand's band: his build has 28 skill credits free at 60, of which Alchemy costs 6 (docs/hazzard.md, 'What his credits buy'); and with this errand ahead the level-up spend has base Heavy Weapons at 325 by 60 (WieldSpendTests). wield: SELECT type, value FROM weenie_properties_int WHERE object_Id = 46094 AND type IN (158, 159, 160): 2 RawSkill, 44 Heavy Weapons, 325",
     "46094 is bonded and attuned (weenie_properties_int 33 and 114): no death takes it and no one else can have it; the bare 46088 is bonded alone"
   ],
   "ladder": {

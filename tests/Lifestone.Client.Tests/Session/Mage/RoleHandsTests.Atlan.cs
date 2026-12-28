@@ -7,6 +7,7 @@ using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -59,5 +60,37 @@ public sealed partial class RoleHandsTests
 
         Assert.Null(SwingHunt.Of(w.State, ground, MoteHunt, 0, out _));
         Assert.Null(SwingHunt.Of(w.State, ground, MoteHunt with { Carriers = null }, 16, out _));
+    }
+
+    /// <summary>
+    /// Made before his base Heavy Weapons is 325, the Minor Smoldering Atlan Sword lies in his pack: no choice of his hands takes it, and no sale does. The points that bring him there put it in his hand between two fights, for it fells
+    /// the guards of his ground faster than what he holds.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_made_sword_waits_in_his_pack_and_goes_into_his_hand_when_his_skill_gets_there()
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.At(60)); // base Heavy Weapons 323
+        w.Hands.Wear(Broad("Broad Sword", 0x3));
+        w.Hands.Wear(HandItem.RoundShield);
+        w.Reads(w.Hands.Give(HandItem.MadeAtlanSword));
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        var ground = GroundCatalog.Get("tusker-barracks");
+        WeaponWorth.For(w.State).On(ground, dats, SkillTableData.Load(dats));
+
+        var made = w.State.Objects.All.Single(o => o.Weenie.WeenieClassId == HandItem.MadeAtlanSword.Wcid);
+        Assert.Null(RoleHands.BetterInPack(w.State));
+        Assert.Contains("'Minor Smoldering Atlan Sword'", RoleHands.Pick(w.State, new Dictionary<uint, string>()).WeaponWhy, StringComparison.Ordinal);
+        Assert.Equal("Broad Sword + Round Shield", w.Hands.Hands);
+        Assert.Equal("quest-item", Lifestone.Client.Session.Quartermaster.SaleVerdict.Of(made.Guid, made, false, Lifestone.Client.Session.Quartermaster.SaleContext.For(w.State, ground, null, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>())).Rule);
+
+        var skill = w.State.Self.Qualities.Skills[FighterTemplate.HeavyWeapons];
+        w.R.Raw(AceWireWriters.PrivateUpdateSkill(1, new AceSkill(skill.Id, (ushort)(skill.Ranks + 1), skill.AdvancementClass, 0, skill.Init)));
+        Assert.Null(RoleHands.BetterInPack(w.State));
+        w.R.Raw(AceWireWriters.PrivateUpdateSkill(2, new AceSkill(skill.Id, (ushort)(skill.Ranks + 2), skill.AdvancementClass, 0, skill.Init)));
+        Assert.Equal(made.Guid, RoleHands.BetterInPack(w.State)?.Guid);
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal("Minor Smoldering Atlan Sword + Round Shield", w.Hands.Hands);
     }
 }

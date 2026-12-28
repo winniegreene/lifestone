@@ -886,6 +886,14 @@ public static partial class AutopilotPlain
     public static string KeepsUntilLore(string item, int need, int lore) =>
         string.Create(CultureInfo.InvariantCulture, $"Keeping {item} in her pack for now: its magic needs Arcane Lore {need}, and hers is {lore}. She puts it on once her lore gets there.");
 
+    /// <summary>A quest's weapon is made before she may wield it: it waits in the pack. Both figures are of the skill without buffs, which is what the weapon asks.</summary>
+    /// <param name="item">The item's name.</param>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="need">The skill it asks.</param>
+    /// <param name="held">Hers now.</param>
+    public static string KeepsUntilSkill(string item, string skill, int need, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"Keeping the {item} in her pack for now: it asks for {need} {skill} before any buff, and she has {held}. She takes it in hand once she gets there.");
+
     /// <summary>A quest's chest holds a piece that would make her pack too heavy: she leaves it.</summary>
     /// <param name="item">The piece's name.</param>
     /// <param name="chest">The chest's name.</param>

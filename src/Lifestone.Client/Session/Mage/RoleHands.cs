@@ -99,6 +99,19 @@ public static class RoleHands
     /// <param name="state">The read model.</param>
     internal static string? NoWeaponWhy(GameState state) => Missing(state).Weapon is { } weapon ? $"{NoWeaponHeld}: the hands hold {Names(state)}, and '{weapon}' lies in a pack" : null;
 
+    /// <summary>
+    /// The base of the skill <paramref name="asks"/> names while a role that swings has less of it than a thing of its hands needs, or null when it may wield it. What may not be wielded yet waits in the pack, and the hands take it by
+    /// their own choice once the skill is there (<see cref="BetterInPack"/>). A caster's hands have no such wait.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="asks">The wield rule of a thing a quest makes.</param>
+    internal static int? ShortOf(GameState state, Quests.QuestWield asks)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(asks);
+        return state.Policy.Role.Attack == RoleAttack.Swing && asks.Skill > 0 && new HandsSkills(state.Self.Qualities).Base(asks.Skill) is { } held && held < asks.Base ? held : null;
+    }
+
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
     /// <param name="state">The read model.</param>
     public static string Names(GameState state)
