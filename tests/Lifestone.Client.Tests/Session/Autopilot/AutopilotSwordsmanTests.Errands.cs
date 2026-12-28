@@ -91,6 +91,24 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
     }
 
+    /// <summary>A weapon is kept for the hunt of an errand still ahead of him too: what he finds before the errand's first level is what he hunts with then. One whose last level is behind him keeps none.</summary>
+    [Theory]
+    [InlineData(5, 10, true)]
+    [InlineData(-3, 0, false)]
+    public void A_hunt_ahead_of_him_counts_for_what_he_keeps(int from, int before, bool counts)
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var state = w.Trip.Vendor.State;
+        var level = state.Self.Qualities.Level;
+        var hunt = QuestCatalog.Get("atlan-sword").Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
+        var errand = LadderErrandTests.Errand(from: level + from, before: level + before, key: "atlan-sword") with { Steps = [hunt] };
+
+        _ = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(level, state.Self.Qualities.Level);
+        Assert.Equal(counts, Lifestone.Client.Session.Fighter.WeaponWorth.For(state).Quarry.Any(q => q.Name == "Nubilous Golem"));
+    }
+
     private const string AnotherErrand = "nen-ai-pet-drudge";
 
     // the errands he starts from home before his next fight, and what the story says of the ones he puts off: the one given, and one with no fight in it that is due after it

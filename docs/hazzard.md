@@ -765,8 +765,8 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   of his experience the skill and its attributes had so far (`WeaponWorth.PointsAhead`). Of two such swords the better one
   stays and the other is sold.
 - **The sword an errand's hunt needs stays too** (`RoleHands.ForHunts`): of those he may wield, the one that fells the
-  creature with the hunt's item soonest. It is taken off a corpse for that, and kept, while an errand of his level that he
-  runs by himself still hunts, however little it does on the ground he is on.
+  creature with the hunt's item soonest. It is taken off a corpse for that, and kept, while an errand of his level, or of a
+  level still ahead of him, that he runs by himself still hunts, however little it does on the ground he is on.
 - **It goes into his hand between two fights,** on a hunt and on a quest's walk alike (`WeaponExchange`): at the corpse he
   took it from or at the next one, and before a quest's next fight, but only with nothing attacking him. Who comes
   meanwhile waits until the hand is filled, for in the middle of the exchange he would fight with bare hands. What a step
