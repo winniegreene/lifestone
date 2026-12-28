@@ -252,6 +252,7 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         Assert.Equal([(1, 0, nameof(SwingEnd.Killed))], Runs(rig));
     }
 
+    /// <summary>The way to it goes round no creature that an earlier fight left standing: two behind a closed door shut the plan before the door was reached (the Shoushi Grotto, 0x01F70148).</summary>
     [Theory]
     [InlineData(Host.Trip)]
     [InlineData(Host.Quest)]
@@ -262,8 +263,10 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
             Slave(r, First, 0, east: Off(host));
             r.AttacksPlayer(First);
             r.Follows(First, "the far end");
+            r.Session.State.Objects.WalkAwareness.KeepClearOf([First]);
         });
         Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 60), rig.Tail(60));
+        Assert.Equal(0, rig.Session.State.Objects.WalkAwareness.KeptClear);
         Assert.True(SwingReach.Read(rig.Session, First).InReach, rig.Tail(20));
         Assert.Equal("Attacked by a Tusker Slave: walking up to it, to swing at it.", Told(rig));
         Assert.All(new[] { true, false }, walksUp => Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.StopsToFight("Olthoi Eviscerator", walksUp))));
@@ -272,6 +275,7 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
 
         Assert.Equal(1, rig.Kills);
         Assert.Contains(rig.Road.Requests, WalksUp);
+        Assert.All(rig.Road.Requests.Where(WalksUp), r => Assert.Equal(First, r.Beside));
     }
 
     /// <summary>It goes off, slower than he runs. He does not stop at the edge of his reach, where it is gone again before he stands, and the place he walks to keeps up with it.</summary>

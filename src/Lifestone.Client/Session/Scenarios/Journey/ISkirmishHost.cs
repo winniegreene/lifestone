@@ -196,6 +196,9 @@ internal sealed class LineStepResult
     /// <summary>A usable Harm spell can answer a blocked lane without waiting for it to clear.</summary>
     public bool CanHarm { get; init; }
 
+    /// <summary>The creature the walk leads to, or 0 (<see cref="TravelRequest.Beside"/>).</summary>
+    public uint Beside { get; init; }
+
     /// <summary>Why the walk did not arrive, or null when it did.</summary>
     public string? Failure { get; set; }
 }

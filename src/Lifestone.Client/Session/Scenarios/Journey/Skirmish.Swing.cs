@@ -282,7 +282,8 @@ internal sealed partial class Skirmish
         {
             Tell(guid, name, walksUp: true);
             var (began, lookAt, stop) = (S.Clock.Now, S.Clock.Now + SwingLookSeconds, false);
-            var result = new LineStepResult();
+            var result = new LineStepResult { Beside = guid };
+            S.State.Objects.WalkAwareness.ClearKeptClear(); // the creatures an earlier fight left are walls to a plan: those behind a closed door would keep him from the door
             foreach (var h in host.StepForLine(spot!.Value, $"to swing at '{name}' 0x{guid:X8} ({reach.Why})", LineStepSeconds, result, Arrived))
             {
                 yield return h;
