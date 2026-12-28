@@ -1,3 +1,5 @@
+using Lifestone.Client.Session.Scenarios;
+
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>The player's sentences for the body-recovery rule (<see cref="BodyRecovery"/>).</summary>
@@ -47,6 +49,7 @@ public static partial class AutopilotPlain
             BodyTryEnd.Aborted when tripAbort is not null && tripAbort.StartsWith("trip-over", StringComparison.Ordinal) => "the trip took too long",
             BodyTryEnd.Aborted when tripAbort is not null && tripAbort.StartsWith("open-refused", StringComparison.Ordinal) => "it would not open",
             BodyTryEnd.Aborted when tripAbort is "gate-shut" or "approach" or "cell-unsafe" => "the way there is too dangerous for her now",
+            BodyTryEnd.Aborted when tripAbort is DeathLegVerdict.TripAbortRoundShort => $"{KojiName}'s buffs would not last for what waits there",
             BodyTryEnd.Aborted when tripAbort is "corpse-off-route" or "no-runner" => "she has no way there",
             _ => "the trip kept failing",
         };
