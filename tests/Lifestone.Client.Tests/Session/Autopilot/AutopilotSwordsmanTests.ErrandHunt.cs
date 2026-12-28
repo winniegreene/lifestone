@@ -69,14 +69,21 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(AutopilotState.Trip, autopilot.State);
     }
 
-    /// <summary>With no round to be had he hunts for no errand: he would meet its creatures on his own lines alone.</summary>
+    /// <summary>With no round to be had he hunts for no errand: he would meet its creatures on his own lines alone. So it is with the hunt of a quest's hold, which no step names.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void An_errands_hunt_waits_while_the_bot_gives_no_round(bool answers)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void An_errands_hunt_waits_while_the_bot_gives_no_round(bool answers, bool hold)
     {
         var (w, hands) = AfterHisFirstJourney();
         var hunts = HuntsForAnErrand(w);
+        if (hold)
+        {
+            hunts = hunts with { Steps = LadderErrandTests.Errand().Steps, Hunt = new QuestHunt(0x0163, HoldBeforeStep: 0, IdleSeconds: 300, "the test's own record") };
+        }
+
         var script = w.Factory.Script!;
         w.Factory.Script = spec => spec.Kind != StationKinds.BuffBot || answers ? script(spec) : new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "fail=absent") { Failure = "buff-bot: absent" };
         LandHisRound(w, seconds: 600); // some of the last one still stands
