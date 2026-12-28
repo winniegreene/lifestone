@@ -78,5 +78,9 @@ public static partial class AutopilotPlain
             : $"{them} {(count == 1 ? "is" : "has")} one she could not beat with full health and stamina either: leaving it alone.";
     }
 
+    /// <summary>A pull of more than the ground was picked for.</summary>
+    public static string MoreThanSheCameFor(string creature, int count, int most) =>
+        string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it is more than the {most} at once she came here for: leaving it alone.");
+
     private static string Upper(string word) => char.ToUpperInvariant(word[0]) + word[1..];
 }

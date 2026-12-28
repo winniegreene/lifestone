@@ -1684,7 +1684,7 @@ usable recall permit a return without the walk. The rating uses the route's stra
 distance hints for every trip. `DenAccessDatTests` checks the outdoor legs and portal range
 on the terrain. It does not test the creatures along the road.
 
-`GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
+`GroundPickRule` takes the better of a stationary spot and a walking tour at the measured pace (`SpotHer.LivePace`) with a
 modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
 admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting
 cycle contributes actual combat XP divided by elapsed time including travel, restocking and recovery. The latest
@@ -2323,11 +2323,18 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
 sends him to no ground he needs it for:
 
 - **In town** a line with less left than the re-buff margin (`rebuff_margin_seconds`, 300) is no part of the sheet a
-  hunt is picked by. His pass at home lays his own line under it first: the server keeps both, and the stronger one
-  counts.
+  hunt is picked by. A run that asks no buff bot (`buff_bot = off`) has nobody to renew it before he is home again, so
+  there it has to last a whole cycle (`BuffOptions.OneBuffCycleSeconds`, 2700 s). His pass at home lays his own line
+  under it first: the server keeps both, and the stronger one counts.
 - **In his ground** it counts until the margin at which a fight recasts without a lull (`--buff-hard-margin-s`, 30).
   Then he is rated again, with nothing else changed, and he leaves while the rest of the round still stands.
-- **A line of his own** counts to its end, since his pass renews it. A war mage's sheet counts every line that stands.
+- **A line of his own** counts past its end when his mana renews it (`HerSheetLive.LineMargins`). In town that is asked
+  of every one that ends within the hunt (`BuffOptions.OneBuffCycleSeconds`, 2700 s), in his ground within the same 30 s.
+  They are renewed as they end, the first to end first: each has the mana he holds now and what comes back until then
+  (`ManaAtOne` and his regeneration), never more than his pool, less what those before it took. A line the pool is short
+  for is no part of the sheet. What his pass casts besides is not set against them, because one that has run out goes
+  before the lines he lacks: such a cast puts it off by no more than its price takes to come back.
+- A war mage's sheet counts every line that stands.
 
 ### His swing at a kind
 
@@ -2391,19 +2398,58 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 
 `RatedSpotHer.Swung` fills the ranking's record (section 6):
 
-- **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m). The way there is walked, and it is
-  part of the kill's price: a pause of 2.22 s, then 6.53/10.84 of his run speed, as measured on a tour's walks
-  (`SpotPace.MeasuredLive`). Those walks were Qwinnie's.
-- **Every figure of mana is his stamina.** It comes back twice as fast while he rests in peace as in a fight.
+- **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m).
+- **Who comes to him costs him no walk.** That is who notices him where he stands and who is called by one that does, of
+  them all with a way to his room (`SpotRanking`, `Comes`). The way to any other is part of the kill's price: a pause of
+  0.65 s, then three quarters of his run speed. The legs of his round are walked at the same pace, and 2.85 s go by where
+  he stands at each kill. All three were measured of him in the Tusker Lodge and the Tusker Cave
+  (`SpotPace.MeasuredSwinging`, which has the counts); a mage has her own (`SpotPace.MeasuredLive`).
+- **His standing is the same for every ground** (`TODO(dungeon-fit-pace-derived)`), and it goes with what his `[Loot]` line
+  keeps of a corpse. At the Redoubt he keeps 1.6 to 1.7 pieces in place of 0.3 to 0.4, and the rating has 13 to 30 percent
+  too many kills ([hazzard.md](hazzard.md), "Where he climbs").
+- **What it misses of an hour in the Cave at 32** (run `h19-own`), in seconds a kill: his walks are 2.6 in the rating and
+  were 2.05, for he drops one when a creature comes into a clear line; his rests are 0.3 and were 0.9, for the rating counts the
+  attacks of one creature at a time on his stamina and more were on him.
+- **Every figure of mana is his stamina.** It comes back six times as fast while he rests as in a fight: he rests lying down
+  (`RestPolicy.NoCaster`), at 3 of `GetStanceMod` to a combat stance's 0.5.
 - **His health** comes back by his kits, or by his own regeneration when he carries none.
 - **A pull finds him between two rests,** so it starts midway between his rest's lines: 52.5 % of his stamina, and 72.5 %
   of his health with something to heal with or 62.5 % without (`SheetSwing.AtPull`).
 - **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
-- **His round of a dungeon** is tried from his twelve best spots, and the best round is kept (`SpotHer.TourStarts`). It
+- **His round of a dungeon** is tried from his 24 best spots, and the best round is kept (`SpotHer.TourStarts`). It
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
-  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. A mage's
+  at 12 the Tusker Cave has 100 kills an hour from his best spot alone, and 220 from the best of 24. A mage's
   has one start.
-- **Not read:** what his kits cost, and that he runs out of them before the next stop in town.
+- **A creature is his only with its pull.** What he goes to, and what comes to him where he stands, is judged with all
+  that waking it brings, at once: the kin within its hearing, on its storey, through walls too. That is his hunt's own
+  count, taken on the map's slots with each standing at its place (`SpotRanking.Pull`, `WakeReach.PullMembers`). One
+  whose pull he does not survive is no part of his round. One that comes by itself he cannot leave alone, so a place
+  where such a one comes is no stop of his. A mage's pack is judged by the line alone (section 6).
+- **Why by the pull.** In nine of his runs in these three grounds (`h13-a` to `h23-own`), 2,201 creatures were on him at
+  once whose slot of the map is known. The pack by the line, which judges a mage, holds 33 % of them. The pack by the
+  rooms, which says who comes to him, holds 85 %. More were on him than the largest pull among them in 24 of 1,441
+  stretches of fighting.
+
+  | Ground | Of those on him, in the pack by the line | By the rooms | Stretches with more on him than the largest pull |
+  |---|---|---|---|
+  | Tusker Cave | 19 % | 86 % | 12 of 551 |
+  | Tusker Lodge | 44 % | 85 % | 8 of 755 |
+  | Tusker Abode | 47 % | 76 % | 4 of 135 |
+
+- **All of a pull stand.** What is left of a large one when some of it are dead may be one he survives. The rating does
+  not promise him that.
+- **The ways between his stops** are judged by the line, as a mage's are. By the pulls of those that come there, the
+  Abode would have 40 kills an hour on the sheet of `h13-a`, and he made 229.
+- **His hunt's limit** is the largest pull he survives on the ground (`MapTour.LargestPull`), given to it with the
+  kinds. He goes to none that is larger (`FightOptions.MostTogether`). It keeps him from nothing he was promised, since
+  both count alike. Of the smaller ones, his health and his stamina at that moment decide ([hazzard.md](hazzard.md),
+  "How he stays alive"). `fight_rated_pulls = off` in his settings file takes the rule from the rating and from the
+  hunt.
+- **Not read:** what his kits cost, and that he runs out of them before the next stop in town; the load he carries, which
+  his fight counts in a blow (`DefenceRead.LoadFactor`); and his stamina drinks. His fight counts those he holds
+  (`AutopilotVitalsGuard.StaminaNow`), as one fight may have them all. Every pack of an hour may not. At level 32, with
+  18 of them, it reads four Tusker Redeemers as won, and the rating has him die to four in 57 of 100. The rating is the
+  stricter of the two, and the largest pull he survives holds his hunt to it.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily
 (`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5. A mage's wall is read once a level.
@@ -2421,5 +2467,5 @@ bought for it. Massein's Mosswart Townsfolk (35389) may hold armour, so it has n
 | `rating-swing-gear` | The armour, the shield or the item for its Melee Defense that a build of the kind may hold. |
 | `rating-swing-unknown` | The bestiary lacks the kind's armour, health or Melee Defense. |
 | `rating-no-swing`, `rating-no-swing-sheet` | The dats hold no swing of what is in his hand, or a figure every swing reads is not known. No kind is rated. |
-| `rating-shield-behind` | Where the others of a pack stand. |
+| `rating-shield-behind` | Where the others of a pack stand. A blow from behind passes his shield. Of the plain hits on him 25 of 109 and 78 of 300 in the Tusker Cave were that large (4 points and more, where his shield leaves 1 to 3), and 34 of 233 in the Tusker Lodge. |
 | `rating-sheet-stand-in` | A saved sheet was written with another weapon or shield in his hands than the save holds. The save's are read. |

@@ -383,7 +383,7 @@ public static class OutfitScore
     }
 
     private static SpotHer SpotHerOn(HerSheet her, RatedBody body, DungeonMap map, RatingTables tables) =>
-        RatedSpotHer.Of(her, body, map.Slots.Select(s => s.Wcid).Distinct().Order(), tables.Times, tables.Paces, tables.Tables, GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
+        RatedSpotHer.Of(her, body, map.Slots.Select(s => s.Wcid).Distinct().Order(), tables.Times, tables.Paces, tables.Tables, GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }).AtLivePace();
 }
 
 /// <summary>What a gear judge does with its new verdict (<c>--outfit-score</c>, <c>--outfit-search</c>, <c>--gear-keep</c>; docs/rating.md, "An outfit's score").</summary>

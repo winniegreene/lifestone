@@ -72,8 +72,8 @@ internal static class SpotRun
             her = her with { Quests = quests }; // dungeon-fit: her portal quests as her sheet holds them now
         }
 
-        // What a kill costs her beyond its casting and recovery: one live run's measure unless the caller gives its own (--pace).
-        her = her with { Pace = options.Pace ?? SpotPace.MeasuredLive };
+        // What a kill costs her beyond its casting and recovery: the measure of one who fights as she does unless the caller gives its own (--pace).
+        her = her with { Pace = options.Pace ?? her.LivePace };
         her = her with { ReachRule = options.PackReach };
 
         // The doors (docs/dungeon-fit.md, "Doors"): her Lockpick and pick as given, her keys from her sheet, held to the packs' bar.
@@ -267,7 +267,7 @@ internal static class SpotRun
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: between kills {her.Pace.StandSecondsPerKill:0.##} s where she stands and {her.Pace.WalkPauseSeconds:0.##} s before each walk of a round; her run {(her.RunMetresPerSecond is { } run ? $"{run:0.00} m/s, {100 * her.Pace.WalkSpeedShare:0}% of it over a routed walk" : "not known: no round is worked out")}"));
         if (options.Pace is null)
         {
-            Console.WriteLine("spots: TODO(dungeon-fit-pace-derived): the seconds between kills are one live run's (Qwinnie in the Tusker Armory, SpotPace.MeasuredLive) for every dungeon and character; they are not worked out from the loot and ACE's pick-up motions (--pace=STAND,PAUSE,SHARE gives others)");
+            Console.WriteLine("spots: TODO(dungeon-fit-pace-derived): the seconds between kills are those measured live of one who fights as she does (SpotPace.MeasuredLive, SpotPace.MeasuredSwinging), the same for every dungeon; they are not worked out from the loot and ACE's pick-up motions (--pace=STAND,PAUSE,SHARE gives others)");
         }
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: {her.Character} level {her.Level}: {rows.Count} dungeons ranked, {rows.Count(r => r.Xp > 0)} with a spot that pays, {rows.Count(r => r.Xp > 0 && r.Open)} of them open to her, {failures.Count} failed, in {clock.Elapsed.TotalSeconds:F0} s"));

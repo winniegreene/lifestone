@@ -364,12 +364,17 @@ health and his stamina as they are then. The walks ask it for what stands in the
 
 - **What is too much for him now** he leaves alone and rests for ("Before a pull", below).
 - **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
+- **A pull larger than any he survives there** he leaves alone unasked, and does not rest for it. The rating counts the
+  pulls of his ground as the hunt does, and promises him none he does not survive ([rating.md](rating.md), "On a
+  ground"). On his two sheets at level 32 the largest is eight in the Tusker Cave, nine in the Tusker Lodge, and two or
+  three in the Tusker Abode (`h19-own`, `h18-own`).
 - **What attacks him** he fights back, whatever the rule says.
 - An answer stands for a second. The tour does not lead round what he leaves alone.
 - **On his way to one that has not seen him** he asks it again. Others may have come to it since, or come into sight. When
   they are too much with it, he drops the walk and chooses again.
 - The log says why he goes to a creature, and why he leaves one alone.
-- `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
+- `fight_group_rule = off` in the settings file turns the question off at the hunt's pick. `fight_rated_pulls = off`
+  turns off the limit alone, and his ground is then rated with every pull of it.
 
 `SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
 packs`, 2,000 fights each) for him as he stands at the level, with the bot's round, no heal and no more than he can
@@ -1031,10 +1036,38 @@ file). The floor of a rung is half the kills an hour he makes on its ground, wit
 them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
 since no errand of his fetches a better pair.
 
-**His kills an hour live** at the Holtburg Redoubt: 187. A double of him with no round of the bot made 38 kills in 733 s of
-fighting there (run `d06-b`, 2026-12-24, 07:59:51 to 08:12:16 UTC). He was level 6 for the first 44 s, 7 for 249 s, 8 for
-350 s and 9 for the last 90 s. A kill took 19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating
-has 172 an hour on his sheet at 8 with his own buffs alone, and 225 at 6 with the bot's round.
+**His kills an hour live,** his walks, his looting and his rests in them, beside the rating's round on the figures he
+had as each stretch began (`climb/step3-levelup.log` of the run). He was under the lines of his own pass alone, but in
+`h13-a`, where another's round stood on him. `d06-b` is a double of him.
+
+| Ground, run | Level, in his hands | Kills | An hour | The rating |
+|---|---|---|---|---|
+| the Redoubt, `d06-b` | 6 to 9, the Academy Dirk | 38 in 733 s | 187 | 210 on his sheet at 8 |
+| Tusker Lodge, `h14-own` | 26 to 30, the Flaming Cestus | 951 in 9,937 s | 344, 1.26 M | 322, 1.17 M |
+| Tusker Cave, `h16-own` | 30 to 32, the Flaming Cestus | 227 in 2,678 s | 305, 1.59 M | 310, 1.61 M |
+| Tusker Cave, `h19-own` | 32 to 34, the Flaming Cestus | 536 in 6,273 s | 308, 1.60 M | 318, 1.66 M |
+| Tusker Abode, `h13-a` | 20 to 25, the Flaming Cestus | 111 in 1,743 s | 229, 4.18 M | 205, 3.73 M on his sheet at 22; 229, 4.17 M at 25 |
+| Tusker Abode, `h18-own` | 32, the Flaming Cestus | 15 in 632 s, and he died | 85, 1.57 M | 10, 0.18 M |
+| Tusker Abode, `h21-own` | 36 and 37, the Flaming Cestus | 39 in 1,223 s, and he fell back | 115, 2.10 M | 10, 0.18 M |
+| Tusker Abode, `h23-own` | 38 and 39, the Flaming Ken | 45 in 1,387 s, and he fell back | 117, 2.13 M | 30, 0.55 M |
+
+- **His pace was measured in the Lodge's hour and the two of the Cave.** So those three test the map's walks and his
+  rests, and not how long he stands. The Abode's hours had no part in it.
+- **In the last three he made more of the Abode than he is promised there.** The rating counts the creatures whose pull
+  he survives, and no others. He took larger pulls: 7 of the 13 of `h18-own` were of more than the three he survives,
+  and 7 of the 49 of `h23-own` of more than the four. One of the three hours ended in his death, and two in a retreat.
+- **They paid him no more than the Cave.** With the way, his stops and the death in them, the three cycles gave 105
+  kills in 4,630 s, 1.49 M an hour. The cycles in the Cave gave 1.56 M in `h16-own`, 1.57 M in `h19-own`, 1.59 M in
+  `h20-own` and 1.53 M in `h21-own`.
+- **One stretch stands in no row.** In `h22-own` he made 142 kills in 2,477 s of the Cave, 206 an hour, and struck with
+  five weapons in the run, so no one sheet is his for it.
+- **The Redoubt is rated too high.** The rating has one standing for every ground, 2.85 s a kill. A kill of `d06-b` took
+  19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating has 17.1: 5.6 of swinging, his 2.85 and
+  8.7 of walks and rests.
+- **It is his looting that is missing there.** With hands that kill at one blow he made 227 kills an hour of the Redoubt from
+  level 8 to 10 (`h06-a`) and 215 from 13 to 15 (`h09-a`). The rating has 270 and 280, and 206 and 210 with the 7.7 and 8.0 s he
+  stood a kill (`At_the_Redoubt_it_is_his_standing_that_is_missing`). His `[Loot]` line keeps 1.6 to 1.7 pieces of a corpse
+  there and 0.3 to 0.4 in the Lodge and the Cave, at 2.1 to 3.1 s a piece (`TODO(dungeon-fit-pace-derived)`).
 
 **The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
 his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
@@ -1045,30 +1078,32 @@ sword is not worked out.
 
 | Level | In his hands | His ladder's ground | The rating's best |
 |---|---|---|---|
-| 5 | the dirk | the Redoubt: 221,000, 224 | the same |
-| 6 | the dirk | the Redoubt: 222,000, 225 | the same |
-| 10 | the dirk | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
-| 12 | the dirk | the Cave: 943,000, 194 | the same |
-| 20 | the dirk | the Abode: 1.05 M, 60 | the same |
-| 20 | the sword | the Abode: 2.56 M, 146 | the same |
-| 30 | the dirk | the Abode: 2.80 M, 160 | Tusker Quarters: 3.36 M, 112. That is no fifth more, so he stays |
-| 30 | the sword | the Abode: 3.13 M, 179 | Tusker Quarters: 4.18 M, 139 |
-| 40 | the dirk | the Barracks: 5.35 M, 178 | the same |
-| 40 | the sword | the Barracks: 6.20 M, 207 | the same |
-| 60 | the dirk | the Barracks: 6.22 M, 207 | Crystalline Crag: 9.75 M, 90, by the outdoor estimate, which knows no packs |
-| 60 | the sword | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the same estimate |
+| 5 | the dirk | the Redoubt: 295,000, 299 | the same |
+| 6 | the dirk | the Redoubt: 296,000, 300 | the same |
+| 10 | the dirk | the Lodge: 1.05 M, 312 | the same |
+| 12 | the dirk | the Cave: 1.07 M, 220 | the Lodge: 1.08 M, 319. That is no fifth more, so he stays |
+| 20 | the dirk | the Abode: 175,000, 10 | the Cave: 1.65 M, 330 |
+| 20 | the sword | the Abode: 3.27 M, 187 | the same |
+| 30 | the dirk | the Abode: 3.73 M, 213 | the same |
+| 30 | the sword | the Abode: 4.56 M, 260 | Tusker Quarters: 5.06 M, 168. That is no fifth more, so he stays |
+| 40 | the dirk | the Barracks: 1.80 M, 60 | Tusker Quarters: 5.06 M, 168 |
+| 40 | the sword | the Barracks: 1.80 M, 60 | the Sho Black Spawn Den: 6.79 M, 224 |
+| 60 | the dirk | the Barracks: 1.80 M, 60 | Crystalline Crag: 12.27 M, 113, by the outdoor estimate, which knows no packs |
+| 60 | the sword | the Barracks: 5.71 M, 190 | Crystalline Crag: 16.28 M, 151, by the same estimate |
 
-- **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
-  own Impenetrability II on the Round Shield and on what he wears, the dirk makes 127 kills an hour of the Abode at 20 in
-  place of 60.
+- **These are the kills of pulls he survives,** and no others. At 20 the dirk survives no pull of more than three in the
+  Abode, and the best of it for him is one place with ten kills an hour. In the Barracks he survives six together with
+  the dirk at 40 and nine with the sword, and the pulls there are of 3 to 19.
+- **The sword and its shield open the Abode at 20.** The sheets hold no line of his own pass. His own Impenetrability II
+  on the Round Shield (50 armour on its 20) makes 30 kills an hour of the dirk's 10.
 - **His first settings file keeps him to his ladder's grounds.** Its `[Grounds]` gives the rating the ladder's ground of
   each level, its alternate and the grounds of his lower levels, and every other ground by order only. The first line of a
   level is its main ground, so a lower ground stands below those of the later levels.
 - **With no buff bot he takes a ground of his lower levels.** His own lines alone do not keep him alive on his ladder's
   ground of the level, as the table below has it. When none is safe he waits in town, and after each wait the bot and his
   own pass are asked again ([rating.md](rating.md), section 11, "The start pick").
-- **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
-  front of all of them.
+- **Without his shield** he picks the same, but for the Cave in place of the Abode at 20 with the sword. Where the
+  others of a pack stand is not known, so the shield is read as in front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
   priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
   Tusker Temple in 19 of 145. No ground of his ladder holds one.
@@ -1079,11 +1114,11 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 
 | Level | With a Handy Healing Kit in the pack | With none |
 |---|---|---|
-| 15 | the Redoubt: 186,000, 189 | the same |
-| 20 | the Lodge: 463,000, 133 | the Redoubt: 199,000, 202 |
-| 30 | the Lodge: 588,000, 168 | the Lodge: 497,000, 142 |
-| 40 | the Cave: 657,000, 131 | the Lodge: 621,000, 177 |
-| 60 | the Abode: 1.05 M, 60 | the Cave: 755,000, 151 |
+| 15 | the Redoubt: 240,000, 244 | the same |
+| 20 | the Lodge: 378,000, 108 | the Redoubt: 260,000, 263 |
+| 30 | the Lodge: 704,000, 201 | the Lodge: 501,000, 143 |
+| 40 | the Lodge: 907,000, 259 | the same |
+| 60 | the Cave: 1.11 M, 222 | the same |
 
 ## Starting him
 
