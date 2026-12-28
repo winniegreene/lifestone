@@ -2,9 +2,11 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -243,6 +245,68 @@ public sealed class SecondWindTests
         Assert.True(open > 0);
     }
 
+    /// <summary>A creature gives him a blow where he is: under a roof in its own dungeon, outdoors also from the next landblock.</summary>
+    [Theory]
+    [InlineData(0x7F7F0101, 0x7F7F0250, true)]
+    [InlineData(0x7F7F0101, 0x80800001, false)] // it stands outside the portal he came in by
+    [InlineData(0x7F7F0101, 0x7F800101, false)] // the next number is another dungeon
+    [InlineData(0xA9B40019, 0xAAB50020, true)]
+    [InlineData(0xA9B40019, 0xABB40020, false)]
+    [InlineData(0xA9B40019, 0xA9B30120, false)] // in a house of the next landblock
+    [InlineData(0x7F7F0101, 0, false)] // its place is not known
+    public void Only_what_stands_where_he_is_strikes_him(uint his, uint its, bool here)
+    {
+        Assert.Equal(here, SecondWind.SamePlace(his, its));
+        if (his != 0x7F7F0101)
+        {
+            return;
+        }
+
+        var rig = new WindRig(true, [WindRig.First], met: false);
+        rig.Comes(0x80007001, 70);
+        var h = rig.P.R.H.R;
+        h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(0x80007001, 1, 2, 2, 1, cell: its, x: 60));
+        Assert.Equal(here, rig.Wind.LargestBlow(rig.P.View, rig.P.Now) > 0);
+    }
+
+    /// <summary>Of the lines that change no blow only two have his mana before the spell: the one that cuts his rests short and the one his strikes land by. They are cast before what still stands is renewed, and Focus goes last.</summary>
+    [Fact]
+    public void The_spell_waits_for_no_line_that_neither_guards_him_nor_serves_his_swings()
+    {
+        const uint ArmorSelf = 24;
+        uint First(string line) => BuffProfiles.Swordsman.LineNamed(line)!.Spells[0].Id;
+        double Owed(params uint[] known)
+        {
+            var rig = Trained(new WindRig(true, [WindRig.First, .. known]));
+            _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, new BuffOptions(), rig.P.R.H.Log).RebuffDue(rig.P.Now, 60);
+            return BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now);
+        }
+
+        Assert.Equal(0, Owed(First("Focus Self"), First("Willpower Self")));
+        Assert.All(BuffProfiles.SwordsmanFirst, line => Assert.True(Owed(First(line)) > 0, line));
+        Assert.Equal(Owed(ArmorSelf), Owed(ArmorSelf, First("Focus Self")));
+
+        var options = new BuffOptions();
+        var all = Trained(new WindRig(true, [WindRig.First, First("Focus Self"), First("Rejuvenation Self"), ArmorSelf]));
+        var cycle = BuffPasses.Reading(all.P.View, all.P.Caster.Table, options, all.P.R.H.Log);
+        static WindRig Trained(WindRig rig)
+        {
+            var creature = GearCasts.SkillOf(DatReaderWriter.Enums.MagicSchool.CreatureEnchantment);
+            rig.P.State.Self.Qualities.Skills[creature] = new SkillDesc(creature, 103, 1, SkillRules.TrainedClass, 0, 0u, 0, 0);
+            return rig;
+        }
+
+        string[] Due()
+        {
+            _ = cycle.RebuffDue(all.P.Now, options.RebuffMarginSeconds);
+            return [.. cycle.DueNames];
+        }
+
+        Assert.Equal(["Armor Self", "Rejuvenation Self", "Focus Self"], Due());
+        all.Stands(ArmorSelf, options.RebuffMarginSeconds / 2);
+        Assert.Equal(["Rejuvenation Self", "Armor Self", "Focus Self"], Due());
+    }
+
     /// <summary>The mana that a due line of his own needs is not free for the spell. The line cast, or paid for beside it, the spell goes.</summary>
     [Theory]
     [InlineData(true)]
@@ -252,7 +316,7 @@ public sealed class SecondWindTests
         const uint ArmorSelf = 24;
         var rig = new WindRig(hunt, [WindRig.First, ArmorSelf]);
         _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, new BuffOptions(), rig.P.R.H.Log).RebuffDue(rig.P.Now, 60);
-        var owed = (uint)BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now, ahead: true);
+        var owed = (uint)BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now);
         Assert.True(owed > 0);
         rig.P.Caster.SetVitals(owed + 9, 0);
         _ = rig.Run(() => false, 20);
@@ -274,17 +338,16 @@ public sealed class SecondWindTests
         var rig = new WindRig(hunt, [WindRig.First, ArmorSelf]);
         var options = new BuffOptions();
         _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, options, rig.P.R.H.Log);
-        double Owed(bool ahead) => BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now, ahead);
-        var price = Owed(ahead: false);
+        double Owed() => BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now);
+        var price = Owed();
         Assert.True(price > Soon * VitalsPolicy.ManaAtOne);
 
         rig.Stands(ArmorSelf, options.RebuffMarginSeconds + (price / VitalsPolicy.ManaAtOne) + 60);
-        Assert.Equal((0, 0), (Owed(ahead: false), Owed(ahead: true))); // all of it is back before the line comes due
+        Assert.Equal(0, Owed()); // all of it is back before the line comes due
 
         rig.Stands(ArmorSelf, options.RebuffMarginSeconds + Soon);
-        Assert.Equal(0, Owed(ahead: false));
-        Assert.Equal(price - (Soon * VitalsPolicy.ManaAtOne), Owed(ahead: true), 0.1);
-        rig.P.Caster.SetVitals((uint)Owed(ahead: true) + 9, 0);
+        Assert.Equal(price - (Soon * VitalsPolicy.ManaAtOne), Owed(), 0.1);
+        rig.P.Caster.SetVitals((uint)Owed() + 9, 0);
         _ = rig.Run(() => false, 5);
         Assert.True(rig.Rests && rig.Casts.Count == 0);
         Assert.True(rig.Lines("the spell waits: the lines of his own that are due now or soon need ") > 0);

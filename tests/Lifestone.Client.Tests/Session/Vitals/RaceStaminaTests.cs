@@ -85,6 +85,30 @@ public sealed class RaceStaminaTests
         Assert.Equal((killed, falls), (Math.Round(walk.KillSeconds, 9), Math.Round(walk.FallsAt, 9)));
     }
 
+    /// <summary>
+    /// He does not come down to the health he heals at, so no kit waits for stamina: the drink goes with his last point. 4 s of swings, 3 s for the drink, and 18 s more on the 20 his bar holds. Drunk at once it would be 20 s of swings of
+    /// the 22 he needs.
+    /// </summary>
+    [Fact]
+    public void Over_the_health_he_heals_at_a_drink_waits_for_his_last_stamina()
+    {
+        var his = new RaceStamina(4, 20, 0, new StaminaCost(22, 0, 1, 60)) { Drinks = new StaminaDrinks(1, 30, 3), Heals = new HealStock(10, 20, 2, 10) };
+        var walk = his.Walk(60, 1, 5, 0, 10, 1, 22);
+
+        Assert.Equal((Lasts, 25, Lasts), (walk.GoneAt, Math.Round(walk.KillSeconds, 9), walk.FallsAt));
+    }
+
+    [Theory] // the part of his heals that kits give, his stamina; how long he lives
+    [InlineData(1, 4, 12.5)] // a kit would take the last of it, so he lives on the 50 he has over the hit
+    [InlineData(0, 4, Lasts)] // a drink takes none
+    [InlineData(0, 1, Lasts)]
+    public void Only_a_kit_waits_for_stamina(double kits, double stamina, double lives)
+    {
+        var his = new RaceStamina(stamina, 100, 0, new StaminaCost(0, 0, 4, 60)) { Heals = new HealStock(30, 20, 2, 40) { KitShare = kits } };
+
+        Assert.Equal(lives, Math.Round(his.Walk(60, 4, 10, 0, 10, 1, 60).LiveSeconds, 3));
+    }
+
     /// <summary>One cast and 20 s of swings leave him 5.5 s with an empty bar, which he lives through at 10 a second from 80 health. A second cast in their place would leave him 25, and a largest hit takes 20.</summary>
     [Fact]
     public void It_counts_no_more_casts_than_he_needs()

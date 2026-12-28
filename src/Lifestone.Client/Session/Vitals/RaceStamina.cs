@@ -30,7 +30,11 @@ public readonly record struct StaminaDrinks(int Count, double Gift, double Secon
 /// <param name="Gift">What one use gives back, on average, the uses that fail counted.</param>
 /// <param name="Seconds">The seconds of one, in which he does not swing.</param>
 /// <param name="From">The health at which he takes to them.</param>
-public readonly record struct HealStock(double Uses, double Gift, double Seconds, double From);
+public readonly record struct HealStock(double Uses, double Gift, double Seconds, double From)
+{
+    /// <summary>The part of what they all give that the kits give, 0 to 1. A kit's heal takes stamina and a drink's takes none.</summary>
+    public double KitShare { get; init; } = 1;
+}
 
 /// <summary>Casts of Health to Stamina Self in the fight.</summary>
 /// <param name="Row">What one takes and gives.</param>
@@ -116,7 +120,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
         var (left, at, gone, live, falls) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         var (now, stock, casts) = (health, heal > 0 ? Heals : default(HealStock), 0);
         var uses = stock?.Uses ?? 0;
-        var kept = stock is { Uses: > 0 } kits ? (kits.Gift * FieldHeal.StaminaShare) + 1 : 0; // he uses none that would take the last of it (FieldHeal.Spares)
+        var kept = stock is { Uses: > 0, KitShare: > 0 } kits ? FieldHeal.StaminaKept(kits.Gift) : 0; // he uses no kit that would take the last of it
         for (var standing = count; standing > 0; standing--)
         {
             var (part, share) = ((double)standing / count, toTheEnd ? 1 : (double)standing / count); // of the attacks on him, and of the damage
@@ -152,7 +156,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
 
                 var heals = stock is not { } pack ? HealStretch.None with { Heal = heal } : left > kept ? HealStretch.Of(in pack, uses, now, loss) : HealStretch.None;
                 var least = heals.Uses > 0 ? kept : 0;
-                var drain = (struck * heals.Clock) + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heals.Heal, incoming * part) * heals.Clock * FieldHeal.StaminaShare);
+                var drain = (struck * heals.Clock) + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heals.Heal, incoming * part) * heals.Clock * FieldHeal.StaminaShare * (stock?.KitShare ?? 1));
                 var needs = kills ? killSeconds / count * rest : double.PositiveInfinity;
                 var lasts = drain > 0 ? (left - least) / drain : double.PositiveInfinity;
                 var go = Math.Min(Math.Min(needs, lasts), heals.Swings);

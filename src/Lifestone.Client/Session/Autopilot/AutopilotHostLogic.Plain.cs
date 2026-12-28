@@ -211,7 +211,7 @@ public sealed partial class AutopilotHostLogic
     internal static IReadOnlyList<string> RemedySupplies(RemedyLines remedies, long? coin, long notes)
     {
         ArgumentNullException.ThrowIfNull(remedies);
-        var lines = RemedyLines.Kinds.Select(k => AutopilotPlain.RemedyHeld(k, remedies.Amount(k), k == RemedyKind.Kit && remedies.Choice(k) is { TripUnder: > 0 } kit ? kit.Ware.Uses - (kit.Ware.Uses / 2) : 0)).ToList();
+        var lines = RemedyLines.Kinds.Select(k => AutopilotPlain.RemedyHeld(k, remedies.Amount(k), k == RemedyKind.Kit && remedies.Choice(k) is { TripUnder: > 0 } kit ? RemedyPick.KeptForFights(kit.Ware.Uses) : 0)).ToList();
         if (coin is { } cash)
         {
             lines.Add(AutopilotPlain.Pyreals(cash, notes));

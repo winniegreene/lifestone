@@ -33,6 +33,7 @@ public sealed class FirstPickGate
     private double _emptySince = double.NaN; // the first wait for want of a ground since the stops at home were last asked
     private bool _open;
     private IReadOnlyDictionary<string, IReadOnlySet<uint>>? _huntKinds;
+    private readonly Dictionary<string, (RatedGround Row, int Cycle)> _said = new(StringComparer.Ordinal);
 
     internal bool Armed => _ask is not null;
 
@@ -102,6 +103,9 @@ public sealed class FirstPickGate
     /// <summary>True while the first departure is still to be weighed.</summary>
     public bool Holding => _ask is not null && (!_open || _retryAt is not null);
 
+    /// <summary>What the last pick that named <paramref name="ground"/>, as the one it is on or as the best, said of it, with the pick's buff cycle; null when none did.</summary>
+    internal (RatedGround Row, int Cycle)? LastSaid(string ground) => _said.TryGetValue(ground, out var said) ? said : null;
+
     /// <summary>Hold a departure while the previous sheet or its allowed grounds are being replaced.</summary>
     public void Invalidate()
     {
@@ -125,6 +129,14 @@ public sealed class FirstPickGate
     public void Picked(GroundPick pick)
     {
         ArgumentNullException.ThrowIfNull(pick);
+        foreach (var row in new[] { pick.TodayRated, pick.Best })
+        {
+            if (row is not null)
+            {
+                _said[row.Key] = (row, pick.Cycle);
+            }
+        }
+
         _noCandidate = pick.Best is null;
         if (!_noCandidate)
         {

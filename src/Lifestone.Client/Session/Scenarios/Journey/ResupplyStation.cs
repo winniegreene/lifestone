@@ -965,6 +965,9 @@ public sealed partial class ResupplyRun : ShopLeg
 
     /// <summary>The focus the arrival purse did not pay, planned as a rest buy (<see cref="PlanFoci"/>), and whether the stock's plan expects a sale (<see cref="PlanStock"/>).</summary>
     private ResupplyBuy? _restFocus;
+
+    /// <summary>The caster the arrival purse did not pay, for a role that fights without one (<see cref="PlanFloor"/>): a rest buy like the focus.</summary>
+    private ResupplyBuy? _restCaster;
     private readonly HashSet<ResupplyBuy> _restFoci = new(ReferenceEqualityComparer.Instance);
     private bool _stockSaleExpected;
 
@@ -1342,6 +1345,12 @@ public sealed partial class ResupplyRun : ShopLeg
         {
             _restFoci.Add(focus);
             rest.Add(focus); // after every trip line, before every keep and scroll
+        }
+
+        if (_restCaster is { } caster && sells)
+        {
+            _restFoci.Add(caster);
+            rest.Add(caster);
         }
 
         rest.AddRange(keepRest);
@@ -2023,7 +2032,7 @@ public sealed partial class ResupplyRun : ShopLeg
     internal string? ScrollKeepReason(WorldObject item) =>
         (_scrollKeep ??= ScrollKeepRule.HookFor(() => S.State, Context.Dungeon.Key, Context.Spells, carry: false))(item)
         ?? EverySpellKeepReason(item)
-        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells);
+        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells, S.State.Policy.Role);
 
     private string? SpellNameOf(uint id) => Context.Spells.TryGetValue(id, out var info) ? info.Name : null;
 

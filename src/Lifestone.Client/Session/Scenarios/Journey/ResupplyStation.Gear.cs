@@ -964,7 +964,7 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M6 2 b: the gear floor (<see cref="GearFloor"/>) of this trip: its lines join the buy list BESIDE the kit (never <c>supplies.kit</c>), first, so the caster is paid before the stock; the charge line is the caster's mana want
-    /// (<see cref="RefillWornMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>); a missing spare that cannot be bought is the same stop's line, logged, and the trip
+    /// (<see cref="RefillWornMana"/>). False with the trip failed by name when no caster is held and none can be bought (<see cref="GearFloor.NoCaster"/>), for a role that casts in the field; a missing spare that cannot be bought is the same stop's line, logged, and the trip
     /// goes on (the autopilot's audit is the stop for it, slice e).
     /// </summary>
     private bool PlanFloor(HuntingGround ground)
@@ -1000,10 +1000,18 @@ public sealed partial class ResupplyRun
 
         if (plan.Stop is { } stop)
         {
-            if (plan.CastersAfter == 0)
+            if (plan.CastersAfter == 0 && S.State.Policy.Role.CastsInTheField)
             {
                 Fail("gear floor: " + stop);
                 return false;
+            }
+
+            if (plan.CastersAfter == 0)
+            {
+                // Without one only his own buffs wait, so it comes after what he sells, his kits and his drinks
+                _restCaster = GearFloor.CheapestCaster(ground) is { } caster ? new ResupplyBuy(new StockLine(caster.Ware.Wcid, caster.Ware.Name, 1, 1, 1), caster.Vendor, 0, 1) { Rest = true } : null;
+                Log("gear floor: " + stop + " (the trip goes on: he fights with a weapon, and what he sells may pay for it)");
+                return true;
             }
 
             Log("gear floor: STOP " + stop + " (one caster is held: the trip goes on; the audit's stop is the autopilot's)");
