@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Lifestone.Client.RetailUi.Panels;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -154,7 +155,7 @@ public sealed class QuestOfferTests
 
         var nobody = File();
         nobody["for"] = JsonNode.Parse("""{ "attack": "bolt", "skills": ["Void Magic", "Alchemy", "Two Handed Combat"], "source": "a test" }""");
-        Assert.Equal(("it asks for Void Magic and Two Handed Combat, a skill that is never trained", "it is made for a character that fights with war spells"), WhyNot(Read(nobody)));
+        Assert.Equal(("it asks for Void Magic and Two Handed Combat, skills that are never trained", "it is made for a character that fights with war spells"), WhyNot(Read(nobody)));
         var back = QuestCatalog.Parse("tusk-female.json", ErrandCompiler.Json(Read(nobody))).For!;
         Assert.Equal((RoleAttack.WarBolt, "Void Magic, Alchemy, Two Handed Combat", "a test"), (back.Attack!.Value, string.Join(", ", back.Skills.Select(id => GameExaminePanel.SkillName((int)id))), back.Source));
 
@@ -168,10 +169,41 @@ public sealed class QuestOfferTests
         Assert.Equal((null, "one of its walks stops for a heal by spell, and no spell is cast in the field"), WhyNot(lady with { Steps = [.. lady.Steps.Where(s => s.Kind != QuestStepKind.Recall)] }));
         Assert.Equal((null, null), WhyNot(lady with { Steps = [.. lady.Steps.Where(s => s.Kind != QuestStepKind.Recall && s.Traps is null)] }));
 
+        // One that stops after a dispel plate casts the buffs again where it stands; one that waits for its mana asks no spell.
+        Quest StopsOnlyTo(QuestTrapStop stop) => lady with { Steps = [.. lady.Steps.Where(s => s.Kind != QuestStepKind.Recall).Select(s => s with { Traps = s.Traps?.Where(t => t.Stop == stop).ToList() })] };
+        Assert.All(Enum.GetValues<QuestTrapStop>(), stop => Assert.Contains(StopsOnlyTo(stop).Steps, s => s.Traps is { Count: > 0 }));
+        Assert.Equal((null, "one of its walks stops to cast the buffs again, and no spell is cast in the field"), WhyNot(StopsOnlyTo(QuestTrapStop.Rebuff)));
+        Assert.Equal((null, null), WhyNot(StopsOnlyTo(QuestTrapStop.Mana)));
+
         Assert.All(new[] { MageTemplate.Alchemy, MageTemplate.Lockpick, MageTemplate.ArcaneLore }, skill => Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.True(role.MayTrain(skill))));
         Assert.False(CharacterRole.WarMage.MayTrain(MageTemplate.MeleeDefense));
         Assert.True(CharacterRole.Fighter.MayTrain(MageTemplate.MeleeDefense));
         Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.All(Enumerable.Range(1, 60).Select(id => (uint)id).Where(role.MayTrain), skill => Assert.NotEmpty(MageTemplate.SkillName(skill))));
+    }
+
+    /// <summary>
+    /// The Minor Smoldering Stone is fetched for the wand's quest alone. Who is given that quest starts the errand by the ladder's band; to who is not, it is left to an order and the villa, whichever way the run picks its quests.
+    /// </summary>
+    [Fact]
+    public void An_errand_that_only_fetches_for_a_quest_not_given_is_not_started_by_itself()
+    {
+        const string Stone = "minor-smoldering-stone";
+        const string Why = "no-use: minor-smoldering-stone only fetches the Minor Smoldering Stone, and the swordsman is given no quest that takes it (atlan-wand)";
+        var stone = QuestCatalog.Get(Stone);
+        Assert.Equal(["atlan-wand"], Keys(QuestOffer.TakersOf(stone, QuestCatalog.All)));
+        Assert.Empty(QuestOffer.TakersOf(stone with { Experience = new QuestExperience(100, QuestExperienceKind.Fixed, null, null, "a test") }, QuestCatalog.All)); // run for its own sake
+        Assert.All(QuestCatalog.All, q => Assert.Null(QuestCatalog.NoUseFor(q.Key, CharacterRole.WarMage)));
+        Assert.Equal([(Stone, Why)], QuestCatalog.All.Select(q => (q.Key, Why: QuestCatalog.NoUseFor(q.Key, CharacterRole.Fighter))).Where(q => q.Why is not null).Select(q => (q.Key, q.Why!)));
+
+        foreach (var (first, why) in new[] { (AutopilotSettingsFile.FirstClimber(), (string?)null), (AutopilotSettingsFile.FirstSwordsman(), Why) })
+        {
+            var rules = AutopilotGroundRules.Of("a test's file", first);
+            Assert.Equal(AutopilotQuestUse.Auto, rules.QuestUse(Stone, 80));
+            Assert.Equal((why, null), (rules.QuestRefusal(Stone, QuestTaker.Self, 80), rules.QuestRefusal(Stone, QuestTaker.Order, 80)));
+            var role = rules.Policy.Role;
+            Assert.Equal((why, null), (AutopilotQuestPicks.OfSelection(LadderQuestSelection.On, role).Refusal(Stone), AutopilotQuestPicks.OfSelection(LadderQuestSelection.Parse(Stone, QuestCatalog.All, out _)!, role).Refusal(Stone)));
+            Assert.Equal((why is null, why is null), (AutopilotQuestPicks.OfFile(rules, 80).Selects(stone), AutopilotQuestPicks.OfFile(rules, 80).Keeps(Stone)));
+        }
     }
 
     [Theory]

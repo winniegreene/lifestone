@@ -64,11 +64,9 @@ public sealed record WieldSheet(SkillTableFormula Formula, WieldAttribute First,
     }
 
     /// <summary>The price list of the skill's ranks.</summary>
-    /// <param name="table">The XpTable.</param>
     public IReadOnlyList<uint> SkillXpList(XpTableData table) => Class >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
 
     /// <summary>This sheet with <paramref name="ranks"/> more in each of its attributes.</summary>
-    /// <param name="ranks">The ranks.</param>
     public WieldSheet Raised(int ranks) => this with
     {
         First = Formula.Attribute1Multiplier > 0 ? First with { Ranks = First.Ranks + ranks } : First,

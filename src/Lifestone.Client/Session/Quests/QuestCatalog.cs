@@ -82,17 +82,42 @@ public static class QuestCatalog
     /// <summary>The token that begins <see cref="WhyNotFor"/>.</summary>
     public const string NotOfferedToken = "not-offered";
 
+    /// <summary>
+    /// Why a character of <paramref name="role"/> does not start its quest <paramref name="key"/> by itself, or null: the quest only fetches what others take (<see cref="QuestOffer.TakersOf"/>), and the character is given none of
+    /// those. An order and the villa still run it.
+    /// </summary>
+    public static string? NoUseFor(string key, CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return ListOf(role).NoUse.GetValueOrDefault(key);
+    }
+
+    /// <summary>The token that begins <see cref="NoUseFor"/>.</summary>
+    public const string NoUseToken = "no-use";
+
     private static QuestList ListOf(CharacterRole role)
     {
         ArgumentNullException.ThrowIfNull(role);
         return Lists.GetValue(role, static r => new Lazy<QuestList>(() =>
         {
             var judged = All.Select(q => (Quest: q, Why: QuestOffer.WhyNot(q, r))).ToList();
-            return new QuestList([.. judged.Where(j => j.Why is null).Select(j => j.Quest)], [.. judged.Where(j => j.Why is not null).Select(j => (j.Quest, j.Why!))]);
+            var offered = judged.Where(j => j.Why is null).Select(j => j.Quest).ToList();
+            var leftOut = judged.Where(j => j.Why is not null).Select(j => (j.Quest, Why: j.Why!)).ToList();
+            var noUse = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var quest in offered)
+            {
+                var takers = QuestOffer.TakersOf(quest, All);
+                if (takers.Count > 0 && takers.All(t => leftOut.Exists(n => n.Quest.Key == t.Key)))
+                {
+                    noUse[quest.Key] = $"{NoUseToken}: {quest.Key} only fetches the {quest.Done.Item!.Name}, and {r.Title} is given no quest that takes it ({string.Join(", ", takers.Select(t => t.Key))})";
+                }
+            }
+
+            return new QuestList(offered, leftOut, noUse);
         })).Value;
     }
 
-    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut);
+    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut, IReadOnlyDictionary<string, string> NoUse);
 
     /// <summary>The quest of <paramref name="key"/>.</summary>
     /// <param name="key">The quest's key (its file name without <c>.json</c>).</param>

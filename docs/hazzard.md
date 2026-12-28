@@ -1040,10 +1040,9 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
 | Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
 | Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
-| The Minor Smoldering Stone | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
 | The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
-| The other three Minor Stones | for the villa (`villa`, on) | any |
+| The four Minor Stones | for the villa (`villa`, on) | any |
 | Monroe's Stipend | by himself, every six days | any |
 | The Four Stones of Jojii | by an order | 1 to 20 |
 | The Blood Shreth and the Tusker Guard kill tasks | by an order | from 1 |
@@ -1054,8 +1053,13 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | The Whispering Blade, Blue Aetheria, Chasing Oswald, Sir Bellas's gem, Yellow Aetheria | by an order | from 5, 75, 90, 125 and 150 |
 | The full Academy route, a skill downgrade | by an order | any |
 
-The words are those of the `[Quests]` section in his settings file, which can say another for each. A file he already has
-keeps its words.
+The Smoldering Stone has a ladder band from 75, for the quest of the Atlan Wand. No quest of his takes the stone, so he does
+not fetch it by himself.
+
+The words are those of the `[Quests]` section in his settings file, which can say another for each. **A start keeps the file
+he has, and its words win over this table:** a quest it holds at `command` waits for an order. The launcher's line `settings
+file: kept` names what differs from the first file. Only a start that makes him again (`-Recreate`) writes the file anew, and
+it keeps the old one beside it.
 
 The five of the last row have their legs in code (`MageMilestones`, `WhisperingBlade`), and their files hold one walk. So the
 rule cannot read there what they ask. They are proved with the war mage alone and stay at `command` for him.
