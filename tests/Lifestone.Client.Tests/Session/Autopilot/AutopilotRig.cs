@@ -383,6 +383,9 @@ internal static class AutopilotRig
         /// <summary>M6 6 MB: the character's quest timers every context made shares (as the host's file-backed ones do across a hand-back), or null: each context keeps its own in memory.</summary>
         public QuestTimers? Quests { get; set; }
 
+        /// <summary>The role whose quests' places the context's routes hold (set before <see cref="Autopilot"/>), or null for the travel file's alone.</summary>
+        public CharacterRole? Role { get; set; }
+
         /// <summary>A journey context of this world (<see cref="LogisticsStationTests.Trip.Context"/>, with <see cref="Quests"/> when set), primed.</summary>
         public JourneyContext Context()
         {
@@ -396,6 +399,11 @@ internal static class AutopilotRig
             {
                 var spells = Spells ?? c.Spells;
                 c = new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = spells, Dungeon = c.Dungeon, Quests = c.Quests, Keeper = KeeperMaker?.Invoke(c) };
+            }
+
+            if (Role is { } role)
+            {
+                c = new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = c.Spells, Dungeon = c.Dungeon, Quests = c.Quests, Keeper = c.Keeper, Role = role };
             }
 
             Prime?.Invoke(c);

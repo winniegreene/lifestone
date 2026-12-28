@@ -411,7 +411,10 @@ public sealed class TravelRoutes
     /// <summary>The landblocks that only the quests' own places hold (<see cref="For"/>); none on <see cref="Default"/>.</summary>
     public IReadOnlySet<ushort> OfQuests { get; private set; } = new HashSet<ushort>();
 
-    /// <summary>The quests' own landblocks that the portals into <paramref name="landblock"/> lead through, itself among them; none when it is no such landblock.</summary>
+    /// <summary>
+    /// The quests' own landblocks that the way to <paramref name="landblock"/> leads through, itself among them: those of its place (<see cref="PlaceAt"/>), and of each place whose portals lead into one of them. None when it is no such
+    /// landblock.
+    /// </summary>
     /// <param name="landblock">The landblock.</param>
     public IReadOnlySet<ushort> OfQuestsOnTheWayTo(ushort landblock)
     {
@@ -427,6 +430,11 @@ public sealed class TravelRoutes
             foreach (var into in Edges.Where(e => e.DestCell >> 16 == block))
             {
                 next.Push((ushort)(into.Cell >> 16));
+            }
+
+            foreach (var beside in PlaceAt(block)?.Landblocks ?? [])
+            {
+                next.Push(beside); // a road between two portals: no portal leads into its middle
             }
         }
 

@@ -2,6 +2,7 @@ using System.Numerics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -79,6 +80,42 @@ public sealed partial class LadderErrandTests
         Assert.Contains($"the walk to the second key asks for {RoundAsked} s of the buff bot's round, ", Assert.Single(waits), StringComparison.Ordinal);
         Assert.Contains(why, waits[0], StringComparison.Ordinal);
         Assert.Equal(AutopilotPlain.WaitsForWalkBuffs("the quest A test errand", visits), autopilot.Story.Back(0).Text);
+    }
+
+    /// <summary>
+    /// The second key lies in the Halls of the Lost Light, behind the Carved Cave, and its own walk asks for less than the cave's. She stands outside, so the way through the cave is what the round has to last for, on a run that visits
+    /// the bot and on one that does not.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1000, false)]
+    [InlineData(true, 1800, true)]
+    [InlineData(false, 1000, false)]
+    [InlineData(false, 1800, true)]
+    public void A_walk_into_a_quests_own_dungeon_waits_for_the_round_of_the_whole_way(bool visits, int left, bool called)
+    {
+        var steps = TwoKeys().Steps;
+        var keys = TwoKeys() with
+        {
+            Steps =
+            [
+                steps[0] with { Place = new QuestPlace(0x018F0158, Vector3.Zero, "the cave"), RoundSeconds = 1700 }, steps[1],
+                steps[2] with { Place = new QuestPlace(0x01CE011E, Vector3.Zero, "the halls"), RoundSeconds = 500 }, steps[3],
+            ],
+        };
+        QuestTimers? timers = null;
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, false, spec => CompletesOwn(spec, timers!, keys), timers = new QuestTimers("Winnie"), x => x.Role = CharacterRole.Fighter,
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, BuffBot = visits });
+        autopilot.TrophyQuests = [];
+        w.Run(autopilot, x => x.State == AutopilotState.Fight && x.CurrentRun is IStoppableFight, 20000);
+        autopilot.TrophyQuests = [keys];
+        w.Trip.Own("Worn Small Key", FirstKey, 0x4000, 0);
+        RoundOnHer(w, left);
+        autopilot.ErrandCycleFreshForTest();
+        var before = w.Lines.Count();
+        var now = autopilot.LadderErrandNowForTest("Cycle", log: true);
+
+        Assert.Equal((called ? KeyA : null, null), (now.Call, now.Refusal));
+        Assert.Equal(called ? 0 : 1, w.Lines.Skip(before).Count(l => l.StartsWith($"autopilot quest: key={KeyA}: not called now: the walk to the second key asks for 1700 s of the buff bot's round, ", StringComparison.Ordinal)));
     }
 
     /// <summary>

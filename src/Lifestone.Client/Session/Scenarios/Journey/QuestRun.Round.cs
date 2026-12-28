@@ -7,7 +7,7 @@ using Lifestone.Client.Session.Quests;
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
-/// A walk that asks for the buff bot's round (<see cref="QuestStep.RoundSeconds"/>; docs/session.md section 58). With less of the round left than it asks she does not set out: the errand ends by name, and a later call goes on from
+/// A walk that asks for the buff bot's round (<see cref="QuestRound"/>; docs/session.md section 58). With less of the round left than it asks she does not set out: the errand ends by name, and a later call goes on from
 /// what she holds.
 /// </summary>
 public sealed partial class QuestRun
@@ -18,7 +18,8 @@ public sealed partial class QuestRun
     /// <summary>Before the walk of <paramref name="step"/> to <paramref name="place"/>: nothing is asked of one who stands there already (the second thing from one corpse).</summary>
     private void RoundForTheWalk(QuestStep step, QuestPlace place)
     {
-        if (step.RoundSeconds is { } seconds && !(Here() is var here && here.CellId >> 16 == place.Cell >> 16 && place.Point is { } point && Vector3.Distance(here.Origin, point) <= SearchMetres))
+        var here = Here();
+        if (QuestRound.SecondsFor([_quest], Context.Routes, here.CellId, place.Cell, step.RoundSeconds) is > 0 and var seconds && !(here.CellId >> 16 == place.Cell >> 16 && place.Point is { } point && Vector3.Distance(here.Origin, point) <= SearchMetres))
         {
             RequireRound(step.What, seconds, left => AutopilotPlain.RoundTooShort(step.What, left));
         }

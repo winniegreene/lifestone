@@ -145,6 +145,48 @@ public sealed class LostLightQuestTests
         Assert.Equal($"Not going {walk.What} yet: {why}", HisWords.Of(((IStationSays)run).Said!.Value.Text));
     }
 
+    /// <summary>
+    /// With the nine keys in his pack his next walk is the Halls'. Its own seconds count from the cave's last chest: from there they are asked, and from anywhere else the way leads through the cave and asks for the cave's longest walk.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1000, false)]
+    [InlineData(false, 1810, true)] // a little over the cave's 1,800 s, as the rig's clock runs before the walk
+    [InlineData(true, 1000, true)]
+    [InlineData(true, 400, false)]
+    public void The_walk_to_the_halls_asks_from_outside_for_the_round_of_the_whole_way(bool inTheCave, int round, bool goes)
+    {
+        const int keys = 9;
+        var rig = Rig(Fetches[inTheCave ? keys - 1 : 0].Go.Place!, held: keys);
+        RoundOnHim(rig, round);
+        var run = Start(rig);
+        bool SetsOut() => rig.Lines("go: by the Town Network to The Halls of the Lost Light: hops ").Count > 0;
+        var status = StepUntil(rig, run, SetsOut);
+
+        Assert.True(goes == SetsOut(), run.Failure);
+        if (!goes)
+        {
+            Assert.Equal(ScenarioStatus.Failed, status);
+            Assert.StartsWith($"{Fetches[keys].Go.Index}:go: {QuestRun.RoundShort}: ", run.Failure, StringComparison.Ordinal);
+            Assert.EndsWith($" asks for {Fetches[inTheCave ? keys : 6].Go.RoundSeconds}", run.Failure, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>From home every quest place behind Zaikhal, the road to the cave among them, asks for the round of the cave's first walk, and the crypt at Rithwic with its road for its own. The other towns' places ask for none.</summary>
+    [Fact]
+    public void From_home_each_place_on_the_way_to_the_halls_asks_for_the_whole_ways_round()
+    {
+        var routes = TravelRoutes.For(CharacterRole.Fighter);
+        Assert.Contains((ushort)0x808A, routes.OfQuests);
+        Assert.All(routes.OfQuests, block => Assert.Equal(
+            routes.PlaceAt(block)!.Key switch
+            {
+                "zaikhal" or "carved-cave" or "halls-of-the-lost-light" => Fetches[6].Go.RoundSeconds,
+                "rithwic" or "lost-light-rithwic" => Fetches[5].Go.RoundSeconds,
+                _ => 0,
+            },
+            QuestRound.SecondsFor([Quest], routes, routes.StartLifestone.Cell, (uint)block << 16)));
+    }
+
     /// <summary>With the things of the fetches before one in his pack, his first walk is to that one's place, wherever the quest stopped.</summary>
     [Theory]
     [MemberData(nameof(EachFetch))]

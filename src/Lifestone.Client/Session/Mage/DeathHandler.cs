@@ -1729,12 +1729,12 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private CorpseQuestWalk? QuestWalkTo(IGameSessionView session, uint cell)
     {
-        if (_travel is not JourneyTravel { Context: { } context } || context.Routes.OfQuestsOnTheWayTo((ushort)(cell >> 16)) is not { Count: > 0 } way)
+        if (_travel is not JourneyTravel { Context: { } context } || !context.Routes.OfQuests.Contains((ushort)(cell >> 16)))
         {
             return null;
         }
 
-        var asked = QuestCatalog.For(session.State.Policy.Role).SelectMany(q => q.Steps).Where(s => s.Kind == QuestStepKind.Go && s.Place is { } place && way.Contains((ushort)(place.Cell >> 16))).Max(s => s.RoundSeconds) ?? 0;
+        var asked = QuestRound.SecondsFor(QuestCatalog.For(session.State.Policy.Role), context.Routes, session.State.Self.Position?.CellId ?? 0, cell);
         return new(asked, BuffBotRule.SecondsLeft(BuffBotWire.ForRecipient(context.Facts.BuffBotProfile, session.State.Self.Name), session.State.Self.Qualities, session.Clock.Now));
     }
 

@@ -121,7 +121,7 @@ public sealed partial class AutopilotScenario
     private readonly HashSet<string> _roundWaitTold = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Why <paramref name="quest"/> is not called now although it is due: a walk it still has to make asks for more of the buff bot's round than stands on her (<see cref="QuestStep.RoundSeconds"/>). On a run that visits him that is the
+    /// Why <paramref name="quest"/> is not called now although it is due: a walk it still has to make asks for more of the buff bot's round from here than stands on her (<see cref="QuestRound"/>). On a run that visits him that is the
     /// next walk, as a later visit renews the round for the later ones; on a run that does not, any of them. Null when it lasts, or no round is asked for. Read again at every pick, so her next visit to him frees it.
     /// </summary>
     /// <param name="quest">The errand's quest.</param>
@@ -133,9 +133,10 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        int Asked(QuestStep walk) => walk.Place is { } place ? QuestRound.SecondsFor([quest], _context.Routes, session.State.Self.Position?.CellId ?? 0, place.Cell, walk.RoundSeconds) : walk.RoundSeconds ?? 0;
         var visits = BuffBotApplies();
         var walks = quest.WalksLeft(w => GearInventory.CountOf(session.State, _huntScratch, w));
-        if ((visits ? walks.FirstOrDefault() : walks.MaxBy(w => w.RoundSeconds ?? 0)) is not { RoundSeconds: { } seconds } walk)
+        if ((visits ? walks.FirstOrDefault() : walks.MaxBy(Asked)) is not { } walk || Asked(walk) is not (> 0 and var seconds))
         {
             return null;
         }

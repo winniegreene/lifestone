@@ -16,13 +16,15 @@ public sealed partial class DeathHandlerTests
 {
     /// <summary>
     /// He dies in a dungeon of the Lost Light quest, which is on no ground: his body is fetched by the quest's portals while Koji's round lasts as long as the quest asks for its walks on that way, and else left by that name. The way to the
-    /// Halls leads through the Carved Cave, so it asks for the cave's. The first town dungeon asks for none.
+    /// Halls leads through the Carved Cave, so it asks for the cave's, and so does the road from Zaikhal to the cave. The first town dungeon asks for none.
     /// </summary>
     [Theory]
     [InlineData(0x01CE011E, 50f, -45f, -18f, 3300, "halls-of-the-lost-light")]
     [InlineData(0x01CE011E, 50f, -45f, -18f, 1500, null)]
     [InlineData(0x018F0177, 73.5f, -22f, -12f, 3300, "carved-cave")]
     [InlineData(0x018F0177, 73.5f, -22f, -12f, 1500, null)]
+    [InlineData(0x808A0001, 12f, 12f, 0f, 3300, "zaikhal")]
+    [InlineData(0x808A0001, 12f, 12f, 0f, 1500, null)]
     [InlineData(0x01F601FA, 87.3f, -58f, -6f, 0, "lost-light-holtburg")]
     public void His_body_in_a_quests_own_place_is_fetched_while_the_round_lasts(uint cell, float x, float y, float z, int round, string? place)
     {
