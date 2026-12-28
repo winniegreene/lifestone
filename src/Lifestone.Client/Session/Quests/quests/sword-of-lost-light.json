@@ -1,0 +1,2282 @@
+{
+  "key": "sword-of-lost-light",
+  "name": "The Sword of Lost Light (seven keys and the Guardian of the Halls of the Lost Light)",
+  "giver": null,
+  "start": {
+    "cell": "0xA9B40019",
+    "point": [
+      84.0,
+      7.7,
+      94.0
+    ],
+    "name": "Holtburg's lifestone point"
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "to the Swamp Rat of the Holtburg Dungeon",
+      "place": {
+        "cell": "0x01F601FA",
+        "point": [
+          87.3041,
+          -60.5093,
+          -5.98792
+        ],
+        "name": "the Swamp Rat's place in the Holtburg Dungeon"
+      },
+      "target": {
+        "wcid": 1405,
+        "name": "Swamp Rat"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701F6053 (weenie_Class_Id 1405): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Small Key from the Swamp Rat",
+      "place": null,
+      "target": {
+        "wcid": 1405,
+        "name": "Swamp Rat"
+      },
+      "item": {
+        "wcid": 1421,
+        "name": "Worn Small Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 480,
+      "source": "weenie_properties_create_list row 55712: object_Id 1405, weenie_Class_Id 1421, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701F609C, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Drudge Slave of the Yaraq Tunnels",
+      "place": {
+        "cell": "0x01FB019F",
+        "point": [
+          112.755,
+          -67.298,
+          -11.996
+        ],
+        "name": "the Drudge Slave's place in the Yaraq Tunnels"
+      },
+      "target": {
+        "wcid": 1410,
+        "name": "Drudge Slave"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701FB02E (weenie_Class_Id 1410): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Strange Key from the Drudge Slave",
+      "place": null,
+      "target": {
+        "wcid": 1410,
+        "name": "Drudge Slave"
+      },
+      "item": {
+        "wcid": 1426,
+        "name": "Worn Strange Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 360,
+      "source": "weenie_properties_create_list row 43342: object_Id 1410, weenie_Class_Id 1426, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701FB04A, weenie 7924) has delay 300 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Drudge Slave of the Yanshi Tunnel",
+      "place": {
+        "cell": "0x01D00100",
+        "point": [
+          2.796,
+          -42.134,
+          0.004
+        ],
+        "name": "the Drudge Slave's place in the Yanshi Tunnel"
+      },
+      "target": {
+        "wcid": 1409,
+        "name": "Drudge Slave"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701D0000 (weenie_Class_Id 1409): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Plain Key from the Drudge Slave",
+      "place": null,
+      "target": {
+        "wcid": 1409,
+        "name": "Drudge Slave"
+      },
+      "item": {
+        "wcid": 1425,
+        "name": "Worn Plain Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 360,
+      "source": "weenie_properties_create_list row 43341: object_Id 1409, weenie_Class_Id 1425, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701D0011, weenie 7924) has delay 300 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Drudge Slave of the Shoushi Grotto",
+      "place": {
+        "cell": "0x01F701E7",
+        "point": [
+          92.01,
+          -110,
+          -5.996
+        ],
+        "name": "the Drudge Slave's place in the Shoushi Grotto"
+      },
+      "target": {
+        "wcid": 1408,
+        "name": "Drudge Slave"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701F7064 (weenie_Class_Id 1408): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Old Key from the Drudge Slave",
+      "place": null,
+      "target": {
+        "wcid": 1408,
+        "name": "Drudge Slave"
+      },
+      "item": {
+        "wcid": 1424,
+        "name": "Worn Old Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 360,
+      "source": "weenie_properties_create_list row 43340: object_Id 1408, weenie_Class_Id 1424, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701F706A, weenie 7924) has delay 300 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Drudge Slave of the Dungeon Manor",
+      "place": {
+        "cell": "0x01E80106",
+        "point": [
+          83.997,
+          -28.957,
+          -29.996
+        ],
+        "name": "the Drudge Slave's place in the Dungeon Manor"
+      },
+      "target": {
+        "wcid": 1407,
+        "name": "Drudge Slave"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701E8003 (weenie_Class_Id 1407): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Rusty Key from the Drudge Slave",
+      "place": null,
+      "target": {
+        "wcid": 1407,
+        "name": "Drudge Slave"
+      },
+      "item": {
+        "wcid": 1423,
+        "name": "Worn Rusty Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 360,
+      "source": "weenie_properties_create_list row 43339: object_Id 1407, weenie_Class_Id 1423, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701E801C, weenie 7924) has delay 300 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Desert Rat of the Rithwic Crypt",
+      "place": {
+        "cell": "0x01CD0112",
+        "point": [
+          50,
+          -30,
+          -5.988
+        ],
+        "name": "the Desert Rat's place in the Rithwic Crypt"
+      },
+      "target": {
+        "wcid": 1406,
+        "name": "Desert Rat"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701CD00A (weenie_Class_Id 1406): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Worn Odd Key from the Desert Rat",
+      "place": null,
+      "target": {
+        "wcid": 1406,
+        "name": "Desert Rat"
+      },
+      "item": {
+        "wcid": 1422,
+        "name": "Worn Odd Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 240,
+      "source": "weenie_properties_create_list row 55713: object_Id 1406, weenie_Class_Id 1422, destination_Type 1 (Contain), shade 0: created in every corpse of it (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CD037, weenie 7923) has delay 180 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Chest that holds the first key of the Carved Cave",
+      "place": {
+        "cell": "0x018F0158",
+        "point": [
+          120.533,
+          -123.405,
+          -18
+        ],
+        "name": "the Chest in the Carved Cave"
+      },
+      "target": {
+        "wcid": 2613,
+        "name": "Chest"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x7018F02C (weenie_Class_Id 2613): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Carved Key from the Chest",
+      "place": null,
+      "target": {
+        "wcid": 2613,
+        "name": "Chest"
+      },
+      "item": {
+        "wcid": 2617,
+        "name": "Carved Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "weenie_properties_generator row 79: object_Id 2613, weenie_Class_Id 2617, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Chest behind the doors of the Carved Key",
+      "place": {
+        "cell": "0x018F0177",
+        "point": [
+          73.576,
+          -20.24,
+          -12
+        ],
+        "name": "the Chest in the Carved Cave"
+      },
+      "target": {
+        "wcid": 2614,
+        "name": "Chest"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x7018F02F (weenie_Class_Id 2614): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Small Carved Key from the Chest",
+      "place": null,
+      "target": {
+        "wcid": 2614,
+        "name": "Chest"
+      },
+      "item": {
+        "wcid": 2618,
+        "name": "Small Carved Key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "weenie_properties_generator row 80: object_Id 2614, weenie_Class_Id 2618, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Oak Chest behind the door of the Small Carved Key",
+      "place": {
+        "cell": "0x018F0107",
+        "point": [
+          30.765,
+          -54.056,
+          -30
+        ],
+        "name": "the Oak Chest in the Carved Cave"
+      },
+      "target": {
+        "wcid": 3609,
+        "name": "Oak Chest"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x7018F009 (weenie_Class_Id 3609): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the A silvery, mysterious key from the Oak Chest",
+      "place": null,
+      "target": {
+        "wcid": 3609,
+        "name": "Oak Chest"
+      },
+      "item": {
+        "wcid": 3610,
+        "name": "A silvery, mysterious key"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "weenie_properties_generator row 81: object_Id 3609, weenie_Class_Id 3610, probability -1, where_Create 8 (Contain): always in it, made again 60 s after it was taken (weenie_properties_float type 41); no LockCode: the chest is not locked",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Guardian of the Lost Light in the Halls of the Lost Light",
+      "place": {
+        "cell": "0x01CE011E",
+        "point": [
+          50.029,
+          -41.67,
+          -17.993
+        ],
+        "name": "the Guardian of the Lost Light's place in the Halls of the Lost Light"
+      },
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Sword of Lost Light from the Guardian of the Lost Light",
+      "place": null,
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": {
+        "wcid": 24598,
+        "name": "Sword of Lost Light"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 480,
+      "source": "weenie_properties_create_list row 60100: object_Id 1404, weenie_Class_Id 24598, destination_Type 10 (WieldTreasure), shade 1: he always wields it, and it goes to his corpse (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CE061, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Guardian of the Lost Light again, for his shield",
+      "place": {
+        "cell": "0x01CE011E",
+        "point": [
+          50.029,
+          -41.67,
+          -17.993
+        ],
+        "name": "the Guardian of the Lost Light's place in the Halls of the Lost Light"
+      },
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "landblock_instance guid 0x701CE009 (weenie_Class_Id 1404): cell and origin",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Superior Shield from the Guardian of the Lost Light",
+      "place": null,
+      "target": {
+        "wcid": 1404,
+        "name": "Guardian of the Lost Light"
+      },
+      "item": {
+        "wcid": 1457,
+        "name": "Superior Shield"
+      },
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "respawn_seconds": 480,
+      "source": "weenie_properties_create_list row 60101: object_Id 1404, weenie_Class_Id 1457, destination_Type 10 (WieldTreasure), shade 1: he always wields it, and it goes to his corpse (ACE Creature.GenerateTreasure, Creature_Death.cs); respawn_seconds: its generator (landblock_instance_link, parent 0x701CE061, weenie 4219) has delay 420 (weenie_properties_generator) and looks again every 60 s (weenie_properties_float type 41)",
+      "todo": null
+    }
+  ],
+  "done": {
+    "stamp": null,
+    "reply": null,
+    "item": {
+      "wcid": 24598,
+      "name": "Sword of Lost Light"
+    }
+  },
+  "timer_seconds": 72000,
+  "ladder": {
+    "from_level": 28,
+    "before_level": 60,
+    "once": true
+  },
+  "for": {
+    "attack": "swing",
+    "skills": [
+      "Heavy Weapons"
+    ],
+    "source": "weenie_properties_int of 24598: type 48 (WeaponSkill) 44, Heavy Weapons; 1457 is a shield, which a caster's hands do not hold"
+  },
+  "locked_doors": [
+    {
+      "door": {
+        "wcid": 1291,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x7018F04A",
+          "cell": "0x018F01ED",
+          "point": [
+            85.25,
+            -140,
+            -6
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1291 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1291 type 3 (Locked): true; weenie_properties_string of 1291 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1296,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x7018F020",
+          "cell": "0x018F014C",
+          "point": [
+            105.25,
+            -120,
+            -18
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        },
+        {
+          "guid": "0x7018F021",
+          "cell": "0x018F014D",
+          "point": [
+            110,
+            -115.25,
+            -18
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1296 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1296 type 3 (Locked): true; weenie_properties_string of 1296 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1297,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x7018F05A",
+          "cell": "0x018F021A",
+          "point": [
+            140,
+            -124.75,
+            -6
+          ],
+          "facing": [
+            0,
+            1
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1297 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1297 type 3 (Locked): true; weenie_properties_string of 1297 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1300,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x7018F056",
+          "cell": "0x018F0217",
+          "point": [
+            140,
+            -114.75,
+            -6
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1300 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1300 type 3 (Locked): true; weenie_properties_string of 1300 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 2615,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 2617,
+        "name": "Carved Key"
+      },
+      "at": [
+        {
+          "guid": "0x7018F03F",
+          "cell": "0x018F01B2",
+          "point": [
+            30,
+            -64.75,
+            -6
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        },
+        {
+          "guid": "0x7018F040",
+          "cell": "0x018F01B4",
+          "point": [
+            34.75,
+            -60,
+            -6
+          ],
+          "facing": [
+            0.707107,
+            -0.707107
+          ]
+        },
+        {
+          "guid": "0x7018F047",
+          "cell": "0x018F01E0",
+          "point": [
+            80,
+            -124.75,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 2615 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 2615 type 3 (Locked): true; weenie_properties_string of 2615 type 12 (LockCode): keycarvedcave, the KeyCode (type 13) of 2617"
+    },
+    {
+      "door": {
+        "wcid": 2616,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 2618,
+        "name": "Small Carved Key"
+      },
+      "at": [
+        {
+          "guid": "0x7018F05E",
+          "cell": "0x018F0229",
+          "point": [
+            20,
+            -15.25,
+            0
+          ],
+          "facing": [
+            -1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 2616 in 0x018F: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 2616 type 3 (Locked): true; weenie_properties_string of 2616 type 12 (LockCode): keycarvedroom, the KeyCode (type 13) of 2618"
+    },
+    {
+      "door": {
+        "wcid": 1289,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701CD017",
+          "cell": "0x01CD0122",
+          "point": [
+            5.25,
+            -10,
+            0
+          ],
+          "facing": [
+            0.707107,
+            -0.707107
+          ]
+        },
+        {
+          "guid": "0x701CD02D",
+          "cell": "0x01CD0159",
+          "point": [
+            65.25,
+            -10,
+            0
+          ],
+          "facing": [
+            0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1289 in 0x01CD: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1289 type 3 (Locked): true; weenie_properties_string of 1289 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1290,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701CD010",
+          "cell": "0x01CD0119",
+          "point": [
+            50,
+            -45.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1290 in 0x01CD: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1290 type 3 (Locked): true; weenie_properties_string of 1290 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1411,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1421,
+        "name": "Worn Small Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE043",
+          "cell": "0x01CE0193",
+          "point": [
+            20,
+            -55.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE04A",
+          "cell": "0x01CE01A1",
+          "point": [
+            40,
+            -65.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE060",
+          "cell": "0x01CE01D3",
+          "point": [
+            65.25,
+            -30,
+            0
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1411 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1411 type 3 (Locked): true; weenie_properties_string of 1411 type 12 (LockCode): lostlightholtburg, the KeyCode (type 13) of 1421"
+    },
+    {
+      "door": {
+        "wcid": 1412,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1422,
+        "name": "Worn Odd Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE01F",
+          "cell": "0x01CE014F",
+          "point": [
+            10,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE026",
+          "cell": "0x01CE0159",
+          "point": [
+            20,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE02D",
+          "cell": "0x01CE0168",
+          "point": [
+            40,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE032",
+          "cell": "0x01CE0176",
+          "point": [
+            60,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE039",
+          "cell": "0x01CE0182",
+          "point": [
+            80,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE03E",
+          "cell": "0x01CE0188",
+          "point": [
+            90,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1412 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1412 type 3 (Locked): true; weenie_properties_string of 1412 type 12 (LockCode): lostlightrithwic, the KeyCode (type 13) of 1422"
+    },
+    {
+      "door": {
+        "wcid": 1413,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1423,
+        "name": "Worn Rusty Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE033",
+          "cell": "0x01CE0177",
+          "point": [
+            60,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE03A",
+          "cell": "0x01CE0183",
+          "point": [
+            80,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE03D",
+          "cell": "0x01CE0187",
+          "point": [
+            90,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE05A",
+          "cell": "0x01CE01C4",
+          "point": [
+            40,
+            -25.25,
+            0
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1413 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1413 type 3 (Locked): true; weenie_properties_string of 1413 type 12 (LockCode): lostlightsamsur, the KeyCode (type 13) of 1423"
+    },
+    {
+      "door": {
+        "wcid": 1414,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1424,
+        "name": "Worn Old Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE020",
+          "cell": "0x01CE0150",
+          "point": [
+            10,
+            -105.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE025",
+          "cell": "0x01CE0158",
+          "point": [
+            20,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE02C",
+          "cell": "0x01CE0167",
+          "point": [
+            40,
+            -95.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE04F",
+          "cell": "0x01CE01A7",
+          "point": [
+            60,
+            -65.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE054",
+          "cell": "0x01CE01B3",
+          "point": [
+            80,
+            -55.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1414 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1414 type 3 (Locked): true; weenie_properties_string of 1414 type 12 (LockCode): lostlightshoushi, the KeyCode (type 13) of 1424"
+    },
+    {
+      "door": {
+        "wcid": 1415,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1425,
+        "name": "Worn Plain Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE044",
+          "cell": "0x01CE0194",
+          "point": [
+            20,
+            -65.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE049",
+          "cell": "0x01CE01A0",
+          "point": [
+            40,
+            -55.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE04E",
+          "cell": "0x01CE01A6",
+          "point": [
+            60,
+            -55.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701CE055",
+          "cell": "0x01CE01B4",
+          "point": [
+            80,
+            -65.25,
+            -6
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1415 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1415 type 3 (Locked): true; weenie_properties_string of 1415 type 12 (LockCode): lostlightyanshi, the KeyCode (type 13) of 1425"
+    },
+    {
+      "door": {
+        "wcid": 1416,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 1426,
+        "name": "Worn Strange Key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE058",
+          "cell": "0x01CE01BE",
+          "point": [
+            34.75,
+            -30,
+            0
+          ],
+          "facing": [
+            -0.707107,
+            0.707107
+          ]
+        },
+        {
+          "guid": "0x701CE05E",
+          "cell": "0x01CE01CD",
+          "point": [
+            60,
+            -25.25,
+            0
+          ],
+          "facing": [
+            -1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1416 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1416 type 3 (Locked): true; weenie_properties_string of 1416 type 12 (LockCode): lostlightyaraq, the KeyCode (type 13) of 1426"
+    },
+    {
+      "door": {
+        "wcid": 3611,
+        "name": "Door"
+      },
+      "key": {
+        "wcid": 3610,
+        "name": "A silvery, mysterious key"
+      },
+      "at": [
+        {
+          "guid": "0x701CE012",
+          "cell": "0x01CE0128",
+          "point": [
+            50,
+            -88,
+            -18
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 3611 in 0x01CE: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 3611 type 3 (Locked): true; weenie_properties_string of 3611 type 12 (LockCode): keyseventhkey, the KeyCode (type 13) of 3610"
+    },
+    {
+      "door": {
+        "wcid": 1296,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701D0007",
+          "cell": "0x01D00108",
+          "point": [
+            10,
+            -34.75,
+            0
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        },
+        {
+          "guid": "0x701D000E",
+          "cell": "0x01D00116",
+          "point": [
+            20,
+            -65.25,
+            0
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701D001C",
+          "cell": "0x01D00133",
+          "point": [
+            64.75,
+            -30,
+            0
+          ],
+          "facing": [
+            0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1296 in 0x01D0: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1296 type 3 (Locked): true; weenie_properties_string of 1296 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1298,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701D0006",
+          "cell": "0x01D00107",
+          "point": [
+            10,
+            -25.25,
+            0
+          ],
+          "facing": [
+            -1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1298 in 0x01D0: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1298 type 3 (Locked): true; weenie_properties_string of 1298 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1290,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701E800D",
+          "cell": "0x01E80135",
+          "point": [
+            45.25,
+            -80,
+            -12
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1290 in 0x01E8: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1290 type 3 (Locked): true; weenie_properties_string of 1290 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1296,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701E801B",
+          "cell": "0x01E80156",
+          "point": [
+            90,
+            -75.25,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701E8035",
+          "cell": "0x01E801B0",
+          "point": [
+            95.25,
+            -80,
+            0
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1296 in 0x01E8: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1296 type 3 (Locked): true; weenie_properties_string of 1296 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1290,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701F6049",
+          "cell": "0x01F601C0",
+          "point": [
+            30,
+            -75.25,
+            -6
+          ],
+          "facing": [
+            -1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701F604A",
+          "cell": "0x01F601C1",
+          "point": [
+            25.25,
+            -80,
+            -6
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        },
+        {
+          "guid": "0x701F604E",
+          "cell": "0x01F601DF",
+          "point": [
+            70,
+            -34.75,
+            -6
+          ],
+          "facing": [
+            -0.99983,
+            -0.018434
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1290 in 0x01F6: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1290 type 3 (Locked): true; weenie_properties_string of 1290 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1298,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701F6006",
+          "cell": "0x01F60127",
+          "point": [
+            110,
+            -175.25,
+            -18
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1298 in 0x01F6: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1298 type 3 (Locked): true; weenie_properties_string of 1298 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1297,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701F701A",
+          "cell": "0x01F7013C",
+          "point": [
+            65.25,
+            -20,
+            -30
+          ],
+          "facing": [
+            -0.707107,
+            -0.707107
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1297 in 0x01F7: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1297 type 3 (Locked): true; weenie_properties_string of 1297 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1296,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701FB024",
+          "cell": "0x01FB0183",
+          "point": [
+            89.99,
+            -75.15,
+            -12
+          ],
+          "facing": [
+            1,
+            0
+          ]
+        },
+        {
+          "guid": "0x701FB03D",
+          "cell": "0x01FB01DF",
+          "point": [
+            60,
+            -95.25,
+            -6
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1296 in 0x01FB: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1296 type 3 (Locked): true; weenie_properties_string of 1296 type 12 (LockCode): masterkey, no key of the quest"
+    },
+    {
+      "door": {
+        "wcid": 1297,
+        "name": "Door"
+      },
+      "key": null,
+      "at": [
+        {
+          "guid": "0x701FB00A",
+          "cell": "0x01FB0142",
+          "point": [
+            50.01,
+            -64.85,
+            -12
+          ],
+          "facing": [
+            0,
+            -1
+          ]
+        }
+      ],
+      "source": "landblock_instance rows of weenie_Class_Id 1297 in 0x01FB: guid, cell, origin and facing (angles_W, angles_Z); weenie_properties_bool of 1297 type 3 (Locked): true; weenie_properties_string of 1297 type 12 (LockCode): masterkey, no key of the quest"
+    }
+  ],
+  "travel": {
+    "places": [
+      {
+        "key": "holtburg",
+        "name": "Holtburg",
+        "landblocks": [
+          "0xA9B4",
+          "0xA8B5"
+        ],
+        "source": "0xA8B5: landblock_instance guid 0x7A8B5000 (weenie 1125, holtburg-dungeon): cell; weenie_properties_position object_Id 1093 position_Type 2 (holtburg-dungeon-out): destination; 0xA9B4: the travel file's holtburg"
+      },
+      {
+        "key": "yaraq",
+        "name": "Yaraq",
+        "landblocks": [
+          "0x7D64",
+          "0x7D63",
+          "0x7D62",
+          "0x7D61",
+          "0x7D60"
+        ],
+        "source": "0x7D60: landblock_instance guid 0x77D60000 (weenie 1126, yaraq-tunnels): cell; weenie_properties_position object_Id 1101 position_Type 2 (yaraq-tunnels-out): destination; 0x7D64: the travel file's yaraq; 0x7D61 to 0x7D63: the way between them"
+      },
+      {
+        "key": "yanshi",
+        "name": "Yanshi",
+        "landblocks": [
+          "0xB46F",
+          "0xB470"
+        ],
+        "source": ""
+      },
+      {
+        "key": "shoushi",
+        "name": "Shoushi",
+        "landblocks": [
+          "0xDA55",
+          "0xDA54"
+        ],
+        "source": "0xDA54: landblock_instance guid 0x7DA54000 (weenie 1124, shoushi-grotto): cell; weenie_properties_position object_Id 1096 position_Type 2: destination; 0xDA55: the travel file's shoushi"
+      },
+      {
+        "key": "samsur",
+        "name": "Samsur",
+        "landblocks": [
+          "0x977B"
+        ],
+        "source": ""
+      },
+      {
+        "key": "rithwic",
+        "name": "Rithwic",
+        "landblocks": [
+          "0xC98C"
+        ],
+        "source": ""
+      },
+      {
+        "key": "zaikhal",
+        "name": "Zaikhal",
+        "landblocks": [
+          "0x8090"
+        ],
+        "source": ""
+      },
+      {
+        "key": "lost-light-holtburg",
+        "name": "The Holtburg Dungeon",
+        "landblocks": [
+          "0x01F6"
+        ],
+        "source": "0x01F6: weenie_properties_position object_Id 1125 position_Type 2 (holtburg-dungeon): destination"
+      },
+      {
+        "key": "lost-light-yaraq",
+        "name": "The Yaraq Tunnels",
+        "landblocks": [
+          "0x01FB"
+        ],
+        "source": "0x01FB: weenie_properties_position object_Id 1126 position_Type 2 (yaraq-tunnels): destination"
+      },
+      {
+        "key": "lost-light-yanshi",
+        "name": "The Yanshi Tunnel",
+        "landblocks": [
+          "0x01D0"
+        ],
+        "source": "0x01D0: weenie_properties_position object_Id 1398 position_Type 2 (yanshi-tunnel): destination"
+      },
+      {
+        "key": "lost-light-shoushi",
+        "name": "The Shoushi Grotto",
+        "landblocks": [
+          "0x01F7"
+        ],
+        "source": "0x01F7: weenie_properties_position object_Id 1124 position_Type 2 (shoushi-grotto): destination"
+      },
+      {
+        "key": "lost-light-samsur",
+        "name": "The Dungeon Manor",
+        "landblocks": [
+          "0x01E8"
+        ],
+        "source": "0x01E8: weenie_properties_position object_Id 1123 position_Type 2 (dungeon-manor): destination"
+      },
+      {
+        "key": "lost-light-rithwic",
+        "name": "The Rithwic Crypt",
+        "landblocks": [
+          "0x01CD"
+        ],
+        "source": "0x01CD: weenie_properties_position object_Id 1432 position_Type 2 (rithwic-crypt): destination"
+      },
+      {
+        "key": "carved-cave",
+        "name": "The Carved Cave",
+        "landblocks": [
+          "0x018F"
+        ],
+        "source": "0x018F: weenie_properties_position object_Id 3630 position_Type 2 (carved-cave): destination"
+      },
+      {
+        "key": "halls-of-the-lost-light",
+        "name": "The Halls of the Lost Light",
+        "landblocks": [
+          "0x01CE"
+        ],
+        "source": "0x01CE: weenie_properties_position object_Id 1430 position_Type 2 (halls-of-the-lost-light): destination"
+      }
+    ],
+    "edges": [
+      {
+        "key": "network-to-yanshi",
+        "name": "Town Network: Yanshi",
+        "from": "town-network",
+        "to": "yanshi",
+        "wcid": 42847,
+        "guid": "0x700070A4",
+        "cell": "0x0007017F",
+        "origin": {
+          "x": 129.947,
+          "y": -86.357,
+          "z": -0.063
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0xB46F001E",
+        "dest_origin": {
+          "x": 75.2,
+          "y": 124.1,
+          "z": 34.69
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x700070A4 (weenie_Class_Id 42847, Portal to Yanshi): cell, origin and facing; weenie_properties_position object_Id 42847 position_Type 2: destination; weenie_properties_int object_Id 42847 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "network-to-rithwic",
+        "name": "Town Network: Rithwic",
+        "from": "town-network",
+        "to": "rithwic",
+        "wcid": 42817,
+        "guid": "0x7000707C",
+        "cell": "0x00070162",
+        "origin": {
+          "x": 86.2406,
+          "y": -30,
+          "z": -0.063
+        },
+        "facing": {
+          "w": 0.707107,
+          "x": 0,
+          "y": 0,
+          "z": -0.707107
+        },
+        "dest_cell": "0xC98C0028",
+        "dest_origin": {
+          "x": 113.666,
+          "y": 190.259,
+          "z": 22.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7000707C (weenie_Class_Id 42817, Portal to Rithwic): cell, origin and facing; weenie_properties_position object_Id 42817 position_Type 2: destination; weenie_properties_int object_Id 42817 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "network-to-zaikhal",
+        "name": "Town Network: Zaikhal",
+        "from": "town-network",
+        "to": "zaikhal",
+        "wcid": 42831,
+        "guid": "0x70007002",
+        "cell": "0x0007010D",
+        "origin": {
+          "x": 9.939,
+          "y": -53.813,
+          "z": -0.063
+        },
+        "facing": {
+          "w": 1,
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "dest_cell": "0x80900013",
+        "dest_origin": {
+          "x": 64.863,
+          "y": 55.687,
+          "z": 124.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x70007002 (weenie_Class_Id 42831, Portal to Zaikhal): cell, origin and facing; weenie_properties_position object_Id 42831 position_Type 2: destination; weenie_properties_int object_Id 42831 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "yanshi-to-network",
+        "name": "Yanshi's Portal to Town Network",
+        "from": "yanshi",
+        "to": "town-network",
+        "wcid": 43067,
+        "guid": "0x7B470038",
+        "cell": "0xB470002B",
+        "origin": {
+          "x": 127.436,
+          "y": 51.6582,
+          "z": 42.198
+        },
+        "facing": {
+          "w": -0.661916,
+          "x": 0,
+          "y": 0,
+          "z": -0.749578
+        },
+        "dest_cell": "0x00070156",
+        "dest_origin": {
+          "x": 80,
+          "y": -70,
+          "z": 0.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 129,
+        "source": "landblock_instance guid 0x7B470038 (weenie_Class_Id 43067, Portal to Town Network): cell, origin and facing; weenie_properties_position object_Id 43067 position_Type 2: destination; weenie_properties_int object_Id 43067 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "samsur-to-network",
+        "name": "Samsur's Portal to Town Network",
+        "from": "samsur",
+        "to": "town-network",
+        "wcid": 43066,
+        "guid": "0x7977B04E",
+        "cell": "0x977B002F",
+        "origin": {
+          "x": 140.431,
+          "y": 149.259,
+          "z": 0.198001
+        },
+        "facing": {
+          "w": -0.940774,
+          "x": 0,
+          "y": 0,
+          "z": -0.339034
+        },
+        "dest_cell": "0x00070133",
+        "dest_origin": {
+          "x": 60,
+          "y": -70,
+          "z": 0.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 129,
+        "source": "landblock_instance guid 0x7977B04E (weenie_Class_Id 43066, Portal to Town Network): cell, origin and facing; weenie_properties_position object_Id 43066 position_Type 2: destination; weenie_properties_int object_Id 43066 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "rithwic-to-network",
+        "name": "Rithwic's Portal to Town Network",
+        "from": "rithwic",
+        "to": "town-network",
+        "wcid": 43065,
+        "guid": "0x7C88C066",
+        "cell": "0xC88C0016",
+        "origin": {
+          "x": 52.2656,
+          "y": 120.75,
+          "z": 22.198
+        },
+        "facing": {
+          "w": -0.792337,
+          "x": 0,
+          "y": 0,
+          "z": 0.610083
+        },
+        "dest_cell": "0x00070143",
+        "dest_origin": {
+          "x": 70,
+          "y": -60,
+          "z": 0.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 129,
+        "source": "landblock_instance guid 0x7C88C066 (weenie_Class_Id 43065, Portal to Town Network): cell, origin and facing; weenie_properties_position object_Id 43065 position_Type 2: destination; weenie_properties_int object_Id 43065 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "zaikhal-to-network",
+        "name": "Zaikhal's Portal to Town Network",
+        "from": "zaikhal",
+        "to": "town-network",
+        "wcid": 43066,
+        "guid": "0x78090080",
+        "cell": "0x8090000C",
+        "origin": {
+          "x": 37.5432,
+          "y": 83.6323,
+          "z": 124.198
+        },
+        "facing": {
+          "w": -0.923903,
+          "x": 0,
+          "y": 0,
+          "z": 0.382626
+        },
+        "dest_cell": "0x00070133",
+        "dest_origin": {
+          "x": 60,
+          "y": -70,
+          "z": 0.005
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 129,
+        "source": "landblock_instance guid 0x78090080 (weenie_Class_Id 43066, Portal to Town Network): cell, origin and facing; weenie_properties_position object_Id 43066 position_Type 2: destination; weenie_properties_int object_Id 43066 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-holtburg",
+        "name": "The Holtburg Dungeon: Holtburg Dungeon",
+        "from": "holtburg",
+        "to": "lost-light-holtburg",
+        "wcid": 1125,
+        "guid": "0x7A8B5000",
+        "cell": "0xA8B50030",
+        "origin": {
+          "x": 126.6,
+          "y": 173.4,
+          "z": 28
+        },
+        "facing": {
+          "w": 0.422618,
+          "x": 0,
+          "y": 0,
+          "z": -0.906308
+        },
+        "dest_cell": "0x01F60289",
+        "dest_origin": {
+          "x": 96.7,
+          "y": -10,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7A8B5000 (weenie_Class_Id 1125, Holtburg Dungeon): cell, origin and facing; weenie_properties_position object_Id 1125 position_Type 2: destination; weenie_properties_int object_Id 1125 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-holtburg",
+        "name": "The Holtburg Dungeon: Surface",
+        "from": "lost-light-holtburg",
+        "to": "holtburg",
+        "wcid": 1093,
+        "guid": "0x701F604D",
+        "cell": "0x01F601DB",
+        "origin": {
+          "x": 69.956,
+          "y": -27.1598,
+          "z": -6
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0xA8B50040",
+        "dest_origin": {
+          "x": 187.3,
+          "y": 175.4,
+          "z": 28
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x701F604D (weenie_Class_Id 1093, Surface): cell, origin and facing; weenie_properties_position object_Id 1093 position_Type 2: destination; weenie_properties_int object_Id 1093 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-yaraq",
+        "name": "The Yaraq Tunnels: Yaraq Tunnels Portal",
+        "from": "yaraq",
+        "to": "lost-light-yaraq",
+        "wcid": 1126,
+        "guid": "0x77D60000",
+        "cell": "0x7D60002E",
+        "origin": {
+          "x": 127.583,
+          "y": 121.55,
+          "z": 50
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0x01FB0206",
+        "dest_origin": {
+          "x": 92,
+          "y": -20,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x77D60000 (weenie_Class_Id 1126, Yaraq Tunnels Portal): cell, origin and facing; weenie_properties_position object_Id 1126 position_Type 2: destination; weenie_properties_int object_Id 1126 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-yaraq",
+        "name": "The Yaraq Tunnels: Surface",
+        "from": "lost-light-yaraq",
+        "to": "yaraq",
+        "wcid": 1101,
+        "guid": "0x701FB044",
+        "cell": "0x01FB0206",
+        "origin": {
+          "x": 87.2314,
+          "y": -19.8663,
+          "z": 0.0004
+        },
+        "facing": {
+          "w": 0.707107,
+          "x": 0,
+          "y": 0,
+          "z": -0.707107
+        },
+        "dest_cell": "0x7D60003A",
+        "dest_origin": {
+          "x": 191.5,
+          "y": 27.4,
+          "z": 23.8
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x701FB044 (weenie_Class_Id 1101, Surface): cell, origin and facing; weenie_properties_position object_Id 1101 position_Type 2: destination; weenie_properties_int object_Id 1101 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-yanshi",
+        "name": "The Yanshi Tunnel: Yanshi Tunnel Portal",
+        "from": "yanshi",
+        "to": "lost-light-yanshi",
+        "wcid": 1398,
+        "guid": "0x7B870000",
+        "cell": "0xB8700013",
+        "origin": {
+          "x": 68.3484,
+          "y": 53.6156,
+          "z": 16.005
+        },
+        "facing": {
+          "w": 0.854772,
+          "x": 0,
+          "y": 0,
+          "z": 0.519004
+        },
+        "dest_cell": "0x01D00117",
+        "dest_origin": {
+          "x": 28.5,
+          "y": 1.2,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7B870000 (weenie_Class_Id 1398, Yanshi Tunnel Portal): cell, origin and facing; weenie_properties_position object_Id 1398 position_Type 2: destination; weenie_properties_int object_Id 1398 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-yanshi",
+        "name": "The Yanshi Tunnel: Surface",
+        "from": "lost-light-yanshi",
+        "to": "yanshi",
+        "wcid": 1399,
+        "guid": "0x701D0015",
+        "cell": "0x01D00124",
+        "origin": {
+          "x": 52.5637,
+          "y": -0.012413,
+          "z": 0
+        },
+        "facing": {
+          "w": -0.707107,
+          "x": 0,
+          "y": 0,
+          "z": -0.707107
+        },
+        "dest_cell": "0xB870001B",
+        "dest_origin": {
+          "x": 73.2,
+          "y": 53.3,
+          "z": 16.15
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x701D0015 (weenie_Class_Id 1399, Surface): cell, origin and facing; weenie_properties_position object_Id 1399 position_Type 2: destination; weenie_properties_int object_Id 1399 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-shoushi",
+        "name": "The Shoushi Grotto: Shoushi Grotto Portal",
+        "from": "shoushi",
+        "to": "lost-light-shoushi",
+        "wcid": 1124,
+        "guid": "0x7DA54000",
+        "cell": "0xDA54001B",
+        "origin": {
+          "x": 91.8,
+          "y": 69,
+          "z": 40.3833
+        },
+        "facing": {
+          "w": -0.999391,
+          "x": 0,
+          "y": 0,
+          "z": -0.0349
+        },
+        "dest_cell": "0x01F701ED",
+        "dest_origin": {
+          "x": 40,
+          "y": -140,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7DA54000 (weenie_Class_Id 1124, Shoushi Grotto Portal): cell, origin and facing; weenie_properties_position object_Id 1124 position_Type 2: destination; weenie_properties_int object_Id 1124 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-shoushi",
+        "name": "The Shoushi Grotto: Destroyed Portal to Shoushi",
+        "from": "lost-light-shoushi",
+        "to": "shoushi",
+        "wcid": 1027,
+        "guid": "0x701F7063",
+        "cell": "0x01F701E5",
+        "origin": {
+          "x": 90.2224,
+          "y": -92.2508,
+          "z": -6
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0xDA55001D",
+        "dest_origin": {
+          "x": 84.8,
+          "y": 99,
+          "z": 20
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 49,
+        "source": "landblock_instance guid 0x701F7063 (weenie_Class_Id 1027, Destroyed Portal to Shoushi): cell, origin and facing; weenie_properties_position object_Id 1027 position_Type 2: destination; weenie_properties_int object_Id 1027 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-samsur",
+        "name": "The Dungeon Manor: Dungeon Manor Portal",
+        "from": "samsur",
+        "to": "lost-light-samsur",
+        "wcid": 1123,
+        "guid": "0x7987D000",
+        "cell": "0x987D0009",
+        "origin": {
+          "x": 29.4224,
+          "y": 4.10697,
+          "z": 36
+        },
+        "facing": {
+          "w": -0.456903,
+          "x": 0,
+          "y": 0,
+          "z": -0.889516
+        },
+        "dest_cell": "0x01E801BA",
+        "dest_origin": {
+          "x": -0.6,
+          "y": -38.5,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7987D000 (weenie_Class_Id 1123, Dungeon Manor Portal): cell, origin and facing; weenie_properties_position object_Id 1123 position_Type 2: destination; weenie_properties_int object_Id 1123 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-samsur",
+        "name": "The Dungeon Manor: Surface",
+        "from": "lost-light-samsur",
+        "to": "samsur",
+        "wcid": 1092,
+        "guid": "0x701E801E",
+        "cell": "0x01E8016D",
+        "origin": {
+          "x": 6.71597,
+          "y": -53.3796,
+          "z": 0.0004
+        },
+        "facing": {
+          "w": 0.964182,
+          "x": 0,
+          "y": 0,
+          "z": -0.265241
+        },
+        "dest_cell": "0x977C0036",
+        "dest_origin": {
+          "x": 164,
+          "y": 131,
+          "z": 20
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x701E801E (weenie_Class_Id 1092, Surface): cell, origin and facing; weenie_properties_position object_Id 1092 position_Type 2: destination; weenie_properties_int object_Id 1092 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-lost-light-rithwic",
+        "name": "The Rithwic Crypt: Rithwic Crypt",
+        "from": "rithwic",
+        "to": "lost-light-rithwic",
+        "wcid": 1432,
+        "guid": "0x7C990001",
+        "cell": "0xC9900018",
+        "origin": {
+          "x": 62.423,
+          "y": 186.288,
+          "z": 14.005
+        },
+        "facing": {
+          "w": -0.537198,
+          "x": 0,
+          "y": 0,
+          "z": -0.843456
+        },
+        "dest_cell": "0x01CD0144",
+        "dest_origin": {
+          "x": 39.87,
+          "y": -52.8,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x7C990001 (weenie_Class_Id 1432, Rithwic Crypt): cell, origin and facing; weenie_properties_position object_Id 1432 position_Type 2: destination; weenie_properties_int object_Id 1432 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-lost-light-rithwic",
+        "name": "The Rithwic Crypt: Surface",
+        "from": "lost-light-rithwic",
+        "to": "rithwic",
+        "wcid": 1433,
+        "guid": "0x701CD029",
+        "cell": "0x01CD0145",
+        "origin": {
+          "x": 40,
+          "y": -63,
+          "z": 0
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0xC9900018",
+        "dest_origin": {
+          "x": 65.5,
+          "y": 180.2,
+          "z": 14
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 1,
+        "source": "landblock_instance guid 0x701CD029 (weenie_Class_Id 1433, Surface): cell, origin and facing; weenie_properties_position object_Id 1433 position_Type 2: destination; weenie_properties_int object_Id 1433 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-carved-cave",
+        "name": "The Carved Cave: Carved Cave Portal",
+        "from": "zaikhal",
+        "to": "carved-cave",
+        "wcid": 3630,
+        "guid": "0x78088000",
+        "cell": "0x80880100",
+        "origin": {
+          "x": 43.7667,
+          "y": 133.324,
+          "z": 342.805
+        },
+        "facing": {
+          "w": 0.149114,
+          "x": 0,
+          "y": 0,
+          "z": -0.98882
+        },
+        "dest_cell": "0x018F025C",
+        "dest_origin": {
+          "x": 70.548,
+          "y": -77.66,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 17,
+        "source": "landblock_instance guid 0x78088000 (weenie_Class_Id 3630, Carved Cave Portal): cell, origin and facing; weenie_properties_position object_Id 3630 position_Type 2: destination; weenie_properties_int object_Id 3630 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "out-of-carved-cave",
+        "name": "The Carved Cave: Surface",
+        "from": "carved-cave",
+        "to": "zaikhal",
+        "wcid": 3631,
+        "guid": "0x7018F061",
+        "cell": "0x018F024B",
+        "origin": {
+          "x": 60,
+          "y": -60,
+          "z": 0
+        },
+        "facing": {
+          "w": 0,
+          "x": 0,
+          "y": 0,
+          "z": -1
+        },
+        "dest_cell": "0x8088000F",
+        "dest_origin": {
+          "x": 33.8,
+          "y": 161,
+          "z": 348
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 17,
+        "source": "landblock_instance guid 0x7018F061 (weenie_Class_Id 3631, Surface): cell, origin and facing; weenie_properties_position object_Id 3631 position_Type 2: destination; weenie_properties_int object_Id 3631 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      },
+      {
+        "key": "into-halls-of-the-lost-light",
+        "name": "The Halls of the Lost Light: Halls of the Lost Light",
+        "from": "carved-cave",
+        "to": "halls-of-the-lost-light",
+        "wcid": 1430,
+        "guid": "0x7018F00A",
+        "cell": "0x018F010A",
+        "origin": {
+          "x": 42.7571,
+          "y": -49.9446,
+          "z": -30
+        },
+        "facing": {
+          "w": 0.707107,
+          "x": 0,
+          "y": 0,
+          "z": -0.707107
+        },
+        "dest_cell": "0x01CE01C9",
+        "dest_origin": {
+          "x": 49.54,
+          "y": -6.8,
+          "z": 0
+        },
+        "min_level": null,
+        "max_level": null,
+        "bitmask": 17,
+        "source": "landblock_instance guid 0x7018F00A (weenie_Class_Id 1430, Halls of the Lost Light): cell, origin and facing; weenie_properties_position object_Id 1430 position_Type 2: destination; weenie_properties_int object_Id 1430 type 111: bitmask (no rows of types 86 and 87: no level limits)"
+      }
+    ]
+  },
+  "sources": [
+    "the world database (ace_world) read by SELECT; each step, door, place and portal names its rows",
+    "quest rows 4838 (SwordLostLight) and 4605 (ShieldSuperior): min_Delta 72000, max_Solves -1: each piece can be taken again 20 hours after it was taken"
+  ]
+}
