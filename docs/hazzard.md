@@ -1043,7 +1043,7 @@ ladder's first steps, the way out of the Academy and the Pathwarden chest ("Wher
 | The Minor Smoldering Stone | by himself, once | 75 to 125 |
 | Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
 | The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
-| The other three Minor Stones | for the villa, with `villa` on; his first file has it off | any |
+| The other three Minor Stones | for the villa (`villa`, on) | any |
 | The Four Stones of Jojii | by an order | 1 to 20 |
 | The Blood Shreth and the Tusker Guard kill tasks | by an order | from 1 |
 | Kleeoh's Waterfall Access | by an order | from 80 |
@@ -1089,9 +1089,8 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **It asks two things of him.** Each stone's fetch is a quest, so his quests must fight with the sword. And no portal
   leads home from Mire Hill or a cave, so he needs another way home: a character without one is refused each of these
   trips (`TownNetworkTrip.Judge`, `no-way-back`).
-- **It is off in his first file:** `villa = off`, and `command` for the four stone fetches, as for every quest of his
-  (`AutopilotSettingsFile.QuestDefaults`). What switches it on is `villa = on`, `villa_house = 1422`, and `auto` for
-  `minor-shivering-stone`, `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone`.
+- **It is on in his first file:** `villa = on`, and `auto` for the four stone fetches. `villa = off` leaves the whole of it
+  alone.
 
 **All four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
 once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in the Pathwarden plate, under

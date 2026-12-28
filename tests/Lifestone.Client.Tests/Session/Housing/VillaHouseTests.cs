@@ -69,6 +69,7 @@ public sealed class VillaHouseTests
         Assert.Equal(["VillaSchedule.cs"], callers);
     }
 
+    /// <summary>The trip reads each chest it has not seen before it stores anything, so the piece goes into the last of them.</summary>
     [Theory]
     [MemberData(nameof(Owned))]
     public void The_storage_trip_goes_into_the_owners_own_basement_and_opens_no_other_chest(uint id)
@@ -83,9 +84,9 @@ public sealed class VillaHouseTests
 
         Assert.True(status == ScenarioStatus.Succeeded, Dump(world));
         Assert.Equal([house.HousePortal.Guid, .. house.Chests.Select(c => c.Guid)], world.Used);
-        Assert.Equal([Find], world.Holds(house.Chests[0]));
+        Assert.Equal([Find], world.Holds(house.Chests[^1]));
         Assert.True(world.LineOf($"villa_storage: house={id} asked=1 moved=1 refused=0 left=0 taken=0 take_refused=0 chests=2 ok=yes reason=stored") >= 0, Dump(world));
-        Assert.Equal([Find], VillaChestMemory.For(world.Rig.State).Holding(house.Chests[0].Guid).Select(t => t.Guid));
+        Assert.Equal([Find], VillaChestMemory.For(world.Rig.State).Holding(house.Chests[^1].Guid).Select(t => t.Guid));
     }
 
     /// <summary>ACE lets anyone pay an owned house's rent, so a wrong guardian would take the money and leave the owner's own rent owed.</summary>

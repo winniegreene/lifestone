@@ -194,7 +194,7 @@ public sealed class AutopilotCharacterKeysTests
         var his = AutopilotSettingsFile.FirstSwordsman();
         Assert.Equal(Values(his), Values(Read("plays_as = fighter")));
         Assert.False(his.BanksWithBuffBot);
-        Assert.Equal(Values(his) with { Bank = true, Villa = true }, Values(Read("banks_with_buff_bot = on", "plays_as = fighter", "villa = on")));
+        Assert.Equal(Values(his) with { Bank = true, Villa = false }, Values(Read("banks_with_buff_bot = on", "plays_as = fighter", "villa = off")));
 
         var defaults = Values(new AutopilotSettings());
         Assert.NotEqual(Values(his), defaults);
@@ -311,7 +311,7 @@ public sealed class AutopilotCharacterKeysTests
     private static readonly (string Key, string Word)[] SwordsmansWords =
     [
         ("plays_as", "fighter"), ("cheat_free", "on"), ("banks_with_buff_bot", "off"), ("endurance_for_coordination", "off"), ("look", "none"), ("loot", "on"), ("buff_bot", "on"), ("buff_bot_word", "sword"),
-        ("stop_at_level", "none"), ("stop_after_minutes", "none"), ("finish", "none"), ("timer_to_level", "none"), ("loyalty_from_level", "none"), ("koji_portals", "off"), ("daily_quests", "off"), ("villa", "off"),
+        ("stop_at_level", "none"), ("stop_after_minutes", "none"), ("finish", "none"), ("timer_to_level", "none"), ("loyalty_from_level", "none"), ("koji_portals", "off"), ("daily_quests", "off"), ("villa", "on"),
         ("every_spell", "off"), ("salvage", "off"), ("self_buff_cutover", "off"), ("pc_window", "1920x1080"),
     ];
 

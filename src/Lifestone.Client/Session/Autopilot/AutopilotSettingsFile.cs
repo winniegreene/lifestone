@@ -1269,7 +1269,6 @@ public static partial class AutopilotSettingsFile
         settings.Loot = true;
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
-        settings.Villa = false;
         settings.VillaHouse = Housing.VillaFacts.House1422.HouseId;
     }
 
