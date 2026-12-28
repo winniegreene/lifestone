@@ -1,12 +1,17 @@
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics.Geometry;
+using Lifestone.Data.Physics.World;
+using Lifestone.Data.Terrain;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 
@@ -39,6 +44,34 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
 
         Assert.True(Reaches(place, keys));
         Assert.All(keys, key => Assert.False(Reaches(place, [.. keys.Where(k => k != key)]), $"without {key}"));
+    }
+
+    /// <summary>
+    /// The planks over the Carved Cave's shaft, both ways: his body lands across them from the jump's start and from as far beside it as the walk to it may end, at a beginner's Run and at each of the band's. The far doorway is low: a bar
+    /// that fills from the first step strikes the wall over it from some of these places, and the late key does not.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_jump_over_the_shaft_lands_from_beside_its_start()
+    {
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var animations = new DatAnimationSource(fixture.Dats);
+        var cave = new LandblockCollisionBuilder(fixture.Dats, geometry).Build(new LandblockCoord(0x01, 0x8F));
+        var search = new DungeonLegs(fixture.Dats) { SillJumps = true };
+        foreach (var (run, jump) in new[] { (60, 40), (Run, Jump), (206, 260), (250, 280), (297, 303) })
+        {
+            var jumps = search.For(0x018F, run, jump, out _).Where(l => l.LateCharge).ToArray();
+            Assert.Equal([(0x018F0227u, 0x018F0235u), (0x018F0235u, 0x018F0227u)], jumps.Select(l => (l.FromCell, l.ToCell)).Order());
+            foreach (var leg in jumps)
+            {
+                var (ahead, aside) = (new Vector3(leg.Direction, 0f), new Vector3(-leg.Direction.Y, leg.Direction.X, 0f));
+                float[] beside = [-PilotLegs.ApproachMetres, 0f, PilotLegs.ApproachMetres];
+                Assert.All(beside.SelectMany(a => beside.Select(b => leg.Start + (ahead * a) + (aside * b))), start =>
+                {
+                    var proof = MapWayLegs.ProveFresh(fixture.Dats, geometry, animations, cave, new OfflinePlayerWeenie(run, jump), leg with { Start = start });
+                    Assert.True(proof.Walked, $"Run {run}, Jump {jump} from {start}: {proof.Line}");
+                });
+            }
+        }
     }
 
     /// <summary>

@@ -786,6 +786,12 @@ retail's edge slide (`CTransition::edge_slide`, 0x0050BEA0), and a jump leaves w
   step from her reaching the brink (within `NavRunner.JumpReleaseMetres`, or held there by the edge slide) to 8 steps past a full bar is a
   release, each tried on a fork; the fullest bar whose flight comes to rest in the far room is the plan's. A full bar that flies past the
   far room is let go earlier: Qwinnie's 21.31 m flight over Crater Caves' 10.92 m pit lands at bar 0.63.
+- **A sill jump** (`PilotLeg.LateCharge`; [dungeon-maps.md](dungeon-maps.md), "From sill to sill"). A higher jump strikes the wall over a low
+  doorway, and a bar that fills from the first step is as full as the run-up is long. So she runs forward alone, and every step from the
+  brink until the edge slide holds her is a release after the jump key was down for 1 to 5 physics steps. The middle one of the first
+  three holds in a row that land is the plan's, else the first that lands; when none does, the key goes down with the first step as above.
+  Over the Carved Cave's shaft holds of 1 to 3 steps land from the planks at Run 182 to 297. With the key down from the first step 11 of
+  27 walks were refused at that brink (nine places beside the chest before it, at Run 182, 206 and 297), and none with the late key.
 - **A standing jump** (over pressure plates, `PlateJumps`): the jump key alone at rest, then run forward held (the standing long jump),
   let go at each bar from full down; the first whose first touch of the ground is past the plates' far walls and that comes to rest
   in the far room.

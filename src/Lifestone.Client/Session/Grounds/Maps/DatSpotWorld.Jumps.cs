@@ -392,9 +392,9 @@ public sealed partial class DatSpotWorld
                 {
                     foreach (var to in past)
                     {
-                        var leg = new PilotLeg(PilotLegKind.RunningJump, $"{MapWayLegs.RunningJumpKind} 0x{from:X8} toward 0x{to:X8}", from, start, to, aim) { Brink = takeOff };
+                        var leg = new PilotLeg(PilotLegKind.RunningJump, $"{MapWayLegs.SillJumpKind} 0x{from:X8} toward 0x{to:X8}", from, start, to, aim) { Brink = takeOff, LateCharge = true };
                         var proof = Prove(block, leg);
-                        var way = new MapWay(MapWayLegs.RunningJumpKind, from, to, start, proof.End, [takeOff, aim], Vector3.Distance(start, proof.End), null);
+                        var way = new MapWay(MapWayLegs.SillJumpKind, from, to, start, proof.End, [takeOff, aim], Vector3.Distance(start, proof.End), null);
                         if (proof.Walked && MapWayLegs.LegOf(way) is { } asWay && Robust(block, asWay, back))
                         {
                             return way;
