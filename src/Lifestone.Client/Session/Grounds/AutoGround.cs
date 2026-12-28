@@ -704,17 +704,7 @@ public static class AutoGround
         {
             var crossing = crossings.FirstOrDefault(c => c.Door.Guid == o.Guid);
             var cell = crossing is null ? null : all.GetCell(crossing.CellId);
-            uint? beyond = null;
-            foreach (var p in cell?.Portals ?? [])
-            {
-                if (!p.LeadsOutside && all.GetCell(p.OtherCellId) is not null && graph.Planner.DoorwayOf(cell!, p) is { } d && Vector3.Distance(new Vector3(d.Centre.X, d.Centre.Y, d.Sill), crossing!.Sill) < 0.01f)
-                {
-                    beyond = p.OtherCellId; // the sill DoorCrossings.Map matched: the same doorway it reads
-                    break;
-                }
-            }
-
-            if (cell is null || beyond is not { } other)
+            if (cell is null || DoorCrossings.RoomBeyond(graph, crossing!) is not { } other)
             {
                 notes.Add($"TODO(auto-ground-locked-door-way): the locked door 0x{o.Guid:X8} '{o.Name}' (wcid {o.Wcid}) in 0x{o.At.CellId:X8} stands in no room doorway within its extent (DoorCrossings.Map), so it shuts no way of the ground");
                 continue;

@@ -425,6 +425,13 @@ public sealed class RoomGraph
     /// </summary>
     public Func<IReadOnlyList<PilotLeg>>? LegSource { get; set; }
 
+    /// <summary>
+    /// The passages locked doors bar to her, each from the room it leaves to the room it enters (a quest's doors she holds no key to, <see cref="LockedDoors.Shut"/>): no plan takes one. Empty for every graph a caller gives none.
+    /// </summary>
+    public IReadOnlyCollection<(uint From, uint To)> Shut { get; set; } = [];
+
+    private bool IsShut(uint from, uint to) => Shut.Count > 0 && Shut.Contains((from, to));
+
     /// <summary>The legs refused for the rest of the run (<see cref="RefuseLeg"/>).</summary>
     public IReadOnlyCollection<string> RefusedLegs => _refusedLegs;
 
@@ -604,7 +611,7 @@ public sealed class RoomGraph
             for (var i = 0; i < cell.Portals.Count; i++)
             {
                 var portal = cell.Portals[i];
-                if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is null || !_planner.IsWalkable(cell, portal))
+                if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is null || !_planner.IsWalkable(cell, portal) || IsShut(cell.Id, portal.OtherCellId))
                 {
                     continue;
                 }
@@ -851,7 +858,7 @@ public sealed class RoomGraph
         var edges = new List<RoomEdge>();
         foreach (var portal in cell.Portals)
         {
-            if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is null || !_planner.IsWalkable(cell, portal))
+            if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is null || !_planner.IsWalkable(cell, portal) || IsShut(cell.Id, portal.OtherCellId))
             {
                 continue;
             }

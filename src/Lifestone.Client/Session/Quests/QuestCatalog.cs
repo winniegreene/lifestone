@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -82,6 +85,9 @@ public static class QuestCatalog
     /// <summary>The token that begins <see cref="WhyNotFor"/>.</summary>
     public const string NotOfferedToken = "not-offered";
 
+    /// <summary>The locked doors the quests of <paramref name="role"/> name (<see cref="Quest.LockedDoors"/>), by the door's id.</summary>
+    public static IReadOnlyDictionary<uint, LockedDoor> LockedDoors(CharacterRole role) => ListOf(role).LockedDoors;
+
     private static QuestList ListOf(CharacterRole role)
     {
         ArgumentNullException.ThrowIfNull(role);
@@ -92,7 +98,10 @@ public static class QuestCatalog
         })).Value;
     }
 
-    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut);
+    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut)
+    {
+        public IReadOnlyDictionary<uint, LockedDoor> LockedDoors { get; } = Offered.SelectMany(q => q.LockedDoors).GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.First());
+    }
 
     /// <summary>The quest of <paramref name="key"/>.</summary>
     /// <param name="key">The quest's key (its file name without <c>.json</c>).</param>
@@ -323,12 +332,15 @@ public static class QuestCatalog
             var timedPart = TimedPart(q.TakeOptional("timed_part"), steps.Count);
             var needsExit = NeedsExit(q.TakeOptional("needs_exit"));
             var supply = Supply(q.TakeOptional("supply"), steps);
+            var lockedDoors = LockedDoors(q.TakeOptional("locked_doors"));
+            var travel = q.TakeOptional("travel")?.GetRawText(); // places and portals only this quest needs, in the travel file's own format: read by TravelRoutes.For
             q.End();
             Require(!done.RewardLine || experience is { Kind: QuestExperienceKind.Fixed }, "$.done.reward_line", "is true with no fixed experience: the reward line is read against the file's fixed amount");
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
                 Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom,
+                LockedDoors = lockedDoors, Travel = travel,
             };
         }
 
@@ -377,6 +389,7 @@ public static class QuestCatalog
             var chest = Chest(s.TakeOptional("chest"), s.Path + ".chest");
             var burden = s.TakeOptional("burden") is { } burdenElement ? (burdenElement.ValueKind == JsonValueKind.Number && burdenElement.TryGetInt32(out var b) && b >= 0 ? b : throw Fail(s.Path + ".burden", "is not a burden (a whole number, 0 or more)")) : (int?)null;
             var traps = Traps(s.TakeOptional("traps"), s.Path + ".traps");
+            var respawn = Count(s.TakeOptional("respawn_seconds"), s.Path + ".respawn_seconds");
             s.End();
 
             // Item 5 (Q1): the new fields only on the kinds that use them (the contract between the slices, cache/m6/5/notes.md).
@@ -399,6 +412,7 @@ public static class QuestCatalog
             Unused(chest, kind is QuestStepKind.Use && item is not null, word, s.Path + ".chest", "chest", "a use with a key");
             Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
             Unused(traps, kind is QuestStepKind.Go or QuestStepKind.Unlock, word, s.Path + ".traps", "traps", "go and unlock");
+            Unused(respawn, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".respawn_seconds", "respawn_seconds", "a pick-up from a creature");
             Require(killRate is null || (carriers is not null && carriers.Exists(c => c.Wcid == killRate.Wcid)), s.Path + ".kill_rate.wcid", "names no carrier of the step: the rate is of a creature whose create list gives the item");
             Require((recipeSkill is null) == (recipeDifficulty is null), s.Path + ".skill", "and difficulty come together: a recipe with a roll names both (RecipeManager.HasDifficulty), one with none names neither");
 
@@ -490,7 +504,7 @@ public static class QuestCatalog
             {
                 HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, RespawnSeconds = respawn, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }
@@ -1172,6 +1186,62 @@ public static class QuestCatalog
             p.End();
             return new QuestPlace(cell, point, name);
         }
+
+        /// <summary>The locked doors of the quest's dungeons (docs/session.md section 58): one row a lock, with the key that fits it or null, and where each door of it stands.</summary>
+        private IReadOnlyList<LockedDoor> LockedDoors(JsonElement? e)
+        {
+            if (e is not { } rows)
+            {
+                return [];
+            }
+
+            if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() == 0)
+            {
+                throw Fail("$.locked_doors", "is not a non-empty array");
+            }
+
+            var doors = new List<LockedDoor>();
+            var i = 0;
+            foreach (var element in rows.EnumerateArray())
+            {
+                var row = new Section(this, element, $"$.locked_doors[{i++}]");
+                var door = Thing(row, "door", nullable: false, todo: null)!;
+                var key = Thing(row, "key", nullable: true, todo: null);
+                _ = row.Text("source");
+                var at = row.Take("at");
+                if (at.ValueKind != JsonValueKind.Array || at.GetArrayLength() == 0)
+                {
+                    throw Fail($"{row.Path}.at", "is not a non-empty array");
+                }
+
+                var j = 0;
+                foreach (var stands in at.EnumerateArray())
+                {
+                    var one = new Section(this, stands, $"{row.Path}.at[{j++}]");
+                    var guid = HexId(one, "guid");
+                    var cell = HexId(one, "cell");
+                    var point = Numbers(one, "point", 3);
+                    var facing = Numbers(one, "facing", 2);
+                    one.End();
+                    Require(doors.All(d => d.Guid != guid), one.Path + ".guid", $"names the door 0x{guid:X8} twice");
+                    doors.Add(new LockedDoor(guid, door.Wcid!.Value, door.Name, new CellFrame(cell, new AcFrame(new Vector3(point[0], point[1], point[2]), new Quaternion(0f, 0f, facing[1], facing[0]))), key is null ? null : new DoorKey(key.Wcid!.Value, key.Name)));
+                }
+
+                row.End();
+            }
+
+            return doors.AsReadOnly();
+        }
+
+        private uint HexId(Section s, string name) =>
+            s.Text(name) is var text && text.Length == 10 && text.StartsWith("0x", StringComparison.Ordinal) && uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id) && id != 0
+                ? id
+                : throw Fail($"{s.Path}.{name}", $"is '{text}', not an id (0xXXXXXXXX)");
+
+        private float[] Numbers(Section s, string name, int count) =>
+            s.Take(name) is { ValueKind: JsonValueKind.Array } e && e.GetArrayLength() == count && e.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number)
+                ? [.. e.EnumerateArray().Select(v => (float)v.GetDouble())]
+                : throw Fail($"{s.Path}.{name}", $"is not {count} numbers");
 
         private QuestExpect Expect(Section e, string? todo)
         {
