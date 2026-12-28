@@ -89,7 +89,7 @@ internal sealed class GearBuffs
 
     private static EnchantmentDesc? RowOf(BuffBotLine line, Func<uint, SpellInfo?> spell, uint caster) =>
         spell(line.SelfSpellId) is { } info
-        && ((BuffProfiles.Climber.LineNamed(line.Line) ?? BuffProfiles.Swordsman.LineNamed(line.Line)) is { } own && own.Spells.FirstOrDefault(s => s.Id == line.SelfSpellId) is { } level ? Effect(own, level) : SwingItemSpells.Of(line.SelfSpellId)) is { } mod
+        && (BuffBotCover.LineOf(line.Line) is { } own && own.Spells.FirstOrDefault(s => s.Id == line.SelfSpellId) is { } level ? Effect(own, level) : SwingItemSpells.Of(line.SelfSpellId)) is { } mod
         && Row(line.SelfSpellId, info, mod, caster) is var row && EnchantmentRules.TryClassify(in row, out var bucket) ? row with { Bucket = bucket } : null;
 
     private static bool Add(List<EnchantmentDesc> rows, EnchantmentDesc row)

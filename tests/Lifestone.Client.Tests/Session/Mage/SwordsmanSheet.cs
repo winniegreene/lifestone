@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Data.CharacterCreation;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -123,6 +124,19 @@ internal static class SwordsmanSheet
                     return new SkillDesc(k.Skill, (ushort)(k.Total - k.Own - (specialised ? 10 : 5)), 1, specialised ? SkillRules.SpecializedClass : SkillRules.TrainedClass, 0, specialised ? 10u : 5u, 0, 0);
                 }),
             ],
+        };
+    }
+
+    /// <summary>The same sheet with the experience its attributes and skills cost, and with all he has earned at the level: what a forecast of his skills reads.</summary>
+    public static PlayerDescriptionMsg Earned(int level, XpTableData table)
+    {
+        var sheet = At(level);
+        var born = Description().Attributes.ToDictionary(a => a.Id, a => a.Start);
+        return sheet with
+        {
+            Int64Properties = sheet.Int64Properties.SetItem(PlayerQualities.TotalExperienceProperty, (long)table.CharacterLevelXpList[level]),
+            Attributes = [.. sheet.Attributes.Select(a => a with { Start = born[a.Id], Ranks = a.Start - born[a.Id], Experience = table.AttributeXpList[(int)(a.Start - born[a.Id])] })],
+            Skills = [.. sheet.Skills.Select(s => s with { Experience = (s.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList)[s.Ranks] })],
         };
     }
 

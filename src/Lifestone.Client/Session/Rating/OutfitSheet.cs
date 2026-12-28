@@ -45,7 +45,7 @@ public static class OutfitSheet
     /// The registry the outfit leaves on her: hers, less the rows cast by a piece coming off, plus a row for each counted cantrip of a piece going on, with the extract's type, key and value (<see cref="AceCantripStatMods"/>) and the
     /// SpellTable's category and power. For one who swings an ordinary spell of the piece counts too (<see cref="SwingItemSpells"/>). ACE's duel then keeps one layer of a line (<c>GetEnchantments_TopLayer</c>,
     /// EnchantmentManager.cs:123-129 @95ef426d), as every reader of the registry does.
-    /// A Creature or Life spell goes on her; an Item spell goes on the piece (<c>Creature.CreateItemSpell</c>, Creature_Magic.cs:98-134), where the armour read finds it in the appraisal.
+    /// A Creature or Life spell goes on her; an Item spell goes on the piece (<c>Creature.CreateItemSpell</c>, Creature_Magic.cs:98-134), where the armour read finds it in the appraisal, but for the auras of a weapon.
     /// </summary>
     internal static ImmutableArray<EnchantmentDesc> Registry(HerFrame frame, HerTables tables, IReadOnlyList<WornPiece> outfit, int? loreAt, out List<string> todos)
     {
@@ -66,46 +66,55 @@ public static class OutfitSheet
         var skills = loreAt is { } lore ? SelfEquipJudge.WithLore(live, live.Current(MageTemplate.ArcaneLore) ?? 0, lore) : live;
         foreach (var piece in outfit)
         {
-            // a piece lit now has its rows on her already
-            if (WearScore.LitOn(q, piece.Guid) || !WearScore.SpellsCount(piece, skills, 0, null))
-            {
-                continue;
-            }
-
-            foreach (var id in piece.Appraisal!.Spells)
-            {
-                if (tables.Spell(id) is not { } spell)
-                {
-                    Once(todos, SpellUnreadTodo);
-                    continue;
-                }
-
-                if (spell.School is not (MagicSchool.CreatureEnchantment or MagicSchool.LifeMagic))
-                {
-                    continue;
-                }
-
-                if (RowOf(frame, id) is not var (type, key, value))
-                {
-                    Once(todos, ItemSpellTodo);
-                    continue;
-                }
-
-                var row = new EnchantmentDesc((ushort)id, 1, (ushort)spell.Category, 0, spell.Power, 0, -1, piece.Guid, 0, 0, 0, type, key, (float)value, 0, default);
-                if (EnchantmentRules.TryClassify(in row, out var bucket))
-                {
-                    rows.Add(row with { Bucket = bucket });
-                }
-            }
+            AddOwn(rows, piece, q, skills, tables.Spell, frame.Hands is not null, todos);
         }
 
         return frame.Regrow?.Invoke(rows) ?? rows.ToImmutable();
     }
 
+    /// <summary>
+    /// Adds what <paramref name="piece"/> casts on the character once it is on and lit. A piece lit now has its rows there already. The spells of a weapon that ACE casts on the weapon itself go in too: a swing reads the sum of both
+    /// (<see cref="SwingAuras"/>).
+    /// </summary>
+    internal static void AddOwn(ImmutableArray<EnchantmentDesc>.Builder rows, WornPiece piece, PlayerQualities q, IGearSkills skills, Func<uint, SpellInfo?> spellOf, bool swings, List<string> todos)
+    {
+        if (WearScore.LitOn(q, piece.Guid) || !WearScore.SpellsCount(piece, skills, 0, null))
+        {
+            return;
+        }
+
+        foreach (var id in piece.Appraisal!.Spells)
+        {
+            if (spellOf(id) is not { } spell)
+            {
+                Once(todos, SpellUnreadTodo);
+                continue;
+            }
+
+            var own = RowOf(id, swings);
+            if (spell.School is not (MagicSchool.CreatureEnchantment or MagicSchool.LifeMagic) && !(swings && own is var (_, raises, _) && SwingItemSpells.RaisesWeapon(raises)))
+            {
+                continue;
+            }
+
+            if (own is not var (type, key, value))
+            {
+                Once(todos, ItemSpellTodo);
+                continue;
+            }
+
+            var row = new EnchantmentDesc((ushort)id, 1, (ushort)spell.Category, 0, spell.Power, 0, -1, piece.Guid, 0, 0, 0, type, key, (float)value, 0, default);
+            if (EnchantmentRules.TryClassify(in row, out var bucket))
+            {
+                rows.Add(row with { Bucket = bucket });
+            }
+        }
+    }
+
     /// <summary>What a spell of a worn piece changes on the character: a cantrip's row, and for one who swings an ordinary spell's too. Null for one that is not known.</summary>
-    private static (uint Type, uint Key, double Value)? RowOf(HerFrame frame, uint spell) =>
+    private static (uint Type, uint Key, double Value)? RowOf(uint spell, bool swings) =>
         AceCantripStatMods.Of(spell) is { } cantrip ? (cantrip.Type, cantrip.Key, cantrip.Value)
-        : frame.Hands is not null && SwingItemSpells.Of(spell) is { } own ? (own.Type, own.Key, own.Value)
+        : swings && SwingItemSpells.Of(spell) is { } own ? (own.Type, own.Key, own.Value)
         : null;
 
     private static void Once(List<string> todos, string todo)

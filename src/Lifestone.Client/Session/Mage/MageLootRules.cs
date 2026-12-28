@@ -1692,7 +1692,7 @@ public sealed class MageLootPlan : LootRules
                 why += ", a wear upgrade ranked first (" + item.Gear!.Verb + ")"; // M6 14 (m6-lore-cantrips)
             }
 
-            if (item.Gear is { Location: (uint)EquipMask.MeleeWeapon } hands)
+            if (item.Gear is { Location: (uint)EquipMask.MeleeWeapon or (uint)EquipMask.Shield } hands)
             {
                 why += ", for the hands: " + hands.Why;
             }
