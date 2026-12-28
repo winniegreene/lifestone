@@ -2987,12 +2987,13 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private LadderErrandCall? ErrandBandClosing(TrophyQuestInput input) =>
         _options.LadderQuests
-            ? AutopilotQuestRule.LadderCalls(input, QuestsAside).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
+            ? AutopilotQuestRule.LadderCalls(input, QuestsAside).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel && WeaponWait(c.Quest.Key, tell: false) is null)
             : null;
 
     /// <summary>
     /// The ladder errands decided, one line each, a band passed with its quest undone named once a session (skipped by name once the quest's own range no longer admits her; while it does, the call is late); the first that runs and is
-    /// callable now (<see cref="ErrandAgain"/>), or null. Every pick of a ladder errand comes here, so an errand waiting to be called again is skipped by name and the next due one is taken.
+    /// callable now (<see cref="ErrandAgain"/>), or null. Every pick of a ladder errand comes here, so an errand waiting to be called again, or for a better weapon (<see cref="WeaponWait"/>), is skipped by name and the next due one is
+    /// taken.
     /// </summary>
     /// <param name="input">The rule's inputs.</param>
     /// <param name="asker">Who asks, for the line that names a skipped errand.</param>
@@ -3011,7 +3012,7 @@ public sealed partial class AutopilotScenario
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
-        string? Waits(LadderErrandCall c) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) : null;
+        string? Waits(LadderErrandCall c, bool tell = false) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? WeaponWait(c.Quest.Key, tell) : null;
         if (!log)
         {
             return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);
@@ -3033,7 +3034,7 @@ public sealed partial class AutopilotScenario
 
         foreach (var waiting in calls)
         {
-            if (Waits(waiting) is { } wait)
+            if (Waits(waiting, tell: true) is { } wait)
             {
                 _log.Info(LogCategory, $"autopilot quest: key={waiting.Quest.Key}: not called now: {wait}: {asker} takes the next due errand (m6-errand-chain)");
             }
@@ -3078,9 +3079,10 @@ public sealed partial class AutopilotScenario
             return null; // her base skill is under what the made item asks to be wielded: the caller's way goes on, and the next way home asks again
         }
 
-        if (ladder && ErrandWaitsForWeapon(key))
+        if (ladder && WeaponWait(key, tell: true) is { } weapon)
         {
-            return null; // nothing he holds hurts what stands on its hunt's ground: the caller's way goes on, and the next way home asks again
+            _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for a weapon: {weapon}");
+            return null; // the caller's way goes on, and the next way home asks again
         }
 
         if (ladder && WaitsForVitae(key))

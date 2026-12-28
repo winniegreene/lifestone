@@ -899,6 +899,11 @@ public static partial class AutopilotPlain
     /// <param name="creature">The creature's name.</param>
     public static string WaitsForWeapon(string what, string creature) => $"Putting off {what}: no weapon she has can hurt the {creature}. She sets out once she finds one that does.";
 
+    /// <summary>A quest leads to a creature that is too much for her with the weapon in her hand.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="creature">The creature's name.</param>
+    public static string WaitsForCave(string what, string creature) => $"Putting off {what}: the {creature} there is too much for her with the weapon she holds. She sets out once she can beat one.";
+
     /// <summary>A quest with a fight in it waits for the buff bot's round.</summary>
     public static string WaitsForRound(string what) => $"Putting off {what}: she needs fresh buffs from {KojiName} for its fights. She sets out with the next ones.";
 

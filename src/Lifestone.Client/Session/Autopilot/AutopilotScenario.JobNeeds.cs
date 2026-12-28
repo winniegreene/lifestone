@@ -1,7 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
@@ -237,23 +239,44 @@ public sealed partial class AutopilotScenario
             : (skill, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) + MasteryWords(session, skill) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)})"));
     }
 
-    private readonly HashSet<string> _weaponWaitNoted = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _weaponWaitTold = new(StringComparer.Ordinal);
 
-    /// <summary>A ladder errand waits while no weapon of his hurts what carries its hunt's item (<see cref="ErrandWeapon"/>); said once for each creature.</summary>
-    private bool ErrandWaitsForWeapon(string key)
+    /// <summary>
+    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or a creature of its stone's cave is one he cannot beat alone with
+    /// the weapon in his hand, by the villa's own rule (<see cref="CaveGuardsBeaten"/>). Only a find ends such a wait, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>). Null for a role that swings
+    /// no weapon.
+    /// </summary>
+    /// <param name="key">The errand's quest key.</param>
+    /// <param name="tell">True to say it in the story, once for each creature.</param>
+    private string? WeaponWait(string key, bool tell)
     {
-        if (ErrandWeapon(key) is not var (creature, wait))
+        if (_session is not { } session || session.State.Policy.Role.Attack != RoleAttack.Swing)
         {
-            return false;
+            return null;
         }
 
-        if (_weaponWaitNoted.Add(key + ":" + creature))
+        string creature, wait, says;
+        if (ErrandWeapon(key) is { } hunt)
         {
-            _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for a weapon: {wait}");
-            _story.Add(_clock, AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature));
+            (creature, wait) = hunt;
+            says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
+        }
+        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && !CaveGuardsBeaten(session, cave))
+        {
+            creature = Bestiary.Find(_cavesClosedBy[key])?.Identity.Name ?? "creature";
+            (wait, says) = ($"the {creature} of the cave of the {cave.StoneName} is one he cannot beat alone with the weapon in his hand", AutopilotPlain.WaitsForCave(QuestPlain(key), creature));
+        }
+        else
+        {
+            return null;
         }
 
-        return true;
+        if (tell && _weaponWaitTold.Add(key + ":" + creature))
+        {
+            _story.Add(_clock, says);
+        }
+
+        return wait;
     }
 
     /// <summary>

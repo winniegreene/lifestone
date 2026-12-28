@@ -43,8 +43,8 @@ public sealed partial class AutopilotSwordsmanTests
     }
 
     /// <summary>
-    /// The golem that carries the sword's motes takes nothing from fire and all of lightning (weenie_properties_float 67 and 70 of 23082 are 0 and 1). With a sword of fire alone he stays out of its caves, and the story says why once;
-    /// with a sword of lightning in his pack he goes.
+    /// The golem that carries the sword's motes takes nothing from fire and all of lightning (weenie_properties_float 67 and 70 of 23082 are 0 and 1). With a sword of fire alone he stays out of its caves, the story says why once
+    /// and the next due errand is taken; with a sword of lightning in his pack he goes.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(false)]
@@ -64,21 +64,52 @@ public sealed partial class AutopilotSwordsmanTests
             hands.Give(Sword("Lightning Broad Sword", 0x40));
         }
 
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(lightning ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(lightning ? [] : [AutopilotPlain.WaitsForWeapon("the quest A test errand", "Nubilous Golem")], putOff);
+
+        static HandItem Sword(string name, uint type) =>
+            new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+    }
+
+    /// <summary>The errand to a stone's cave goes by the villa's own rule: one he cannot beat alone stands there, so he leaves it, the story says so once, and the next due errand is taken.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_stones_errand_waits_while_a_guard_of_its_cave_is_too_much_for_him(bool beats)
+    {
+        const string Key = "minor-smoldering-stone";
+        const uint Gout = 21164;
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => c.Facts.WallDeath = (_, wcid) => wcid == Gout && !beats ? 1 : 0;
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(beats ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
+    }
+
+    private const string AnotherErrand = "nen-ai-pet-drudge";
+
+    // the errands he starts from home before his next fight, and what the story says of the ones he puts off: the one given, and one with no fight in it that is due after it
+    private static (string[] Started, string[] PutOff) ErrandsOnTheWayOut(ApWorld w, HandsServer hands, Quest errand)
+    {
+        Quest[] quests = [errand, LadderErrandTests.Errand(from: 5, before: 40, key: AnotherErrand)];
         var timers = w.Quests = new QuestTimers("Hazzard");
         var station = w.Factory.Script!;
-        w.Factory.Script = spec => spec.Kind != StationKinds.Quest ? station(spec) : LadderErrandTests.Completes(spec, errand, timers);
+        w.Factory.Script = spec => spec.Kind != StationKinds.Quest ? station(spec) : LadderErrandTests.Completes(spec, quests.Single(q => q.Key == KeyOf(spec)), timers);
         var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = false });
-        autopilot.TrophyQuests = [errand];
+        autopilot.TrophyQuests = quests;
         var told = new List<string>();
         autopilot.Story.Changed += () => told.Add(autopilot.Story.Back(0).Text);
 
         w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000, _ => hands.Pump());
 
-        Assert.Equal(lightning ? 1 : 0, w.Factory.Made.Count(m => m.Kind == StationKinds.Quest));
-        Assert.Equal(lightning ? [] : [AutopilotPlain.WaitsForWeapon("the quest A test errand", "Nubilous Golem")], told.Where(t => t.StartsWith("Putting off", StringComparison.Ordinal)));
+        return ([.. w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(KeyOf)], [.. told.Where(t => t.StartsWith("Putting off", StringComparison.Ordinal))]);
 
-        static HandItem Sword(string name, uint type) =>
-            new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+        static string KeyOf(StationSpec spec) => spec.Arguments[JourneyPlans.QuestArgument];
     }
 
     /// <summary>
