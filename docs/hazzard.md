@@ -530,9 +530,9 @@ unless it says off). Health to Stamina Self takes half his health, up to the lev
   fights the spell spends what he holds over that, and with no use free only as much health as Heal Self repays. In a fight
   for his life it may spend them all (`SecondWind.Uses`).
 - **When.** Where his own buffs may be cast: nothing that can attack him within 24 m and no attack heard for 10 s
-  (`SwapQuiet`). A rest that begins sooner waits for that on his feet, and one that begins for his health alone asks for no
-  spell. An attack or a creature that comes within the 24 m ends the move: the cast in flight finishes, and sword and shield
-  come back.
+  (`SwapQuiet`). In a rest that begins sooner he lies down all the same, and gets up for the spell once it may go. A rest that
+  begins for his health alone asks for no spell. An attack or a creature that comes within the 24 m ends the move: the cast in
+  flight finishes, and sword and shield come back.
 - **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
   counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
   mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the

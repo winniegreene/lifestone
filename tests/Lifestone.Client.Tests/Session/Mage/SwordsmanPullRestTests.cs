@@ -129,12 +129,14 @@ public sealed class SwordsmanPullRestTests
         Assert.Equal(0, r.R.Api.Move.AutomationHeld); // no key of the rest reads as a walk that keeps him from his next swing
     }
 
+    internal static void HasABody(FightManaTests.Rig r) => HasABody(r.R);
+
     /// <summary>The server answers the posture keys of a body of his.</summary>
-    internal static void HasABody(FightManaTests.Rig r)
+    internal static void HasABody(WorldActionRig rig)
     {
         ushort movement = 100;
-        var h = r.R.H.R;
-        r.R.Api.Move.Bind(
+        var h = rig.H.R;
+        rig.Api.Move.Bind(
             new C2VitalsRig.PostureSpy
             {
                 Echo = command => h.Reducer.OnUpdateMotion(
