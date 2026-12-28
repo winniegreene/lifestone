@@ -269,9 +269,9 @@ public sealed partial class AutopilotScenario
     private readonly HashSet<string> _weaponWaitTold = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or a creature of its stone's cave is one he cannot beat alone with
-    /// the weapon in his hand, by the villa's own rule (<see cref="CaveGuardsBeaten"/>). Only a find ends such a wait, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>). Null for a role that swings
-    /// no weapon.
+    /// Why the ladder errand <paramref name="key"/> waits for a better weapon, or null: nothing he holds hurts what carries its hunt's item (<see cref="ErrandWeapon"/>), or the creatures of its stone's cave are more than he can beat as he
+    /// stands, by the villa's own rule (<see cref="CaveShutBy"/>). A find ends such a wait, and for a cave another level or round of buffs too, so every pick of an errand goes on to the next due one (<see cref="LadderErrandCalled"/>).
+    /// Null for a role that swings no weapon.
     /// </summary>
     /// <param name="key">The errand's quest key.</param>
     /// <param name="tell">True to say it in the story, once for each creature.</param>
@@ -288,10 +288,13 @@ public sealed partial class AutopilotScenario
             (creature, wait) = hunt;
             says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
         }
-        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && !CaveGuardsBeaten(session, cave))
+        else if (WritFacts.Caves.FirstOrDefault(c => c.QuestKey == key) is { } cave && CaveShutBy(session, cave) is { } by)
         {
-            creature = Bestiary.Find(_cavesClosedBy[key])?.Identity.Name ?? "creature";
-            (wait, says) = ($"the {creature} of the cave of the {cave.StoneName} is one he cannot beat alone with the weapon in his hand", AutopilotPlain.WaitsForCave(QuestPlain(key), creature));
+            var many = by.Sum(b => b.Count);
+            creature = many == 1 ? Bestiary.Find(by[0].Wcid)?.Identity.Name ?? "creature" : "pack";
+            (wait, says) = many == 1
+                ? ($"the {creature} of the cave of the {cave.StoneName} is one he cannot beat alone with the weapon in his hand", AutopilotPlain.WaitsForCave(QuestPlain(key), creature))
+                : (string.Create(CultureInfo.InvariantCulture, $"the {many} creatures of the cave of the {cave.StoneName} that can come together are more than he can beat as he stands"), AutopilotPlain.WaitsForCavePack(QuestPlain(key), many));
         }
         else
         {

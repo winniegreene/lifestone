@@ -80,7 +80,6 @@ public sealed partial class AutopilotSwordsmanTests
     public void The_stones_errand_waits_while_a_guard_of_its_cave_is_too_much_for_him(bool beats)
     {
         const string Key = "minor-smoldering-stone";
-        const uint Gout = 21164;
         var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
         var (w, hands) = AfterHisFirstJourney();
         w.Prime = c => c.Facts.WallDeath = (_, wcid) => wcid == Gout && !beats ? 1 : 0;
@@ -90,6 +89,64 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(beats ? [Key, AnotherErrand] : [AnotherErrand], started);
         Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
     }
+
+    /// <summary>One Gout is his and the five that come together are not: the errand to their cave waits as it does for one that is too much for him.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_stones_errand_waits_while_the_creatures_of_its_cave_are_too_many_for_him_together(bool beats)
+    {
+        const string Key = "minor-smoldering-stone";
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack) => pack.Single() == (Gout, 5) && !beats ? 1 : 0);
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(beats ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCavePack("the quest A test errand", 5)], putOff);
+    }
+
+    /// <summary>The villa's fetches go by the same rule: he takes a stone from each cave but the two whose creatures are too many for him together.</summary>
+    [Fact]
+    public void The_villa_fetches_no_stone_from_a_cave_whose_creatures_are_too_many_for_him_together()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack) => pack[0].Wcid is Gout or Zefir ? 1 : 0);
+        VillaRig.NoHouse(w);
+        var now = new DateTimeOffset(2026, 11, 16, 18, 0, 0, TimeSpan.Zero);
+        var timers = w.Quests = new QuestTimers("Hazzard");
+        var station = w.Factory.Script!;
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.Logistics => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=0 bought=0"),
+            StationKinds.Villa => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "ok=yes reason=bought"),
+            StationKinds.Quest => new ScriptedRun(
+                spec.Name,
+                _ =>
+                {
+                    timers.Complete(QuestCatalog.Get(KeyOf(spec)), now, QuestTimers.HowItem);
+                    return ScenarioStatus.Succeeded;
+                },
+                () => $"key={KeyOf(spec)} from=home steps=2/2 done=yes xp=+0 reward_line=0 timer=saved ok=yes fail=none"),
+            _ => station(spec),
+        };
+        var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = true, TripAfterKills = 1 });
+        (autopilot.TrophyQuests, autopilot.VillaNowForTest, autopilot.VillaMinLevelForTest) = ([], now, 6);
+
+        w.Run(autopilot, a => a.VillaFetches >= 2 && a.State == AutopilotState.KnownState, 20000, _ => hands.Pump());
+
+        Assert.Equal(["minor-shivering-stone", "minor-stinging-stone"], w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(KeyOf));
+        string[] passedBy = [.. w.Lines.Where(l => l.StartsWith("villa: the cave of the ", StringComparison.Ordinal))];
+        Assert.Collection(
+            passedBy,
+            l => Assert.StartsWith("villa: the cave of the Minor Smoldering Stone is passed by: 5 of 'Gout' (class 21164) come together, and those she cannot beat at level ", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("villa: the cave of the Minor Sparking Stone is passed by: 8 of 'Sufut Zefir' (class 7128) come together", l, StringComparison.Ordinal));
+    }
+
+    private const uint Gout = 21164, Zefir = 7128;
+
+    private static string KeyOf(StationSpec spec) => spec.Arguments[JourneyPlans.QuestArgument];
 
     private const string AnotherErrand = "nen-ai-pet-drudge";
 
@@ -108,8 +165,6 @@ public sealed partial class AutopilotSwordsmanTests
         w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000, _ => hands.Pump());
 
         return ([.. w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(KeyOf)], [.. told.Where(t => t.StartsWith("Putting off", StringComparison.Ordinal))]);
-
-        static string KeyOf(StationSpec spec) => spec.Arguments[JourneyPlans.QuestArgument];
     }
 
     /// <summary>

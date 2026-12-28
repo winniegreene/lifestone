@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
@@ -374,6 +375,25 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
 
         Assert.True(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(burning, Pack(burning, gout, 1), Times, Paces)));
         Assert.False(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, Pack(him, gout, 1), Times, Paces)));
+    }
+
+    /// <summary>
+    /// The most that can be on him together in a stone's cave is nothing he falls to at 60 under the buff bot's round; at 40 the rats with the Mosswarts outlast his stamina. On his own lines at 60 he beats each creature of three of the
+    /// caves alone, and the pack of none.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_packs_of_the_stone_caves_are_his_under_the_round_and_not_on_his_own_lines()
+    {
+        Assert.Empty(Shut(Him(60)));
+        Assert.Equal(["minor-stinging-stone"], Shut(Him(40)));
+
+        var alone = SwordsmanSheet.Alone(fixture.Dats, 60).Sheet;
+        Assert.Equal(["minor-shivering-stone", "minor-stinging-stone", "minor-sparking-stone"], WritFacts.Caves.Where(c => c.Guards.All(g => !TooMuch(alone, [(g, 1)]))).Select(c => c.QuestKey));
+        Assert.Equal(WritFacts.Caves.Select(c => c.QuestKey), Shut(alone));
+
+        string[] Shut(HerSheet him) => [.. WritFacts.Caves.Where(c => TooMuch(him, c.Together)).Select(c => c.QuestKey)];
+        bool TooMuch(HerSheet him, IReadOnlyList<(uint Wcid, int Count)> pack) =>
+            RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, pack.Select(p => GroupMember.Of(him, Kind(p.Wcid), Times, Paces, p.Count)).ToArray(), Times, Paces));
     }
 
     /// <summary>Of the kinds with no figure of a kill, only one that may take his health before his stamina is gone is a wall: how long the kill takes is not known, but his swings last no longer.</summary>

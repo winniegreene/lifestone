@@ -907,6 +907,12 @@ public static partial class AutopilotPlain
     /// <param name="creature">The creature's name.</param>
     public static string WaitsForCave(string what, string creature) => $"Putting off {what}: the {creature} there is too much for her with the weapon she holds. She sets out once she can beat one.";
 
+    /// <summary>A quest leads to creatures she can beat one by one, but not as many as can come at her there.</summary>
+    /// <param name="what">The quest in a player's words.</param>
+    /// <param name="many">How many can come together.</param>
+    public static string WaitsForCavePack(string what, int many) =>
+        string.Create(CultureInfo.InvariantCulture, $"Putting off {what}: {many} creatures there can come at her at once, which is too many for her now. She sets out once she can beat them together.");
+
     /// <summary>A quest with a fight in it waits for the buff bot's round.</summary>
     public static string WaitsForRound(string what) => $"Putting off {what}: she needs fresh buffs from {KojiName} for its fights. She sets out with the next ones.";
 

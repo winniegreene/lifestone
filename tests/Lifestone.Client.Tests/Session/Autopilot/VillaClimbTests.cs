@@ -117,6 +117,19 @@ public sealed partial class VillaClimbTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("villa: the cave of the ", StringComparison.Ordinal) && !l.Contains("Smoldering", StringComparison.Ordinal));
     }
 
+    /// <summary>How many of a cave's creatures come together is asked for one who swings alone: a caster's fetches go to every cave whose creatures she beats one by one.</summary>
+    [Fact]
+    public void A_casters_fetches_ask_nothing_of_a_caves_pack()
+    {
+        var (w, autopilot, steps) = Climber(houseKnown: true, prime: c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, _) => 1));
+        w.Run(autopilot, a => a.VillaFetches >= 4 && a.State == AutopilotState.KnownState, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        Assert.Equal(["fetch:minor-shivering-stone", "fetch:minor-stinging-stone", "fetch:minor-smoldering-stone", "fetch:minor-sparking-stone"], steps.Skip(1).Take(4));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("villa: the cave of the ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void M6_16_E5a2_with_a_short_coin_the_lockpick_step_starts_on_a_note_held_inside_a_side_pack()
     {

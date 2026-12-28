@@ -1268,8 +1268,8 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
   base Heavy Weapons is 325 his hands take it between two fights, on any ground where it fells the creatures fastest.
 - **The Smoldering Stone is an errand of its own from 75,** with the sword made or not, as it is for a war mage. A stone left
   over goes into a writ for the villa. The errand asks what the villa's fetch asks ("The villa beside Qwinnie's"): it waits
-  while a creature of the cave is one he cannot beat alone with the weapon in his hand. A Gout takes nothing from the sword's
-  fire.
+  while a creature of the cave is one he cannot beat alone with the weapon in his hand, or the five Gouts that can come
+  together are too many for him. A Gout takes nothing from the sword's fire.
 
 ### The villa beside Qwinnie's
 
@@ -1291,7 +1291,7 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **It is on in his first file:** `villa = on`, and `auto` for the four stone fetches. `villa = off` leaves the whole of it
   alone.
 
-**All four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
+**Under the buff bot's round all four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
 once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in the Pathwarden plate, under
 the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that chance stays under 1% against
 all that can come together. With the creation's dirk it does too, except against the Stinging cave's sixteen: his stamina
@@ -1317,6 +1317,15 @@ sees him within 22 m: where the five Mosswarts stand, six to nine of the eleven 
 makes a creature a wall to his walks (`UnbeatableWalls.WhyNotAlone`). The rule is every climber's. A Gout takes nothing
 from fire, so with a fire weapon in his hand the Smoldering cave stays closed to him, to the villa's fetch and to his errand
 alike.
+
+**For one who swings it is passed by too while he cannot beat all that can come together** (`StoneCave.Together`,
+`UnbeatableWalls.WhyNotTogether`): 8 golems, 9 rats with the 5 Mosswarts, 5 Gouts, 8 Zefirs. The measure is the same one,
+his chance of dying with his kits over 1%. It is read again whenever his buffs or his weapon change, and the villa asks it
+at the end of a town trip, after the bot's round. With the Sword of Lost Light under the round no cave is passed by at 60,
+and at 40 the Stinging one is, for his stamina. On his own lines at 60, with the creation's dirk, he beats each creature of
+the Shivering, the Stinging and the Sparking cave alone and none of the packs (`SwordsmanRatingDatTests`). The villa then
+waits for the round, a better weapon or another level. A war mage's packs are not asked: the rating of a pack on her is
+harsher than her live fights there were.
 
 ## Starting him
 
