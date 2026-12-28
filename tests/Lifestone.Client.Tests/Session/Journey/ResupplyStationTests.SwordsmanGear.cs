@@ -248,6 +248,44 @@ public sealed partial class ResupplyStationTests
     }
 
     /// <summary>
+    /// While there is no score to judge by he keeps what he wears, and each line says it: the judges of before are a mage's. Outdoors he is judged by the grounds ahead, where a free place takes only a piece that gains, as
+    /// on any ground.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false, "he keeps what he wears")]
+    [InlineData(true, "the wear judges of before decide")]
+    public void With_no_score_yet_the_gears_lines_say_who_decides(bool mage, string who)
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        var trip = new GearTrip(world, 20, rated: false, mage: mage);
+        var desk = OutfitScoreDesk.For(trip.State);
+        var abode = GroundCatalog.Get("tusker-abode");
+        desk.Arm(GearJudgeMode.On, trip.Log, () => 0, outdoor: GearJudgeMode.On);
+        desk.NextGrounds = _ => [abode];
+        var absent = new List<string?>();
+        void Asks()
+        {
+            Assert.Null(desk.Terms(abode, out var why));
+            absent.Add(why);
+        }
+
+        Asks();
+        desk.Rating = new RatingDesk(dats, null, string.Empty, NullLogSink.Instance, (_, _) => Task.CompletedTask, TimeProvider.System, (_, _) => Task.CompletedTask); // its tables are never made
+        Asks();
+        Action<OutfitPack?>? done = null;
+        desk.Use(world.Tables, (_, _, _, then) => done = then);
+        Asks();
+
+        Assert.All(absent, a => Assert.EndsWith("; " + who, a, StringComparison.Ordinal));
+        var told = trip.Told.Split('\n').Where(l => l.Contains("outfit score", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, told.Count);
+        Assert.All(told, l => Assert.Contains(who, l, StringComparison.Ordinal));
+        done!(new OutfitPack(abode.Key, [(Bestiary.Find(abode.TargetWcids().First())!, 1)], "the test's"));
+        Assert.Equal(!mage, desk.Terms(GroundCatalog.Get("holtburg-outskirts"))!.FillsOnGain);
+    }
+
+    /// <summary>
     /// A bag of 39 pieces that he could all wear, on the maps of his ground and the next: the search, its exact scores and the keep end within the wait the visit gives them. The maps are built before, as the game makes them ahead of a
     /// visit.
     /// </summary>
@@ -391,7 +429,9 @@ public sealed partial class ResupplyStationTests
                 : OutfitScore.Lone(sheet, ground, world.Tables.Times, world.Tables.Paces)));
         }
 
-        private GameState State => _home.Vendor.State;
+        public GameState State => _home.Vendor.State;
+
+        public ILogSink Log => _home.Vendor.H.Log;
 
         public string Told => string.Join("\n", _home.Lines);
 
