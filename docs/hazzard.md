@@ -954,6 +954,13 @@ can buy is not for him (`CharacterRole.BuysLeatherSet`).
 the gear keep and the sale all ask it. Armour, Melee Defense, his weapon skill, health and stamina count by what they change
 there. He has no points for anything his fight does not feel, as a mage has for her lines.
 
+- **The field judges at a glance, the trip in full.** The loot and the gear phase score a piece against the pack of the
+  ground's best spot (`OutfitScore.Fast`). The search and the keep score the whole hour on the ground's map
+  (`OutfitScore.Exact`), and the keep asks the next two grounds of his ladder too. So a piece he took can lose at the
+  trip: where the creatures that come back bound the hour, a shorter fight adds nothing to it. On Tusker Abode at level
+  20 he takes the hauberk below and carries it for Tusker Barracks; in the Barracks at level 60 he takes it and sells
+  it. With `outfit_armour = on` he puts it on in both: of two sets with the same hour, the one that costs him at least
+  5% less health a fight wins (`OutfitHealthTie`; [autopilot-rules.md](autopilot-rules.md), "Out of the robe").
 - **What the bot's round and his own buffs hold already is worth nothing on a piece.** The registry is worked out for each
   outfit: the bot's round while it covers him, then every line of his own that this outfit lets him cast, then the piece's
   spells (`GearBuffs.Regrow`). So the plate's five lines on his attributes cost him nothing under the round. Without it they count
@@ -973,8 +980,9 @@ there. He has no points for anything his fight does not feel, as a mage has for 
   this visit (`GearKeepMemory.SearchStands`). With none he keeps what he wears and sells the rest, but for a great piece of
   use to him, which waits for a visit that can weigh it.
 
-`ResupplyStationTests.Each_caller_judges_a_found_piece_by_his_fight` holds the verdicts on thirteen pieces of the server's
-own at levels 10, 20, 30, 40 and 60. These are the model's gains for some of them, in percent of the experience an hour under
+`ResupplyStationTests.Each_caller_judges_a_found_piece_by_his_fight` holds the verdicts on thirteen pieces of the
+server's own at levels 10, 20, 30, 40 and 60, and `Found_gear_on_a_grounds_own_map_is_worn_or_carried_or_sold` those of
+seven on his grounds' own maps. These are the model's gains for some of them, in percent of the experience an hour under
 the bot's round, against one creature of his ground at a time (`OutfitScore.Lone`), on his sheets from the simulator:
 
 | Piece, in place of | 10 | 20 | 30 | 40 | 60 |

@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
@@ -197,6 +199,79 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(0u, trip.Bare);
     }
 
+    /// <summary>
+    /// The same callers on the maps of his grounds: Tusker Abode at level 20, the Barracks at 40 and 60, each without and with the health key (<c>outfit_armour</c>). W: the loot takes the piece and the trip puts it on. N: taken, and
+    /// carried for the ground ahead. S: taken and sold. -: left on the corpse, and the trip would sell it.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> HisVerdictsOnTheMaps = new Dictionary<string, string>
+    {
+        [LootRows.Hauberk.Name] = "NW WW SW",
+        [LootRows.PlateGauntlets.Name] = "NN WW SS",
+        [LootRows.StuddedBoots.Name] = "SS WW --",
+        [LootRows.Helm.Name] = "NW WW SW",
+        [LootRows.PoetsShirt.Name] = "NN WW WW",
+        [LootRows.ProwessRing.Name] = "WW WW WW",
+        [LootRows.LeatherBoots.Name] = "-- -- --",
+    };
+
+    /// <summary>
+    /// The loot and the gear phase score a piece against the pack of the ground's best spot, the visit's search and keep over the whole hour on its map. Where the creatures that come back bound the hour, a shorter fight adds nothing to
+    /// it, and a piece he took is worn for the health it saves or not at all.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Found_gear_on_a_grounds_own_map_is_worn_or_carried_or_sold()
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        foreach (var piece in LootRows.All.Where(p => HisVerdictsOnTheMaps.ContainsKey(p.Name)))
+        {
+            string Verdict(int level, string ground, GearJudgeMode health)
+            {
+                var trip = new GearTrip(world, level, map: ground, health: health);
+                var found = trip.Finds(piece);
+                Assert.Equal(found, trip.CallsBetter(piece));
+                trip.Runs();
+                Assert.Equal(0u, trip.Bare);
+                return (found, trip.Kept(piece), trip.Sold(piece), trip.Wears(piece)) switch
+                {
+                    (true, GearKeepReason.Worn, false, true) => "W",
+                    (true, GearKeepReason.NextGround, false, false) => "N",
+                    (true, null, true, false) => "S",
+                    (false, null, true, false) => "-",
+                    var other => other.ToString(),
+                };
+            }
+
+            var read = new[] { (20, "tusker-abode"), (40, "tusker-barracks"), (60, "tusker-barracks") }.Select(g => Verdict(g.Item1, g.Item2, GearJudgeMode.Off) + Verdict(g.Item1, g.Item2, GearJudgeMode.On));
+            Assert.Equal((piece.Name, HisVerdictsOnTheMaps[piece.Name]), (piece.Name, string.Join(" ", read)));
+        }
+    }
+
+    /// <summary>
+    /// A bag of 39 pieces that he could all wear, on the maps of his ground and the next: the search, its exact scores and the keep end within the wait the visit gives them. The maps are built before, as the game makes them ahead of a
+    /// visit.
+    /// </summary>
+    [RequiresDatsFact]
+    [Trait("Tier", "Timing")] // a wall-clock bound
+    public void The_search_and_the_keep_of_his_gear_end_within_the_visits_wait()
+    {
+        using var dats = DatSet.Open();
+        var world = new GearWorld(dats);
+        new GearTrip(world, 20, map: "tusker-abode").Runs();
+        var trip = new GearTrip(world, 20, map: "tusker-abode");
+        for (var i = 0; i < 39; i++)
+        {
+            var piece = LootRows.All[i % LootRows.All.Count];
+            trip.Gives(piece with { Name = $"{piece.Name} {i}", ArmorLevel = piece.ArmorLevel is { } level ? level + i : null });
+        }
+
+        var from = world.Worked;
+        trip.Runs();
+
+        Assert.Contains("46 piece(s) owned", trip.Told, StringComparison.Ordinal);
+        Assert.InRange((world.Worked - from).TotalSeconds, 0, OutfitScoreDesk.WaitSeconds);
+    }
+
     [GeneratedRegex("^(Flame|Frost|Acid|Force|Lightning|Shock|Whirling) (Bolt|Stream|Wave|Blade) (I|II|III|IV|V|VI)$")]
     private static partial Regex MageBolt();
 
@@ -240,6 +315,20 @@ public sealed partial class ResupplyStationTests
         public IReadOnlyList<uint> MageBook => field ??= [.. CharacterRole.WarMage.Buffs.BuffOrder.SelectMany(l => l.Spells).Select(s => s.Id), .. Spells.Where(s => MageBolt().IsMatch(s.Value.Name)).Select(s => s.Key).Order()];
 
         public DatSet Dats => dats;
+
+        /// <summary>The rating's desk, so a ground's map is built once a test. Its work is done where it is asked for, and nothing waits on the machine.</summary>
+        public RatingDesk Rating => field ??= new RatingDesk(dats, null, string.Empty, NullLogSink.Instance, Inline, TimeProvider.System, Inline);
+
+        /// <summary>The time of that work: the maps, the packs, the search's exact scores and the keep.</summary>
+        public TimeSpan Worked { get; private set; }
+
+        private Task Inline(string name, Action work)
+        {
+            var began = Stopwatch.GetTimestamp();
+            work();
+            Worked += Stopwatch.GetElapsedTime(began);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>One town trip at a level: the swordsman's in his plate with his dirk and shield, or a mage's in her robe. The rating's work is done where it is asked for, so nothing waits on the machine.</summary>
@@ -258,10 +347,12 @@ public sealed partial class ResupplyStationTests
         /// <param name="rated">The wearer's fights can be rated.</param>
         /// <param name="mage">The trip is a mage's, and she fights two of the ground's first kind at once.</param>
         /// <param name="weapon">What he holds in place of his dirk.</param>
-        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true, bool mage = false, HandItem? weapon = null)
+        /// <param name="map">A ground whose own map gives the fights and the hour, as in the game, and the ones of his ladder after it for the keep. Null: the ground of his level, one creature at a time.</param>
+        /// <param name="health">The health key among outfits of the same hour, <c>outfit_armour</c>.</param>
+        public GearTrip(GearWorld world, int level, bool round = true, string? silent = null, bool rated = true, bool mage = false, HandItem? weapon = null, string? map = null, GearJudgeMode health = GearJudgeMode.Off)
         {
             _world = world;
-            _home = new Home(level switch { 10 => "tusker-lodge", 20 or 30 => "tusker-abode", _ => "tusker-barracks" }, 1000);
+            _home = new Home(map ?? level switch { 10 => "tusker-lodge", 20 or 30 => "tusker-abode", _ => "tusker-barracks" }, 1000);
             State.Policy = mage ? Policies.Climber() : Policies.Swordsman();
             _home.Vendor.H.Describe(mage ? MageAt(level) : SwordsmanSheet.At(level));
             BuffBotCover.For(State).Set(round, "test", State.Policy.Role.BuffBotRound);
@@ -286,15 +377,15 @@ public sealed partial class ResupplyStationTests
                 return;
             }
 
-            static Task Inline(string name, Action work)
+            _desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => _home.Stations.View.Clock.Now, search: GearJudgeMode.On, keep: GearJudgeMode.On, spares: GearJudgeMode.Report, armour: health);
+            _desk.Rating = world.Rating;
+            _desk.Rating.MakeTables();
+            if (map is not null)
             {
-                work();
-                return Task.CompletedTask;
+                _desk.NextGrounds = g => [.. AutopilotScenario.AroundGroundsOf(LadderLoader.For(State.Policy.Role), null, g).Where(n => n.Key != g.Key)];
+                return;
             }
 
-            _desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => _home.Stations.View.Clock.Now, search: GearJudgeMode.On, keep: GearJudgeMode.On, spares: GearJudgeMode.Report);
-            _desk.Rating = new RatingDesk(world.Dats, null, string.Empty, NullLogSink.Instance, Inline, TimeProvider.System, Inline);
-            _desk.Rating.MakeTables();
             _desk.Use(world.Tables, (ground, sheet, _, done) => done(mage
                 ? new OutfitPack(ground.Key, [(Bestiary.Find(ground.TargetWcids().First())!, 2)], "the test's")
                 : OutfitScore.Lone(sheet, ground, world.Tables.Times, world.Tables.Paces)));
