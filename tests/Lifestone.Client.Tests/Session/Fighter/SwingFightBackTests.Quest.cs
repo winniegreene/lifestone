@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Net.Messages;
 
@@ -160,6 +161,38 @@ public sealed partial class SwingFightBackTests
         Plays(rig, host);
 
         Assert.True(rig.Logged("'Tusker Slave' 0x80001001 still stands (the fight left it): its body is off this walk's plans"), rig.Tail(60));
+    }
+
+    /// <summary>
+    /// The corridor leads 80 m away from its end before it turns, and something stops him on it more often than the long window counts (<see cref="WalkStops.LongWindow"/>).
+    /// He stands farther from its end at every stop in the straight line, and the way left grows shorter all the time.
+    /// </summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void Held_up_again_and_again_on_a_winding_way_he_goes_on_while_the_way_left_grows_shorter(Host host)
+    {
+        const int Stops = 8;
+        var met = 0u;
+        using var rig = On(host, r =>
+        {
+            r.Road.Winds["the far end"] = [r.Floors(-80).Origin, r.Floors(-80, 10).Origin, r.Floors(30, 10).Origin];
+            r.Road.OnWalk = (walk, gone) =>
+            {
+                if (walk.Destination.Location.Name == "the far end" && gone > 6 && met < Stops && !r.Lives(First + met))
+                {
+                    Slave(r, First + ++met, 2);
+                    r.Follows(First + met, "the far end");
+                    r.AttacksPlayer(First + met);
+                }
+            };
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Logged(host == Host.Trip ? $"after fight-back {Stops}: arrived by Run" : GoesOn(host)), 400), rig.Tail(60));
+
+        Clean(rig);
+        Assert.Equal(Stops, rig.Kills);
+        Assert.True(rig.Logged($"stop {Stops}: gaining: "), rig.Tail(60));
     }
 
     [Fact]

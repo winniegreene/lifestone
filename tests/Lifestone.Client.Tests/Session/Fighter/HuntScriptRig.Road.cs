@@ -185,6 +185,9 @@ internal sealed partial class HuntScriptRig
         /// <summary>Called on each frame of a walk, with the metres it went before.</summary>
         public Action<TravelRequest, double>? OnWalk { get; set; }
 
+        /// <summary>The corners of the corridor to a place, first first, by the place's name. A walk there takes them, and shows its plan while it runs.</summary>
+        public Dictionary<string, List<Vector3>> Winds { get; } = [];
+
         /// <summary>True while something in the way holds him: the walk goes on and he does not move.</summary>
         public bool Stuck { get; set; }
 
@@ -198,6 +201,11 @@ internal sealed partial class HuntScriptRig
                 var goal = request.Destination.Location.Position;
                 var end = new CellFrame(goal.CellId, new AcFrame(goal.Local, Quaternion.Identity));
                 session.State.Objects.WalkAwareness.PublishRoute(this, new NavPath(NavPathStatus.Found, [new NavWaypoint(rig.Here, false), new NavWaypoint(end, false)], null, []));
+            }
+            else if (Winds.TryGetValue(request.Destination.Location.Name, out var corners))
+            {
+                var ahead = corners.Append(request.Destination.Location.Position.Local).Select(at => rig.Here with { CellId = rig.CellAt(at), Frame = rig.Here.Frame with { Origin = at } });
+                session.State.Objects.WalkAwareness.PublishRoute(this, new NavPath(NavPathStatus.Found, [new(rig.Here, false), .. ahead.Select(at => new NavWaypoint(at, false))], null, []));
             }
 
             return new Leg(this, rig, request, Refuses(request));
@@ -223,7 +231,9 @@ internal sealed partial class HuntScriptRig
                 road.OnWalk?.Invoke(request, _gone);
                 road.UnderHold += rig.ServerHolds ? 1 : 0;
                 var point = request.Destination.Location.Position;
-                var goal = request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var o) && o.Position is { } at ? at.Frame.Origin : point.Local;
+                var corners = road.Winds.GetValueOrDefault(request.Destination.Location.Name) ?? [];
+                var goal = request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var o) && o.Position is { } at ? at.Frame.Origin
+                    : corners.Count > 0 ? corners[0] : point.Local;
                 var here = rig.Here;
                 var way = goal - here.Frame.Origin;
                 var left = way.Length() - (request.ObjectGuid != 0 ? (float)Math.Max(request.Range, 1) : 0);
@@ -239,7 +249,18 @@ internal sealed partial class HuntScriptRig
                     }
                 }
 
-                return left - step > 1e-3 ? TravelStatus.Running : TravelStatus.Arrived;
+                if (left - step > 1e-3)
+                {
+                    return TravelStatus.Running;
+                }
+
+                if (corners.Count > 0)
+                {
+                    corners.RemoveAt(0);
+                    return TravelStatus.Running;
+                }
+
+                return TravelStatus.Arrived;
             }
 
             public void Pause()
@@ -252,6 +273,10 @@ internal sealed partial class HuntScriptRig
 
             public void Dispose()
             {
+                if (road.Winds.ContainsKey(request.Destination.Location.Name))
+                {
+                    rig.Session.State.Objects.WalkAwareness.PublishRoute(road, null); // the plan ends with the walk
+                }
             }
         }
     }

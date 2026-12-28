@@ -4296,15 +4296,19 @@ its name, as the notices name no guid; the bodies at her carry the rest of a pac
 run past are set aside.
 `QuestWalkFightBackTests` holds both ways.
 
-**How the walk stops measure the ground gained** (`WalkStops.RouteLeft`, `WorldRouteSearch.MetresLeft`). At each stop of a travel leg's or a
-quest's walk, both she and the goal in outdoor cells, the gain is read in route metres left: the land graph's route from where she stands to
-the goal (`--autopilot-land-graph`, docs/wayfinding.md "The land graph"), from her through the middles of the ground between to the goal. It
-is worked out again at each stop from her place, so a replan of the walk (a horizon, a reroute round a group) does not lengthen it; only her
-moving does. With no land graph, an end indoors or in a dungeon, or land that does not join the two, no route is known and the gain is read
-in the straight line. One verdict uses one measure: the route only when the stop now and every stop it compares against know it. The verdict
-names its measure, `by route metres left` or `by straight line, no route`, and the threshold (`RunPast.BlockedGainMetres`) and the three and
-six stops are the same for both. The straight line alone reads a route that first bends away from its goal as lost ground while she walks
-it. `WalkStopsTests` and `WorldRoutesTests` hold it.
+**How the walk stops measure the ground gained** (`GuardedWalkStops`, `WalkStops.RouteLeft`, `WorldRouteSearch.MetresLeft`). At each stop of a
+travel leg's or a quest's walk the gain is read in route metres left. With both her and the goal in outdoor cells that is the land graph's
+route from where she stands to the goal (`--autopilot-land-graph`, docs/wayfinding.md "The land graph"), from her through the middles of the
+ground between to the goal. It is worked out again at each stop from her place, so a replan of the walk (a horizon, a reroute round a group)
+does not lengthen it; only her moving does. The land graph has no rooms. Inside one dungeon the metres left are the rest of the walk's own
+last complete plan, measured in all three directions, since a floor above or below her is no shortcut. She walks only on a plan. So a stop
+before the walk's first plan was made where that plan starts, and an attack that comes before the next plan, with her drawn off the old one by
+the fight, finds her where the last stop was. With no land graph, one end on the land and the other in rooms, land that does not join the two,
+or her more than 3 m off the plan she walks, no route is known and the gain is read in the straight line. One verdict uses one measure: the
+route only when the stop now and every stop it compares against know it. The verdict names its measure, `by route metres left` or `by straight
+line, no route`, and the threshold (`RunPast.BlockedGainMetres`) and the three and six stops are the same for both. The straight line alone
+reads a route that first bends away from its goal as lost ground while she walks it. `WalkStopsTests`, `GuardedWalkStopsTests` and
+`WorldRoutesTests` hold it.
 
 **No mana in a quest's fight** (`QuestStepLeg.RestForMana`). A kill, a defence or a fight in the lane short of its cast's mana, with no
 dance that pays (the skirmish's fire dance, or the kill's mana-first dance), takes a mana drink first: the skirmish's own drink rule, and

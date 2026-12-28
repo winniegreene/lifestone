@@ -544,16 +544,16 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
         var goal = new Lifestone.Client.World.CellPosition(0x02AA0212, new(300, -30, 0));
         var path = new NavPath(NavPathStatus.Found,
             [new(start, false), new(At(10, -441), false), new(At(10, -30), false), new(At(300, -30, 0), false)], null, []);
-        var first = QuestStepLeg.RoomRouteLeft(path, start, goal);
-        var now = QuestStepLeg.RoomRouteLeft(path, here, goal);
+        var first = GuardedWalkStops.LeftInRooms(path, start, goal);
+        var now = GuardedWalkStops.LeftInRooms(path, here, goal);
         Assert.True(first - now > 80);
         var stops = Enumerable.Repeat(new WalkStop(443, 1, 1, first), 6).ToArray();
         Assert.True(WalkStops.Judge(stops, 499, 3).Retreat);
         Assert.False(WalkStops.Judge(stops, 499, 3, now).Retreat);
         Assert.True(WalkStops.Judge(stops, 443, 3, first).Retreat);
-        Assert.Null(QuestStepLeg.RoomRouteLeft(path, At(16, -440, 50), goal));
-        Assert.Null(QuestStepLeg.RoomRouteLeft(path, here, new(goal.CellId, new(80, -40, 30))));
-        Assert.Null(QuestStepLeg.RoomRouteLeft(null, here, goal));
+        Assert.Null(GuardedWalkStops.LeftInRooms(path, At(16, -440, 50), goal));
+        Assert.Null(GuardedWalkStops.LeftInRooms(path, here, new(goal.CellId, new(80, -40, 30))));
+        Assert.Null(GuardedWalkStops.LeftInRooms(null, here, goal));
     }
 
     [RequiresDatsFact]
@@ -580,9 +580,9 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
         var goal = new QuestPlace(0x02AA014D, new(300, -30, 0.005f), "Obsidian Rim");
         var path = Walk(0x02AA022F, new(50, -500, 30), goal, new NavMap());
         var end = new Lifestone.Client.World.CellPosition(goal.Cell, goal.Point!.Value);
-        var distance = QuestStepLeg.RoomRouteLeft(path, path.Waypoints[0].At, end);
+        var distance = GuardedWalkStops.LeftInRooms(path, path.Waypoints[0].At, end);
         Assert.True(distance > 600, $"Expected the full corridor, got {distance} m");
-        Assert.Equal(0, QuestStepLeg.RoomRouteLeft(path, path.Waypoints[^1].At, end));
+        Assert.Equal(0, GuardedWalkStops.LeftInRooms(path, path.Waypoints[^1].At, end));
     }
 
     [RequiresDatsFact]

@@ -57,7 +57,7 @@ internal abstract partial class TravelLeg
     protected const double FightBackReachMetres = HuntScenario.DefendReachMetres;
 
     private AttackWatch? _attackWatch;
-    private readonly List<Vitals.WalkStop> _walkStops = [];
+    private readonly GuardedWalkStops _walkStops = new();
 
     /// <summary>
     /// The attackers the fight-backs left on this leg, by guid (<see cref="Leave"/>): one that stayed beyond the cast range (M6 14 caught on the run: no longer left once its name is heard attacking her again,
@@ -243,7 +243,7 @@ internal abstract partial class TravelLeg
         var replanned = false;
         var (danceStops, afterDance) = (0, false); // M6 the dance before running on (rule b): the walk's stops for an owed dance, and whether the last stop was one
         var afterReroute = false; // the last stop asked for another way round a group (no fight; counted with the dance's stops)
-        _walkStops.Clear(); // M6 14 the crowded passage: this walk's stops by attackers, judged by progress (WalkStops)
+        _walkStops.Begin();
         BeginLane();
         for (var walk = 0; ; walk++)
         {
@@ -257,7 +257,7 @@ internal abstract partial class TravelLeg
                 : afterDance ? string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after the walk dance")
                 : string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after fight-back {walk - danceStops}");
             afterReroute = false;
-            foreach (var h in Catching(WalkToPoint(name, label, cell, at, purpose, reason, () => AttackerStops(atDoor: false), keepOff, way, use), f => failure = f))
+            foreach (var h in Catching(WalkToPoint(name, label, cell, at, purpose, reason, StopOnTheWalk, keepOff, way, use), f => failure = f))
             {
                 if (!TeleportSince(travelMark) && S.State.Self.Position is { } p)
                 {
@@ -441,11 +441,11 @@ internal abstract partial class TravelLeg
         }
 
         var metres = HerPlanar() is { } herNow && _runGoal is { } goalNow ? (double?)System.Numerics.Vector2.Distance(herNow, goalNow) : null;
-        var routeLeft = metres is null ? null : RouteLeftNow();
+        var routeLeft = metres is not null && WhereSheStands().At is { } standsAt ? _walkStops.RouteLeft(standsAt, _runGoalAt) : null;
         if (!retreating)
         {
-            var verdict = Skirmish.OnWalk(S.State.OwnerFigures, _walkStops, metres, routeLeft, FoughtBack);
-            Log($"walk stops: the walk to {label}, stop {_walkStops.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
+            var verdict = Skirmish.OnWalk(S.State.OwnerFigures, _walkStops.All, metres, routeLeft, FoughtBack);
+            Log($"walk stops: the walk to {label}, stop {_walkStops.All.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
             if (verdict.Retreat)
             {
                 RetreatDue("cap", $"the walk to {label}: {verdict.Why}: {stopped}");
@@ -472,7 +472,7 @@ internal abstract partial class TravelLeg
 
         if (metres is { } stoppedAt)
         {
-            _walkStops.Add(new Vitals.WalkStop(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore, routeLeft));
+            _walkStops.Add(stoppedAt, Skirmish.Casts - castsBefore, FightBackKills - killsBefore, routeLeft);
         }
 
         if (TookOnTheWalk(takenInto, fightMark, lastAlive, leg, label))
