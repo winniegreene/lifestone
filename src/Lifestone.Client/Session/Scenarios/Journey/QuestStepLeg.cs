@@ -494,15 +494,15 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     /// <summary>
     /// Kills one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the attackers only: each cast is check (the target alive, in range, the mana for the spell), act (the targeted cast), check (the outcome, then the target's death within 2 s). An attacker is the target first
-    /// (M5 D88). A fizzle is cast again; a busy answer waits a second; a components refusal fails the station by name.
+    /// (M5 D88). A fizzle is cast again; a busy answer waits a second; a components refusal fails the station by name. With <paramref name="waits"/> false the step waits for its creature itself: with none standing the kill is over.
     /// </summary>
-    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim)
+    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim, bool waits = true)
     {
         _killing++;
         try
         {
             // M6 16 Q8: the casting and the staying alive are the skirmish's (QuestStepLeg.Skirmish.cs)
-            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim)) { yield return h; }
+            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim, waits)) { yield return h; }
         }
         finally
         {
@@ -515,7 +515,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <summary>The corpse of <paramref name="victim"/>: check (it shows near where the creature died), act (walk up, open it, pick the item up), check (the item is in the pack), with one recovery (another PickUp).</summary>
     protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item)
     {
-        var wcid = item.Wcid!.Value;
         var killedAt = victim.KilledAt ?? S.Clock.Now;
         var corpse = victim.Corpse;
         while (corpse == 0)
@@ -534,11 +533,33 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
+        foreach (var h in TakeFrom(corpse, item)) { yield return h; }
+    }
+
+    /// <summary>
+    /// Walks up to <paramref name="corpse"/>, opens it and takes <paramref name="item"/>. A corpse names no weenie class: with <paramref name="sought"/> it may be another creature's of the same name, so one that is out of reach or holds no
+    /// such item is said and left, and no check fails.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> TakeFrom(uint corpse, QuestThing item, bool sought = false)
+    {
+        var wcid = item.Wcid!.Value;
         _claimedCorpses.Add(corpse);
         var corpseName = NameOf(corpse);
+        if (sought && Distance(corpse) > UseReachMetres && S.State.Objects.TryGet(corpse, out var lying) && S.Live.PlaceOf(lying) is { } p)
+        {
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, UseRange, UseReach: UseReachMetres), corpseName, optional: true)) { yield return h; }
+
+            if (LastTravelFailure is { } refused)
+            {
+                Log($"loot: the walk to {corpseName} (0x{corpse:X8}) was refused ({refused}): it is left");
+                yield break;
+            }
+        }
+
         foreach (var h in WalkTo(corpse, corpseName, UseRange)) { yield return h; }
 
-        for (var attempt = 0; attempt < 2 && InContainer(wcid, corpse) == 0; attempt++)
+        bool Lacks() => sought && Shown(corpse) && InContainer(wcid, corpse) == 0;
+        for (var attempt = 0; attempt < 2 && InContainer(wcid, corpse) == 0 && !Lacks(); attempt++)
         {
             if (attempt == 1)
             {
@@ -549,11 +570,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
-            foreach (var h in Until(() => InContainer(wcid, corpse) != 0, AfterSeconds)) { yield return h; }
+            foreach (var h in Until(() => InContainer(wcid, corpse) != 0 || Lacks(), AfterSeconds)) { yield return h; }
         }
 
+        NoteWants(corpse);
         var inside = InContainer(wcid, corpse);
-        if (Verify(inside != 0, $"loot: {corpseName} does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}"))
+        if (sought && inside == 0)
+        {
+            Log($"loot: {corpseName} (0x{corpse:X8}) does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}");
+        }
+        else if (Verify(inside != 0, $"loot: {corpseName} does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}"))
         {
             for (var attempt = 0; attempt < 2 && InPack(wcid).Count == 0; attempt++)
             {

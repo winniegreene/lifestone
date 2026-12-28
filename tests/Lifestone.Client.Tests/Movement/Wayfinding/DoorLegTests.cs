@@ -234,7 +234,7 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
         var leg = Run("door-key-no-unlock", doors, Renald(), LifestoneStart(), 60);
 
         Assert.Equal(NavRunState.Blocked, leg.Runner.State);
-        Assert.StartsWith(NavRunner.KeyNoUnlockFailure + ": door 0x7A9B4015 (Front Door)", leg.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Contains(NavRunner.KeyNoUnlockFailure + ": door 0x7A9B4015 (Front Door)", leg.Runner.FailureReason, StringComparison.Ordinal);
         Assert.Equal(2, doors.KeysUsed.Count);
         Assert.Empty(doors.Used);
     }

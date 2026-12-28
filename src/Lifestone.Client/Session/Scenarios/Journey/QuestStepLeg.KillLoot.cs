@@ -26,6 +26,30 @@ public abstract partial class QuestStepLeg
     public const double KillLootWalkMetres = FightOptions.DefaultLootRadiusMetres;
 
     private readonly HashSet<uint> _claimedCorpses = [];
+
+    /// <summary>The corpses she saw the whole inside of and that held nothing of <see cref="WantedFromKills"/>.</summary>
+    private readonly HashSet<uint> _nothingWantedIn = [];
+
+    /// <summary>
+    /// What the quest takes from creatures and she does not hold yet. The loot of any fight keeps it, whatever its value: such a creature may attack on the walk and be dead before its step begins, and its corpse has the name of any other of
+    /// its kind.
+    /// </summary>
+    private protected virtual IReadOnlyList<uint> WantedFromKills => [];
+
+    /// <summary>True once <paramref name="corpse"/> was open and held nothing of <see cref="WantedFromKills"/>.</summary>
+    private protected bool HeldNothingWanted(uint corpse) => _nothingWantedIn.Contains(corpse);
+
+    /// <summary>True while <paramref name="corpse"/> is the open container and every item in it is known.</summary>
+    private bool Shown(uint corpse) => S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved);
+
+    private void NoteWants(uint corpse)
+    {
+        if (WantedFromKills is { Count: > 0 } wants && Shown(corpse) && !wants.Any(w => InContainer(w, corpse) != 0))
+        {
+            _nothingWantedIn.Add(corpse);
+        }
+    }
+
     private string? _noRoomSaidIn;
 
     /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
@@ -243,7 +267,9 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved)), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
+        foreach (var h in Until(() => StopLoot() || Shown(corpse), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
+
+        NoteWants(corpse);
 
         if (!StopLoot() && S.State.Containers.Viewed is { } contents && contents.Guid == corpse)
         {
@@ -338,7 +364,7 @@ public abstract partial class QuestStepLeg
         var ground = state.Self.Position is { } here
             ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
             : Context.Dungeon;
-        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells);
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy), KeepScroll = WantedFromKills is { Count: > 0 } wants ? FightScenario.WantHook(wants, new HashSet<uint>(), _ => null) : null }, Context.Spells);
         if (state.Policy.LootFloors is { } floors)
         {
             judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
