@@ -154,15 +154,20 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
         JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current
-            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = session.State.Policy.Role.RaisesRollsToWorth ? RollAgain(session, roll.Quest) : null }
+            ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) { Again = LostRoll(session, roll.Quest) }
             : null;
 
     /// <summary>
     /// The experience a lost roll of <paramref name="quest"/> costs: the hours his own weapon takes for its materials again (<see cref="Fighter.SwingHunt"/>), at the experience an hour he measures. What the hunt itself earns is not
-    /// taken off. Null, said once, while one of the two is not known.
+    /// taken off. Null for a character that raises no roll to its worth, and, said once, while one of the two is not known.
     /// </summary>
-    private double? RollAgain(IGameSessionView session, string quest)
+    private double? LostRoll(IGameSessionView session, string quest)
     {
+        if (!session.State.Policy.RaisesRollsToWorth)
+        {
+            return null;
+        }
+
         var (rate, why) = MeasuredXpPerHour();
         if (QuestCatalog.Get(quest).Steps.FirstOrDefault(s => s is { Kind: QuestStepKind.HuntUntil, Carriers.Count: > 0 }) is { Ground: { } key } hunt && GroundCatalog.TryGet(key) is { } ground && rate is { } perHour
             && Fighter.SwingHunt.Of(session, ground, hunt, hunt.Count ?? 1, out why) is { } price)

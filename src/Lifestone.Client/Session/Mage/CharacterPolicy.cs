@@ -58,7 +58,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings), Remedies = RemedyCounts.Of(settings) };
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings), Remedies = RemedyCounts.Of(settings), RollsToWorth = settings.RollsToWorth };
     }
 
     private static RoleRest? RestOf(AutopilotSettings settings)
@@ -142,6 +142,11 @@ public sealed class CharacterPolicy
 
     /// <summary>The round the character asks the buff bot for: its file's <c>buff_bot_word</c>, else its role's (<see cref="CharacterRole.BuffBotRound"/>). <c>--autopilot-buff-bot-word</c> overrides both (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
     public BuffBotProfile BuffBotRound { get; }
+
+    private bool RollsToWorth { get; init; } = true;
+
+    /// <summary>Whether it raises the skill of a roll to the roll's worth: its role does (<see cref="CharacterRole.RaisesRollsToWorth"/>) and its file does not say otherwise.</summary>
+    internal bool RaisesRollsToWorth => RollsToWorth && Role.RaisesRollsToWorth;
 
     /// <summary>How the character swings where its file has a say (<see cref="Fighter.SwingFigures"/>); a role that casts reads none of it.</summary>
     public Fighter.SwingFigures Swings { get; private init; } = Fighter.SwingFigures.Defaults;

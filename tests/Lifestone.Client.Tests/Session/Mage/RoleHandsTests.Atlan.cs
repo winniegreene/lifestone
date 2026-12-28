@@ -62,6 +62,30 @@ public sealed partial class RoleHandsTests
         Assert.Null(SwingHunt.Of(w.State, ground, MoteHunt with { Carriers = null }, 16, out _));
     }
 
+    /// <summary>Whoever asks first after a login gets an answer: the asking reads the swings, so no fight has to come before it. A sword of fire hurts no Nubilous Golem (weenie_properties_float 67 of 23082 is 0).</summary>
+    [RequiresDatsTheory]
+    [InlineData("price")]
+    [InlineData("line")]
+    [InlineData("weapon")]
+    public void The_hunt_is_judged_before_his_first_fight(string asked)
+    {
+        using var dats = DatSet.Open();
+        var ground = GroundCatalog.Get(MoteHunt.Ground!);
+        var w = new World { Dats = dats, SkillTable = SkillTableData.Load(dats) };
+        w.R.H.Describe(SwordsmanSheet.At(60));
+        w.Hands.Wear(Broad("Broad Sword", asked == "weapon" ? 0x10u : 0x3u));
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+
+        var answer = asked switch
+        {
+            "price" => SwingHunt.Of(w, ground, MoteHunt, 16, out _)?.Carrier,
+            "line" => SwingHunt.Line(w, ground, MoteHunt, 16),
+            _ => SwingHunt.Unhurt(w, MoteHunt),
+        };
+
+        Assert.Contains("Nubilous Golem", answer, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// A sword of lightning that is worse than his own on the ground he is on fells the golem of the motes sooner. While his errand hunts it he takes such a sword from a corpse, whatever it sells for, and no sale takes it; without the
     /// errand it is loot like any other.
@@ -120,5 +144,12 @@ public sealed partial class RoleHandsTests
         Assert.Equal(made.Guid, RoleHands.BetterInPack(w.State)?.Guid);
         Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
         Assert.Equal("Minor Smoldering Atlan Sword + Round Shield", w.Hands.Hands);
+    }
+
+    private sealed partial class World
+    {
+        public DatSet? Dats { get; set; }
+
+        public SkillTableData? SkillTable { get; set; }
     }
 }

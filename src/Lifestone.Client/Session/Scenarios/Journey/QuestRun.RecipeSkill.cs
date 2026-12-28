@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item>untrained: trained from her credits at the SkillTable's trained cost (ACE's <c>Player.TrainSkill(Skill)</c>, Player_Skills.cs:155-197 @95ef426d; the ladder's level-up spend trains it first from the credit order's need, this is the
 /// station's own check when it did not), or the named stop <c>&lt;kind&gt;:untrained</c> when the credits do not cover it (ACE would consume nothing: <c>YouAreNotTrainedInThatTradeSkill</c>);</item>
 /// <item>then raised with her unassigned experience one rank at a time (<see cref="IActionApi.RaiseSkill"/>, the XpTable's trained or specialised list) until ACE's chance on her current skill (<see cref="RecipeChance"/>) reaches the
-/// ladder's <c>plan_cast_chance</c> (the chance the climb casts at), or the next rank costs more than she has; each raise's after-check is the skill's ranks risen, a raise not seen is the stop <c>&lt;kind&gt;:raise-unconfirmed</c>.</item>
+/// ladder's <c>plan_cast_chance</c> (the chance the climb casts at), or the chance of the roll's worth where a lost roll has a price (<see cref="JourneyFacts.LostRoll"/>), or the next rank costs more than she has; each raise's after-check is the skill's ranks risen, a raise not seen is the stop <c>&lt;kind&gt;:raise-unconfirmed</c>.</item>
 /// </list>
 /// The chance the roll is made at is logged before it; the roll goes at whatever chance the experience reached (a lost roll keeps the errand callable, the autopilot's <c>RecipeRollLost</c>). Each move is <see cref="RecipeSkillPlan.Next"/>'s.
 /// A session with no SkillTable or XpTable (a rig with no dats) cannot price the skill: one loud line, <c>TODO(m6-recipe-skill-tables)</c>, and the roll goes as the skill stands (the server's answer decides).
@@ -41,6 +41,7 @@ public sealed partial class QuestRun
         }
 
         var wanted = S.State.OwnerFigures.PlanCastChance;
+        var again = Context.Facts.LostRoll?.Invoke(S, _quest.Key);
         var (raises, spent) = (0, 0L);
         for (var moves = 0; moves <= table.TrainedSkillXpList.Count + 1; moves++)
         {
@@ -55,6 +56,11 @@ public sealed partial class QuestRun
             q.TryGetSkill(skillId, out held);
             var current = trained && SkillRules.TryCurrent(q, skillId, entry!.Formula, entry.MinLevel, out var value) ? value : 0u;
             var list = held.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
+            if (trained && again is { } lost && RollWorth.Best(list, (int)held.Ranks, current, difficulty, lost) is { } worth)
+            {
+                wanted = Math.Max(worth.Chance, RecipeChance.RollFloor); // on the skill as it stands here, whatever stood on it when the errand was judged
+            }
+
             var move = RecipeSkillPlan.Next(trained, q.AvailableSkillCredits, entry!.TrainedCost, current, held.Ranks, list, q.AvailableExperience, difficulty, wanted);
             switch (move.Kind)
             {
@@ -96,7 +102,7 @@ public sealed partial class QuestRun
                     Stop($"{word}:roll-held", string.Create(CultureInfo.InvariantCulture, $"{name}: {move.Why}: the chance {move.Chance:0.000} is under the roll's floor {RecipeChance.RollFloor:0.00}: no roll (m6-audit-roll-floor)"));
                     yield break;
                 default:
-                    Log(string.Create(CultureInfo.InvariantCulture, $"{word}: check before the roll: {name}: {move.Why} (ACE RecipeManager.GetRecipeChance); raised {raises} rank(s) for {spent:N0} experience"));
+                    Log(string.Create(CultureInfo.InvariantCulture, $"{word}: check before the roll: {name}: {move.Why} (ACE RecipeManager.GetRecipeChance); raised {raises} rank(s) for {spent:N0} experience{(again is { } cost ? string.Create(CultureInfo.InvariantCulture, $"; a lost roll costs {cost:N0} experience, so the skill is raised to its worth") : string.Empty)}"));
                     yield break;
             }
         }

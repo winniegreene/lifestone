@@ -553,6 +553,12 @@ public sealed class JourneyFacts
     public Func<IGameSessionView, Mage.BuffCycle>? OwnBuffs { get; set; }
 
     /// <summary>
+    /// The experience a lost roll of the quest of a key costs, for a character that raises the roll's skill to its worth (<see cref="Quests.RollWorth"/>). It answers null for any other character and while the cost is not known. The
+    /// autopilot sets it, so the level-up spend and the quest's own station weigh a roll alike.
+    /// </summary>
+    public Func<IGameSessionView, string, double?>? LostRoll { get; set; }
+
+    /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters the climber holds short of a wield requirement, scored as if wielded, and her measured rate (<see cref="Mage.CasterSpendFacts"/>): the trip's experience spend buys the points of the best one worth it
     /// first, as the level-up spend does (<see cref="Mage.XpSpendRule"/>'s <c>casterFacts</c>). The autopilot's level up job sets it; null (a plain journey): no caster is read.
     /// </summary>

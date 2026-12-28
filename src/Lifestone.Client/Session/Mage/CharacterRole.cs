@@ -202,7 +202,7 @@ public sealed record CharacterRole
 
     /// <summary>
     /// True when its level-up spend raises the skill of an errand's roll to where the next rank costs more than the lost rolls it saves (<see cref="Quests.RollWorth"/>); false when it stops at the errand's floor
-    /// (<see cref="Quests.RecipeChance.RollFloor"/>).
+    /// (<see cref="Quests.RecipeChance.RollFloor"/>). Its settings file may turn it off (<see cref="CharacterPolicy.RaisesRollsToWorth"/>).
     /// </summary>
     public required bool RaisesRollsToWorth { get; init; }
 

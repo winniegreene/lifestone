@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -78,6 +79,32 @@ public sealed partial class AutopilotSwordsmanTests
 
         static HandItem Sword(string name, uint type) =>
             new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+    }
+
+    /// <summary>
+    /// The forge asks the ladder what a lost roll costs, and his file's word answers for him. In a run that has measured nothing the cost is looked for, and the log says once why it is not known; with the word off it is not looked for.
+    /// </summary>
+    [Theory]
+    [InlineData("fighter", null, true)]
+    [InlineData("fighter", "on", true)]
+    [InlineData("fighter", "off", false)]
+    [InlineData("climber", "on", false)]
+    public void His_file_says_whether_a_roll_is_raised_to_its_worth(string role, string? word, bool raises)
+    {
+        var text = $"[Settings]\nplays_as = {role}\n{(word is null ? string.Empty : $"rolls_to_worth = {word}\n")}";
+        var file = AutopilotSettingsFile.Parse(text);
+        Assert.Empty(file.Problems);
+        Assert.Equal(word is not null, AutopilotSettingsFile.Write(text, file.Settings).Contains($"\nrolls_to_worth = {word}\n", StringComparison.Ordinal));
+        var (w, _) = AfterHisFirstJourney();
+        JourneyContext? context = null;
+        w.Prime = c => context = c;
+        _ = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = false });
+        w.Trip.Vendor.State.Policy = CharacterPolicy.Of(file.Settings);
+
+        Assert.Null(context!.Facts.LostRoll!(w.Trip.View, "atlan-sword"));
+        Assert.Null(context.Facts.LostRoll(w.Trip.View, "atlan-sword"));
+
+        Assert.Equal(raises ? 1 : 0, w.Lines.Count(l => l.StartsWith("xp: atlan-sword's roll: what a lost one costs is not known yet", StringComparison.Ordinal)));
     }
 
     /// <summary>The sword's roll is lost in the first run of its errand: nothing is set aside, and he starts it again by himself at his next way home.</summary>

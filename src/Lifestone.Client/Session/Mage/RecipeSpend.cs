@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Quest">The quest's key, for the log.</param>
 public sealed record RecipeSpendFacts(uint Skill, uint Current, uint Difficulty, string Quest)
 {
-    /// <summary>The experience a lost roll costs, for a role that raises the skill to the roll's worth (<see cref="CharacterRole.RaisesRollsToWorth"/>, <see cref="RollWorth"/>). Null: the floor is the aim.</summary>
+    /// <summary>The experience a lost roll costs, for a character that raises the skill to the roll's worth (<see cref="CharacterPolicy.RaisesRollsToWorth"/>, <see cref="RollWorth"/>). Null: the floor is the aim.</summary>
     public double? Again { get; init; }
 }
 
