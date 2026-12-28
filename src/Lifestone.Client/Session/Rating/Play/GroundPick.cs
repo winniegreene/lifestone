@@ -40,6 +40,9 @@ public sealed record RatedGround(string Key, string Name, double? XpPerHour, dou
 {
     /// <summary>True when the ranking scores a spot or a round of it for her: at <see cref="GroundPickRule.DeathBar"/> it scores only those whose packs she survives, judged strict (docs/rating.md section 4).</summary>
     public bool Survives => XpPerHour > 0;
+
+    /// <summary>The most creatures of one pack the figure was judged with (<see cref="MapTour.LargestPack"/>); null for a ground with no map.</summary>
+    internal int? LargestPack { get; init; }
 }
 
 /// <summary>The rating's pick beside today's ground (docs/rating.md, "In play").</summary>
@@ -54,6 +57,9 @@ public sealed record GroundPick(RatingPlayMode Mode, string Today, RatedGround? 
 {
     // Built on the rating thread before publication. Never mutate a plan in an active fight.
     internal IReadOnlyDictionary<string, IReadOnlySet<uint>>? HuntKinds { get; init; }
+
+    /// <summary>Beside them, the most creatures of one pack each ground was rated with (<see cref="RatedGround.LargestPack"/>).</summary>
+    internal IReadOnlyDictionary<string, int>? HuntPacks { get; init; }
 
     /// <summary>True when <see cref="Best"/> is a ground she survives that pays <see cref="GroundPickRule.LeaveGain"/> more than today's, wherever she stood when the sums were asked: <see cref="RatedSwitch"/> takes it at her next departure from town.</summary>
     public bool Wants { get; init; }
@@ -189,6 +195,7 @@ public static class GroundPickRule
         var row = tour is not null && tour.XpPerHour >= (spot?.XpPerHour ?? 0)
             ? new RatedGround(ground.Key, ground.Name, tour.XpPerHour, tour.KillsPerHour, open, generated, "its round: " + tour.Reason)
             : new RatedGround(ground.Key, ground.Name, spot!.XpPerHour, 0, open, generated, "its best spot: " + spot.Reason);
+        row = row with { LargestPack = tour?.LargestPack ?? SpotRanking.StandingPack(map.Map, her, spot!).Count }; // a round holds its best spot too
         return Net(row, her.Level, her.RunMetresPerSecond, route.Route, measured);
     }
 

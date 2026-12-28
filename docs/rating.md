@@ -2409,7 +2409,13 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
   goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
   at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. A mage's
   has one start.
-- **Not read:** what his kits cost, and that he runs out of them before the next stop in town.
+- **The largest pack** of that round, at its stops and on the ways to them (`MapTour.LargestPack`), is given to his hunt
+  with the kinds. He goes to none that is larger (`FightOptions.MostTogether`): it is no part of what he was promised.
+- **Not read:** what his kits cost, and that he runs out of them before the next stop in town; the load he carries, which
+  his fight counts in a blow (`DefenceRead.LoadFactor`); and his stamina drinks. His fight counts those he holds
+  (`AutopilotVitalsGuard.StaminaNow`), as one fight may have them all. Every pack of an hour may not. At level 32, with
+  18 of them, it reads four Tusker Redeemers as won, and the rating has him die to four in 57 of 100. The rating is the
+  stricter of the two, and the largest pack holds his hunt to it.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily
 (`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5. A mage's wall is read once a level.

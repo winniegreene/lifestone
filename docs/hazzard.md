@@ -354,6 +354,9 @@ health and his stamina as they are then. The walks ask it for what stands in the
 
 - **What is too much for him now** he leaves alone and rests for ("Before a pull", below).
 - **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
+- **More together than his ground was rated with** he leaves alone unasked, and does not rest for it: the largest pack of
+  the round he was rated to walk there ([rating.md](rating.md), "On a ground"). In the Tusker Cave that is seven, in the
+  Tusker Abode two at level 32.
 - **What attacks him** he fights back, whatever the rule says.
 - An answer stands for a second. The tour does not lead round what he leaves alone.
 - **On his way to one that has not seen him** he asks it again. Others may have come to it since, or come into sight. When

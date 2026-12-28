@@ -704,6 +704,9 @@ public sealed class JourneyFacts
 
     /// <summary>True while the rating behind <see cref="HuntPlan"/> is still being made.</summary>
     internal Func<bool>? HuntPlanPending { get; set; }
+
+    /// <summary>The most creatures of one pack a ground of <see cref="HuntPlan"/> was rated with, by its key; null for no limit.</summary>
+    internal Func<string, int?>? HuntPack { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {

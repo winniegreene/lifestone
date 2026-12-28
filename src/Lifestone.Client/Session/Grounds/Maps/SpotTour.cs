@@ -50,7 +50,11 @@ public sealed record MapTourStop(int Candidate, uint Cell, Vector3 Point, IReadO
 /// <param name="KillsPerHour">Her kills an hour.</param>
 /// <param name="XpPerHour">The experience an hour.</param>
 /// <param name="Reason">One line: what the figure is made of.</param>
-public sealed record MapTour(IReadOnlyList<MapTourStop> Stops, int Slots, double WalkMetres, double RoundSeconds, double KillsPerHour, double XpPerHour, string Reason);
+public sealed record MapTour(IReadOnlyList<MapTourStop> Stops, int Slots, double WalkMetres, double RoundSeconds, double KillsPerHour, double XpPerHour, string Reason)
+{
+    /// <summary>The most creatures of one pack it was judged with: where she stands at its stops, and where the ways to them and between them put her.</summary>
+    internal int LargestPack { get; init; }
+}
 
 public static partial class SpotRanking
 {
@@ -109,7 +113,7 @@ public static partial class SpotRanking
             var bestCount = 1;
             var bestBack = 0f;
             var walked = 0f;
-            var distances = From(start);
+            var distances = From(start.C);
             while (stops.Count > 0)
             {
                 var next = stops.Where(s => s.Hits.Any(h => !counted.Contains(h.Slot.Id)))
@@ -123,7 +127,7 @@ public static partial class SpotRanking
                 stops.Remove(go.Stand);
                 walked += go.Metres;
                 round.Add((go.Stand, go.Metres, [.. go.Stand.Hits.Where(h => counted.Add(h.Slot.Id))]));
-                distances = From(go.Stand);
+                distances = From(go.Stand.C);
 
                 // The round closed from here: the walk back to the first stop. Past a drop there is none, and the round goes on to a stop that has one.
                 var back = SpotFacts.Walked(distances, start.C.Cell, start.C.Point);
@@ -140,15 +144,44 @@ public static partial class SpotRanking
             var reason = bestCount == 1
                 ? string.Create(CultureInfo.InvariantCulture, $"no round beats the best spot: {best.Xp:N0} XP an hour standing at it")
                 : string.Create(CultureInfo.InvariantCulture, $"walks {bestCount} stops over {slots} slots ({kinds}); a round is {metres:0} m and {best.Round:0} s, {100 * best.Walking / best.Round:0}% of it walking at {speed * her.Pace.WalkSpeedShare:0.0} m/s; {best.Kills:0} kills and {best.Xp:N0} XP an hour");
-            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason);
+            return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason) { LargestPack = LargestPack([.. kept.Select(k => k.Stand.C)]) };
         }
 
         private readonly Dictionary<int, Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>> _from = [];
 
+        private int LargestPack(IReadOnlyList<MapCandidate> stops)
+        {
+            var most = Math.Max(stops.Max(c => Standing(c).Count), OnTheWay(Walk(), stops[0]));
+            for (var i = 0; i < stops.Count; i++)
+            {
+                most = Math.Max(most, OnTheWay(From(stops[i]), stops[(i + 1) % stops.Count]));
+            }
+
+            return most;
+        }
+
+        /// <summary>The largest pack the rooms on the walk to <paramref name="to"/> wake as she enters them.</summary>
+        private int OnTheWay(Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> walks, MapCandidate to)
+        {
+            _ways ??= map.Ways.Select(w => (w.From, w.To, At: w.Push, w.Wakes, w.Reaches)).Concat(map.Inner.Select(p => (From: p.Cell, To: p.Destination, At: p.DestinationPoint, p.Wakes, p.Reaches))).ToLookup(w => (w.From, w.To));
+            var most = 0;
+            for (var room = to.Cell; walks.TryGetValue(room, out var here) && here.From is { } before; room = before)
+            {
+                foreach (var way in _ways[(before, room)].Where(w => w.At == here.Entry && w.Wakes is not null).Take(1))
+                {
+                    most = Math.Max(most, PackOf(way.Wakes!, room, way.At, way.Reaches).Count);
+                }
+            }
+
+            return most;
+        }
+
+        private ILookup<(uint From, uint To), (uint From, uint To, Vector3 At, IReadOnlyList<int>? Wakes, IReadOnlyList<int>? Reaches)>? _ways;
+
         /// <summary>Her walk from a stop to every room, over the ways she can take (<see cref="Opens"/>).</summary>
-        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(Stand stop) =>
-            _from.TryGetValue(stop.C.Id, out var walks) ? walks
-                : _from[stop.C.Id] = SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
+        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(MapCandidate stop) =>
+            _from.TryGetValue(stop.Id, out var walks) ? walks
+                : _from[stop.Id] = SpotFacts.Distances(map, [(stop.Cell, stop.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
 
         /// <summary>
         /// What a round pays an hour in a session (docs/rating.md, "A session on a ground"). A round leaves her idle only while she walks: its walking seconds over its kills. A stop whose shots

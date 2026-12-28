@@ -131,6 +131,17 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         Assert.Equal((passes + 1, null), (his.Passes, his.Hunt));
     }
 
+    /// <summary>His hunt is told, with the kinds, how many of them stood together at most where he was rated to fight.</summary>
+    [RequiresDatsFact]
+    public void The_hunt_is_told_the_largest_pack_its_ground_was_rated_with()
+    {
+        var his = new Selection(fixture.Dats, output);
+        his.Ticks(5);
+        Assert.NotEmpty(his.Hunt!);
+        Assert.Equal(his.Rated!.LargestPack, his.Pack);
+        Assert.InRange(his.Pack!.Value, 2, 12);
+    }
+
     /// <summary>His sword is never shown: the wait ends by name, he is rated as he stands, and the answer that comes after all rates him again.</summary>
     [RequiresDatsFact]
     public void A_sword_that_is_never_shown_ends_the_wait_by_name()
@@ -192,6 +203,11 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
 
         /// <summary>What his fight may hunt in the Cave, or null when no pass gave him a hunt there.</summary>
         public IReadOnlySet<uint>? Hunt => _options.FirstPick.HuntKinds(Cave);
+
+        /// <summary>The most of one pack his fight goes to there.</summary>
+        public int? Pack => _options.FirstPick.PackFor(Cave);
+
+        public RatedGround? Rated => _options.FirstPick.LastSaid(Cave)?.Row;
 
         /// <summary>How many passes were made to their end.</summary>
         public int Passes => Lines.Count(l => l.StartsWith("rating-pick: candidates: ", StringComparison.Ordinal));

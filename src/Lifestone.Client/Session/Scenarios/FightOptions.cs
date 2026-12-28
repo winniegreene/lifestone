@@ -67,6 +67,9 @@ public sealed record FightOptions
     // A snapshot for autonomous XP hunting. Quest, loot and fixed-spell jobs keep their objectives.
     internal IReadOnlySet<uint>? HuntKinds { get; init; }
 
+    /// <summary>The most creatures of one pack the ground of <see cref="HuntKinds"/> was rated with: a larger one is left alone by a policy that asks the group rule. Null: no limit.</summary>
+    internal int? MostTogether { get; init; }
+
     /// <summary>True while the plan behind <see cref="HuntKinds"/> is still being made. Null: it is made.</summary>
     internal Func<bool>? HuntPlanPending { get; init; }
     internal HuntingGround? HuntCircuit { get; init; }
