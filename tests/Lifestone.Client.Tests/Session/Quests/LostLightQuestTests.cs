@@ -206,6 +206,28 @@ public sealed class LostLightQuestTests
         Assert.Equal("Sword of Lost Light", SwingSheetLive.Of(state, SkillTableData.Load(dats)).Sheet!.Weapon.Name);
     }
 
+    /// <summary>A stop came right after the sword's pick-up, and the keys are used up or gone: nothing is fetched any more, the sword goes to his hand and the quest is done where he stands.</summary>
+    [Fact]
+    public void With_the_sword_in_his_packs_the_quest_is_done_and_no_key_is_fetched()
+    {
+        var rig = AtTheGuardian(held: 0, sheet: true);
+        var hands = new HandsServer(rig.R);
+        hands.Wear(HandItem.AcademyDirk);
+        hands.Wear(HandItem.RoundShield);
+        hands.Give(LostLight);
+        var run = Start(rig);
+        var status = ScenarioStatus.Running;
+        for (var end = rig.Now + 60; status == ScenarioStatus.Running && rig.Now < end;)
+        {
+            status = rig.Turn(run, pump: hands.Pump);
+        }
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join("\n", rig.R.H.Log.Lines.TakeLast(20)));
+        Assert.True(run.QuestDone);
+        Assert.Empty(rig.Travel.Requests);
+        Assert.Equal("Sword of Lost Light + Round Shield", hands.Hands);
+    }
+
     /// <summary>With no slot free the shield and the sword each take the place of the cheapest thing he would sell, and no key goes for them.</summary>
     [Fact]
     public void A_full_pack_makes_room_for_what_the_guardian_carried()
