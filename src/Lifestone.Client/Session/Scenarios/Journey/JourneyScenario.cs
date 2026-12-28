@@ -207,7 +207,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
             Facts = facts,
             WindowFrames = windowFrames,
             Dungeon = dungeon,
-            Routes = policy is null ? TravelRoutes.Default : TravelRoutes.For(policy.Role),
+            Role = policy?.Role,
             Quests = quests,
             QuestStore = questStore,
         };
