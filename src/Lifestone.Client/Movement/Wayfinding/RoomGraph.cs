@@ -430,6 +430,13 @@ public sealed class RoomGraph
     /// </summary>
     public IReadOnlyCollection<(uint From, uint To)> Shut { get; set; } = [];
 
+    /// <summary>Whether the plans cross a wide doorway beside the furniture across its middle (<see cref="CellRoutePlanner.CrossesBesideFurniture"/>). False for every graph a caller does not say so of.</summary>
+    public bool CrossesBesideFurniture
+    {
+        get => _planner.CrossesBesideFurniture;
+        set => _planner.CrossesBesideFurniture = value;
+    }
+
     private bool IsShut(uint from, uint to) => Shut.Count > 0 && Shut.Contains((from, to));
 
     /// <summary>The legs refused for the rest of the run (<see cref="RefuseLeg"/>).</summary>

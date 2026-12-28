@@ -376,6 +376,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         {
             var why = "the authored way of " + request.Way?.Count + " points (M6 8 B1)";
             source = request.Way is { Count: > 0 } way ? new AuthoredWaySource(way) : planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), body.Map, out why);
+            JourneyLegPlanner.CrossBesideFurniture(source, session.State.Policy.Role);
             var legs = planner.GiveDungeonLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory)
                 ?? planner.GiveBuildingLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory);
             var doors = planner.ShutLockedDoors(source, session);
@@ -600,7 +601,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         _warmTried = true;
         var keep = LegKeepOff(session, request, NavMap.FromCellFrame(from).Global, goal.Point.Global)?
             .Near(NavMap.FromCellFrame(from).Global, goal.Point.Global, KeepOffReachMetres).WithOwnClearance(PortalKeepOff.OwnReach(NavRunner.StopMetres(goal.StopTolerance))); // the list the runner will keep (ResolveKeepOff)
-        if (planner.RoomsWarmUp(from, goal, keep) is not { } work)
+        if (planner.RoomsWarmUp(from, goal, keep, session.State.Policy.Role) is not { } work)
         {
             return null;
         }

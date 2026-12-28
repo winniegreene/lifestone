@@ -230,7 +230,8 @@ public sealed class JourneyLegPlanner
     /// <param name="from">The body's position.</param>
     /// <param name="goal">The leg's goal (<see cref="GoalOf"/>).</param>
     /// <param name="keepOff">The portals the leg's runner keeps clear of (its own reach set), or null.</param>
-    public Action? RoomsWarmUp(in CellFrame from, NavGoal goal, PortalKeepOff? keepOff)
+    /// <param name="role">Whose walk it is (<see cref="CrossBesideFurniture"/>), or null.</param>
+    public Action? RoomsWarmUp(in CellFrame from, NavGoal goal, PortalKeepOff? keepOff, Mage.CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(goal);
         var fromCell = from.CellId;
@@ -246,7 +247,7 @@ public sealed class JourneyLegPlanner
         var ignore = goal.Guid ?? 0;
         return () =>
         {
-            var graph = new RoomGraph(memo.Cells, memo.MaxLean, memo.HeadSlack, memo);
+            var graph = new RoomGraph(memo.Cells, memo.MaxLean, memo.HeadSlack, memo) { CrossesBesideFurniture = role?.CrossesBesideFurniture == true };
             _ = graph.Plan(fromCell, start, toCell, end, ignore);
             if (keepOff is not null)
             {
@@ -459,6 +460,21 @@ public sealed class JourneyLegPlanner
             }
         };
         return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the dungeon's legs of 0x{landblock:X4} at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
+    }
+
+    /// <summary>
+    /// Has the plans of a journey's walk cross a wide doorway beside the furniture across its middle, for a role whose walks do (<see cref="Mage.CharacterRole.CrossesBesideFurniture"/>; docs/wayfinding.md, "Wide openings"). A hunting
+    /// ground's graph is left as it is: every walk of the ground shares it.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="role">Whose walk it is.</param>
+    public static void CrossBesideFurniture(INavPathSource source, Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        if (source is IndoorOutdoorPathSource indoors)
+        {
+            indoors.Rooms.CrossesBesideFurniture = role.CrossesBesideFurniture;
+        }
     }
 
     /// <summary>

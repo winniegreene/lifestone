@@ -85,6 +85,7 @@ public sealed class LostLightDoorsDatTests(DatSetFixture fixture) : IClassFixtur
     {
         var planner = _planner ??= new JourneyLegPlanner(fixture.Dats);
         var source = planner.SourceFor(from, to, new NavMap());
+        JourneyLegPlanner.CrossBesideFurniture(source, CharacterRole.Fighter);
         Assert.NotNull(planner.GiveDungeonLegs(source, from, to, () => (Run, Jump), new RecordingLogSink(), "walk", CharacterRole.Fighter.JumpsSills)); // the drops and the jump of the way, as the live walk is given them
         Assert.NotNull(planner.ShutLockedDoors(source, Doors, k => keys.Contains(k.Wcid), _ => false));
         var path = source.Plan(new CellFrame(from, new AcFrame(at, Quaternion.Identity)), NavGoal.ToPoint(new NavPoint(to & 0xFFFF0000u, point), to), new NavScars());

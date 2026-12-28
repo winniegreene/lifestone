@@ -167,6 +167,7 @@ internal sealed class AvoidableRooms
             Legs = old.Legs,
             LegSource = old.LegSource,
             Shut = old.Shut,
+            CrossesBesideFurniture = old.CrossesBesideFurniture,
         };
         foreach (var refused in old.RefusedLegs)
         {

@@ -91,7 +91,7 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
         foreach (var (step, keys) in way.Goals)
         {
             var place = step.Place!;
-            var walk = Walk(dats, sql, step.What, at, NavGoal.ToPoint(new NavPoint(place.Cell & 0xFFFF0000u, place.Point!.Value), place.Cell), null, keys, sheet);
+            var walk = Walk(dats, sql, step.What, at, GoalOf(sql, step, place), null, keys, sheet);
             yield return (step.What, walk);
             if (walk.State != NavRunState.Arrived)
             {
@@ -106,6 +106,14 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
             var portal = new NavPoint(edge.Cell & 0xFFFF0000u, edge.Origin);
             yield return (edge.Key, Walk(dats, sql, edge.Key, at, NavGoal.ToPoint(portal, edge.Cell), portal, way.KeysOut, sheet));
         }
+    }
+
+    /// <summary>The step's goal as its walk takes it: a chest the world SQL places there is walked up to for its Use, whichever side he comes from; a creature is met at its spawn point.</summary>
+    private static NavGoal GoalOf(MapWorldFixture sql, QuestStep step, QuestPlace place)
+    {
+        var point = new NavPoint(place.Cell & 0xFFFF0000u, place.Point!.Value);
+        var placed = sql.World!.Placed((ushort)(place.Cell >> 16)).Where(o => o.Wcid == step.Target?.Wcid).ToArray();
+        return placed is [var chest] ? NavGoal.ToObject(chest.Guid, NavMap.FromCellFrame(chest.At), (float)QuestStepLeg.UseRange, needSight: false, place.Cell) : NavGoal.ToPoint(point, place.Cell);
     }
 
     private static OfflineWalkResult Walk(DatSet dats, MapWorldFixture sql, string name, CellFrame from, NavGoal goal, NavPoint? touch, IReadOnlySet<uint> keys, (int Run, int Jump, int Health) sheet)
@@ -127,6 +135,7 @@ public sealed class LostLightWalkDatTests(DatSetFixture fixture, MapWorldFixture
             {
                 var planner = new JourneyLegPlanner(dats);
                 var source = planner.SourceFor(from.CellId, to, map);
+                JourneyLegPlanner.CrossBesideFurniture(source, CharacterRole.Fighter);
                 planner.GiveDungeonLegs(source, from.CellId, to, () => (sheet.Run, sheet.Jump), log, "walk", CharacterRole.Fighter.JumpsSills);
                 planner.ShutLockedDoors(source, locked, k => keys.Contains(k.Wcid), _ => false);
                 return source;
