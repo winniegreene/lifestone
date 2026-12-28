@@ -57,6 +57,16 @@ public sealed class LostLightQuestTests
     }
 
     [Fact]
+    public void A_settings_file_with_no_line_for_it_lets_him_take_it_by_himself_and_refuses_it_to_a_mage()
+    {
+        static string? Refusal(string plays) =>
+            AutopilotGroundRules.Of("bare", AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {plays}\n").Settings).QuestRefusal(Key, QuestTaker.Self, Quest.Ladder!.FromLevel);
+
+        Assert.Null(Refusal("fighter"));
+        Assert.StartsWith(QuestCatalog.NotOfferedToken, Refusal("climber"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void It_is_walks_to_what_it_takes_and_no_door_comes_before_its_key()
     {
         Assert.Equal(Quest.Steps.Count, Fetches.Count * 2);
