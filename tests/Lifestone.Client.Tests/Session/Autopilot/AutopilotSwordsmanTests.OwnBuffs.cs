@@ -345,6 +345,30 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Single(w.Factory.Fights);
     }
 
+    /// <summary>The same where a spell he learned owes the pass: it could not begin with the creature there, so the stop would only leave him with a creature on him and no fight.</summary>
+    [Fact]
+    public void A_creature_that_comes_takes_back_the_stop_for_a_learned_spell_too()
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: false);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 400));
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        LastCorpse? fight = null;
+        w.Factory.WrapFight = f => fight = new LastCorpse(f, () => w.Now);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        w.Run(autopilot, a => a.State == AutopilotState.Fight, 6000, _ => hands.Pump());
+        w.Trip.Vendor.State.Self.Spellbook.Learn(60001); // a spell of none of his lines
+        w.Run(autopilot, _ => fight?.StopReason is not null, 6000, _ => hands.Pump());
+        Assert.Equal(AutopilotScenario.PassOwed, fight!.StopReason);
+
+        PassAtRestTests.Creature(w, 22);
+        var until = w.Now + 30;
+        w.Run(autopilot, _ => w.Now >= until, 6000, _ => hands.Pump());
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Null(fight.StopReason);
+        Assert.Contains(w.Lines, l => l.Contains("the stop for the buff pass is taken back: ", StringComparison.Ordinal));
+    }
+
     /// <summary>The panel follows the hands through a pass, whichever station moves them.</summary>
     [Fact]
     public void The_panel_says_what_his_hands_do_for_his_buffs()
