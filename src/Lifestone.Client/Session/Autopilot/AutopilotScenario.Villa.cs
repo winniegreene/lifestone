@@ -354,25 +354,41 @@ public sealed partial class AutopilotScenario
         };
     }
 
+    private bool CaveGuardsBeaten(IGameSessionView session, StoneCave cave) => CaveShutBy(session, cave) is null;
+
     /// <summary>
-    /// False while one of the creatures in <paramref name="cave"/> is one she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. One that nothing in his hand hurts closes no cave
-    /// while a weapon of his packs hurts it: the walk to the stone takes that weapon in hand first (<c>QuestStation.HandsForCave</c>), and the walls are read again with it. Each change is logged once.
+    /// The creatures that shut <paramref name="cave"/> to her, or null. One she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. One that nothing in his hand hurts shuts no
+    /// cave while a weapon of his packs hurts it: the walk to the stone takes that weapon in hand first (<c>QuestStation.HandsForCave</c>). And for one who swings, the most that can be on him together, with that same weapon: he stands and
+    /// fights what wakes. A caster's packs are not asked: the rating reads three of a kind there as over the bar for her, and in the live log five Gouts on her for 31 s took 2 of her 248 health. Each change is
+    /// logged once.
     /// </summary>
-    private bool CaveGuardsBeaten(IGameSessionView session, StoneCave cave)
+    private IReadOnlyList<(uint Wcid, int Count)>? CaveShutBy(IGameSessionView session, StoneCave cave)
     {
-        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: _context.Facts.Walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null && !RoleHands.OnlyPackHurts(session, g.Guard));
-        if (_cavesClosedBy.GetValueOrDefault(cave.QuestKey) != guard)
+        var walls = _context.Facts.Walls;
+        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null && !RoleHands.OnlyPackHurts(session, g.Guard));
+        IReadOnlyList<(uint Wcid, int Count)>? by = why is null ? null : [(guard, 1)];
+        if (by is null && session.State.Policy.Role.Attack == RoleAttack.Swing && (why = walls.WhyNotTogether(session, cave.Together, FromHisPacks(session, cave))) is not null)
         {
-            _cavesClosedBy[cave.QuestKey] = guard;
-            _log.Info(LogCategory, why is null
-                ? $"villa: the cave of the {cave.StoneName} is open again: she beats each of its creatures alone"
-                : string.Create(CultureInfo.InvariantCulture, $"villa: the cave of the {cave.StoneName} is passed by: '{Bestiary.Find(guard)?.Identity.Name ?? "creature"}' (class {guard}) is one she cannot beat at level {session.State.Self.Qualities.Level} ({why})"));
+            by = cave.Together;
         }
 
-        return why is null;
+        var says = by is null ? null : string.Join(" and ", by.Select(b => string.Create(CultureInfo.InvariantCulture, $"{(b.Count > 1 ? b.Count + " of " : string.Empty)}'{Bestiary.Find(b.Wcid)?.Identity.Name ?? "creature"}' (class {b.Wcid})")));
+        if (_cavesShut.GetValueOrDefault(cave.QuestKey) != says)
+        {
+            _cavesShut[cave.QuestKey] = says;
+            _log.Info(LogCategory, says is null
+                ? $"villa: the cave of the {cave.StoneName} is open again: she beats its creatures"
+                : string.Create(CultureInfo.InvariantCulture, $"villa: the cave of the {cave.StoneName} is passed by: {says} {(ReferenceEquals(by, cave.Together) ? "come together, and those" : "is one")} she cannot beat at level {session.State.Self.Qualities.Level} ({why})"));
+        }
+
+        return by;
     }
 
-    private readonly Dictionary<string, uint> _cavesClosedBy = []; // by quest key: the class of the creature that closes the cave, or 0
+    /// <summary>The weapon of his packs he takes in hand for the creatures of <paramref name="cave"/>, because nothing in his hand hurts one of them, or null.</summary>
+    private static GearCandidate? FromHisPacks(IGameSessionView session, StoneCave cave) =>
+        cave.Guards.Where(g => RoleHands.OnlyPackHurts(session, g)).Select(g => RoleHands.InPackAgainst(session, g)).FirstOrDefault();
+
+    private readonly Dictionary<string, string?> _cavesShut = []; // by quest key: the creatures that shut the cave as the log said them last, or null
 
     /// <summary>
     /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; reserve gear or workshop stock. A pinned piece and

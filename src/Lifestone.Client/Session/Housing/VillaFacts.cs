@@ -235,6 +235,11 @@ public sealed record StoneCave(string QuestKey, uint StoneWcid, string StoneName
 {
     /// <summary>The weenie classes of the creatures that stand in the cave (its landblock's landblock_instance rows).</summary>
     public IReadOnlyList<uint> Guards { get; init; } = [];
+
+    /// <summary>
+    /// The most of them that one who walks in can have on him at once, by class: by their places and how far each sees (weenie_properties_float type 31, from which <c>Creature.AlertFriendly</c> wakes its kind too).
+    /// </summary>
+    public IReadOnlyList<(uint Wcid, int Count)> Together { get; init; } = [];
 }
 
 /// <summary>The writ run's facts (M6 villa; writ-caves.md): the four minor stones, the Agent of the Arcanum's give flow and Holtburg's Agent.</summary>
@@ -272,23 +277,11 @@ public static class WritFacts
     [
         // The world row files the Shivering Stone in the igloo's room 0xBDB40102 (SeenOutside), but its point lies 2.7 m past the room's floor polygon, on the land behind the igloo's inner wall: a body walks to it outdoors (land cell 0xBDB4002F), and ACE shows a
         // SeenOutside cell's objects to an outdoor player (ObjectMaint.GetVisibleObjects, Physics/Common/ObjectMaint.cs:350-354 @95ef426d).
-        new("minor-shivering-stone", 6321, "Minor Shivering Stone", "shiveringstoneminor", 0x7BDB4001, 0xBDB40102, new Vector3(128.824f, 164.167f, 310.017f), "holtburg-to-wilderness", StandCell: 0xBDB4002F) { Guards = [14521] }, // Glacial Golem
-        new("minor-stinging-stone", 6319, "Minor Stinging Stone", "stingingstoneminor", 0x7BA60011, 0xBA600100, new Vector3(132.208f, 176.637f, -0.328499f), "facility-hub-to-blackmire") { Guards = [7106, 8429, 8430] }, // Sewer Rat, Mosswart Zealot, Mosswart Soul Trapper
-        new("minor-smoldering-stone", 6320, "Minor Smoldering Stone", "smolderingstoneminor", 0x7A66C000, 0xA66C0100, new Vector3(83.5479f, 141.65f, 16.8029f), "samsur-to-yinar") { Guards = [21164] }, // Gout
-        new("minor-sparking-stone", 6318, "Minor Sparking Stone", "sparkingstoneminor", 0x7DD34002, 0xDD340100, new Vector3(156.236f, 102.922f, 134.816f), "mayoi-to-west-villas") { Guards = [7128] }, // Sufut Zefir
+        new("minor-shivering-stone", 6321, "Minor Shivering Stone", "shiveringstoneminor", 0x7BDB4001, 0xBDB40102, new Vector3(128.824f, 164.167f, 310.017f), "holtburg-to-wilderness", StandCell: 0xBDB4002F) { Guards = [14521], Together = [(14521, 8)] }, // Glacial Golem: sees 13 m; seven stand within that of the stone, the eighth 8.3 m from one of them
+        new("minor-stinging-stone", 6319, "Minor Stinging Stone", "stingingstoneminor", 0x7BA60011, 0xBA600100, new Vector3(132.208f, 176.637f, -0.328499f), "facility-hub-to-blackmire") { Guards = [7106, 8429, 8430], Together = [(7106, 9), (8429, 2), (8430, 3)] }, // Sewer Rat, Mosswart Zealot, Mosswart Soul Trapper: a rat sees 22 m, and up to nine of the eleven see the mouth, where the Mosswarts stand
+        new("minor-smoldering-stone", 6320, "Minor Smoldering Stone", "smolderingstoneminor", 0x7A66C000, 0xA66C0100, new Vector3(83.5479f, 141.65f, 16.8029f), "samsur-to-yinar") { Guards = [21164], Together = [(21164, 5)] }, // Gout: sees 20 m; the three at the mouth wake two of the room's four
+        new("minor-sparking-stone", 6318, "Minor Sparking Stone", "sparkingstoneminor", 0x7DD34002, 0xDD340100, new Vector3(156.236f, 102.922f, 134.816f), "mayoi-to-west-villas") { Guards = [7128], Together = [(7128, 8)] }, // Sufut Zefir: sees 25 m; the farthest stands 24.0 m from the stone
     ];
-
-    /// <summary>
-    /// The cave <paramref name="quest"/> still walks to: that of the stone its own errand fetches, or of a stone one of its steps picks up while none is held. Null for a quest with no such walk left.
-    /// </summary>
-    /// <param name="quest">The quest.</param>
-    /// <param name="held">How many of a weenie class the character holds.</param>
-    public static StoneCave? CaveAhead(Quest quest, Func<uint, int> held)
-    {
-        ArgumentNullException.ThrowIfNull(quest);
-        ArgumentNullException.ThrowIfNull(held);
-        return Caves.FirstOrDefault(c => c.QuestKey == quest.Key || (quest.Steps.Any(s => s.Kind == QuestStepKind.PickUp && s.Item?.Wcid == c.StoneWcid) && held(c.StoneWcid) == 0));
-    }
 
     /// <summary>The four stones' weenies.</summary>
     public static IReadOnlySet<uint> StoneWcids { get; } = Caves.Select(c => c.StoneWcid).ToHashSet();

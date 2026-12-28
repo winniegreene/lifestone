@@ -1145,8 +1145,8 @@ sword is not worked out.
 - **Without his shield** he picks the same, but for the Cave in place of the Abode at 20 with the sword. Where the
   others of a pack stand is not known, so the shield is read as in front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
-  priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
-  Tusker Temple in 19 of 145. No ground of his ladder holds one.
+  priced without its kills, and a pack with one is refused. The Tusker Temple holds them in 19 of 145 slots. No
+  ground of his ladder holds one.
 
 **With no buff bot,** his own lines alone on him and the dirk in his hand, his ladder's ground of the level is not safe for
 him from 15 on. The best paid of the grounds of his lower levels that is, with the experience and the kills an hour
@@ -1292,8 +1292,10 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
   sword then stays in his pack, where no sale takes it (every quest's done item is kept), and the panel says why. Once his
   base Heavy Weapons is 325 his hands take it between two fights, on any ground where it fells the creatures fastest.
 - **The Smoldering Stone is an errand of its own from 75,** with the sword made or not, as it is for a war mage. A stone left
-  over goes into a writ for the villa. Both errands ask of the cave what the villa's fetch asks ("The villa beside Qwinnie's").
-  A Gout takes nothing from the sword's fire, so he goes there with another weapon.
+  over goes into a writ for the villa. Both errands ask of the cave what the villa's fetch asks ("The villa beside
+  Qwinnie's"), the sword's own once it is forged and the stone is the next thing to get: they wait while a creature of the
+  cave is one he cannot beat alone, or the five Gouts that can come together are too many for him. A Gout takes nothing from
+  the sword's fire, so he goes there with another weapon, and the question is asked for that one.
 
 ### The villa beside Qwinnie's
 
@@ -1315,11 +1317,12 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **It is on in his first file:** `villa = on`, and `auto` for the four stone fetches. `villa = off` leaves the whole of it
   alone.
 
-**All four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
-once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in the Pathwarden plate, under
-the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that chance stays under 1% against
-all that can come together. With the creation's dirk it does too, except against the Stinging cave's sixteen: his stamina
-runs out before they are dead, and at 0 ACE reads his defences as 0 (`Creature_Combat.cs` `GetEffectiveDefenseSkill`).
+**Under the buff bot's round all four caves are open to a sword at 50.** The table gives the health he loses of his 191
+with these guards on him at once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in
+the Pathwarden plate, under the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that
+chance stays under 1% against all that can come together. With the creation's dirk it does too, except against the Stinging
+cave's sixteen: his stamina runs out before they are dead, and at 0 ACE reads his defences as 0 (`Creature_Combat.cs`
+`GetEffectiveDefenseSkill`).
 
 | Cave | Guards | Sword of Lost Light, Superior Shield | Academy Dirk, Round Shield |
 |---|---|---|---|
@@ -1343,6 +1346,15 @@ every errand that still fetches the cave's stone (`WritFacts.CaveAhead`). A Gout
 in his hand the Smoldering cave is open while a weapon of his packs hurts a Gout, his dirk or another sword
 (`RoleHands.OnlyPackHurts`): the walk to the stone takes that one in hand before he sets out (`QuestStation.HandsForCave`),
 and his hands are judged on the cave's creatures until the errand ends. The walls are then read again with it.
+
+**For one who swings it is passed by too while he cannot beat all that can come together** (`StoneCave.Together`,
+`UnbeatableWalls.WhyNotTogether`): 8 golems, 9 rats with the 5 Mosswarts, 5 Gouts, 8 Zefirs. The measure is the same one,
+his chance of dying with his kits over 1%. It is read again whenever his buffs or his weapon change, and the villa asks it
+at the end of a town trip, after the bot's round. With the Sword of Lost Light under the round no cave is passed by at 60,
+and at 40 the Stinging one is, for his stamina. On his own lines at 60, with the creation's dirk, he beats each creature of
+the Shivering, the Stinging and the Sparking cave alone and none of the packs (`SwordsmanRatingDatTests`). The villa then
+waits for the round, a better weapon or another level. A war mage's packs are not asked: the rating of a pack on her is
+harsher than her live fights there were.
 
 ## Starting him
 

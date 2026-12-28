@@ -51,7 +51,7 @@ internal static class Armour
 
     /// <summary>
     /// What a creature's build may hold or wear that a strike on it reads beside its body (<see cref="Arms.Possible"/>): armour over its parts (Creature_BodyPart.GetArmorLayers), a shield (Creature.GetShieldMod), an item
-    /// of melee defence (Creature.GetEffectiveDefenseSkill) or a spell an item casts on it. The table holds none of them, so a reader knows which creatures' figures lack something.
+    /// of melee defence (Creature.GetEffectiveDefenseSkill) or a spell an item casts on it (<see cref="StopsABlow"/>). The table holds none of them, so a reader knows which creatures' figures lack something.
     /// </summary>
     public static Cell Gear(Entry entry)
     {
@@ -63,11 +63,18 @@ internal static class Armour
             bits |= entry.TypeOf(item) == AceIds.Clothing && Number(item, AceIds.ArmorLevel) != 0 ? WornArmour : 0;
             bits |= Number(item, AceIds.CombatUse) == AceIds.Shield ? HeldShield : 0;
             bits |= (world.Floats.TryGetValue((item, AceIds.WeaponDefense), out var defence) && defence != 1) || (Number(item, AceIds.ImbuedEffects[0]) & MeleeDefenseImbue) != 0 ? DefendingItem : 0;
-            bits |= Arms.Casts(world, item) ? SpellItem : 0;
+            bits |= world.ItemSpells.TryGetValue(item, out var book) && book.Any(spell => StopsABlow(world, spell)) ? SpellItem : 0;
         }
 
         return bits;
     }
+
+    /// <summary>
+    /// Whether a strike on the creature may read a spell its item casts on it. It reads no aura of the creature's own weapon damage, weapon speed or attack (Blood Drinker, Swift Killer and Heart Seeker). A spell with no row in the
+    /// spell table counts.
+    /// </summary>
+    private static bool StopsABlow(WorldFacts world, int spell) => world.SpellsOnWielder.Contains(spell)
+        && !(world.Spells.TryGetValue((uint)spell, out var row) && row.TryGetValue("StatModType", out var type) && row.TryGetValue("StatModKey", out var key) && AceIds.OwnBlows.Contains((type.Whole & AceIds.StatKinds, key.Whole)));
 
     private static Cell PartOf(BodyPart part)
     {

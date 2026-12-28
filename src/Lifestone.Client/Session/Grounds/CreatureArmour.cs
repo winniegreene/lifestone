@@ -38,7 +38,7 @@ public enum StruckGear
     /// <summary>An item with a melee defence (<c>Creature.GetEffectiveDefenseSkill</c>, Creature_Combat.cs).</summary>
     MeleeDefence = 4,
 
-    /// <summary>An item that casts a spell on it.</summary>
+    /// <summary>An item that casts a spell on it that a strike may meet. An aura of its own weapon damage, speed or attack is none.</summary>
     Spell = 8,
 }
 

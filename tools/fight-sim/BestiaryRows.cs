@@ -223,6 +223,15 @@ internal static class AceIds
     /// <summary>PropertyInt.ImbuedEffect and ImbuedEffect2 to 5 (PropertyInt.cs:257, 451-457): ACE reads their OR (WorldObject.GetImbuedEffects, WorldObject_Weapon.cs).</summary>
     public static readonly IReadOnlyList<int> ImbuedEffects = [179, 303, 304, 305, 306];
 
+    /// <summary>EnchantmentTypeFlags.Int and Float (Source/ACE.Entity/Enum/EnchantmentTypeFlags.cs:14-15): what kind of property a spell's StatModKey is.</summary>
+    public const int StatInt = 0x4, StatFloat = 0x8, StatKinds = 0xF;
+
+    /// <summary>PropertyInt.WeaponAuraDamage and WeaponAuraSpeed (PropertyInt.cs:566-568) and PropertyFloat.WeaponAuraOffense (PropertyFloat.cs:205).</summary>
+    public const int WeaponAuraDamage = 360, WeaponAuraSpeed = 361, WeaponAuraOffense = 168;
+
+    /// <summary>What an item's spell may change of its wielder's own blows alone, by kind and property.</summary>
+    public static readonly IReadOnlySet<(long Kind, long Key)> OwnBlows = new HashSet<(long, long)> { (StatInt, WeaponAuraDamage), (StatInt, WeaponAuraSpeed), (StatFloat, WeaponAuraOffense) };
+
     /// <summary>Every number above with its enum and its name there, for the run's check.</summary>
     public static readonly IReadOnlyList<(string Enum, string Name, int Id)> Pinned =
     [
@@ -236,6 +245,8 @@ internal static class AceIds
         ("PropertyInt", "ImbuedEffect", 179), ("PropertyInt", "ImbuedEffect2", 303), ("PropertyInt", "ImbuedEffect3", 304), ("PropertyInt", "ImbuedEffect4", 305), ("PropertyInt", "ImbuedEffect5", 306),
         ("DestinationType", "Treasure", TreasureDestination), ("PropertyBool", "Attackable", Attackable), ("PropertyInt", "TargetingTactic", TargetingTactic),
         ("WeenieType", "Clothing", Clothing), ("PropertyInt", "ClothingPriority", ClothingPriority), ("PropertyInt", "ArmorLevel", ArmorLevel),
+        ("EnchantmentTypeFlags", "Int", StatInt), ("EnchantmentTypeFlags", "Float", StatFloat),
+        ("PropertyInt", "WeaponAuraDamage", WeaponAuraDamage), ("PropertyInt", "WeaponAuraSpeed", WeaponAuraSpeed), ("PropertyFloat", "WeaponAuraOffense", WeaponAuraOffense),
     ];
 
     /// <summary>The properties the picks and rules read beside the columns' own, for the reader's list of what to load.</summary>

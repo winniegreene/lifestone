@@ -103,7 +103,7 @@ public sealed class VillaFactsSqlTests
         });
     }
 
-    /// <summary>The guards named for a stone cave are the creatures placed in its landblock.</summary>
+    /// <summary>The guards named for a stone cave are the creatures placed in its landblock, and no more of one come together than stand there.</summary>
     [RequiresPinnedWorldSqlFact]
     public void The_guards_of_a_stone_cave_are_the_creatures_placed_in_it()
     {
@@ -112,6 +112,8 @@ public sealed class VillaFactsSqlTests
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>> { ["landblock_instance"] = r => caves.ContainsKey((uint)r.L("obj_Cell_Id") >> 16) });
         var placed = tables["landblock_instance"].View().ToLookup(r => (uint)r.L("obj_Cell_Id") >> 16, r => (uint)r.L("weenie_Class_Id"));
         Assert.All(caves, c => Assert.Equal(placed[c.Key].Where(w => Bestiary.Find(w) is not null).Distinct().Order(), c.Value.Guards.Order()));
+        Assert.All(caves, c => Assert.Equal(c.Value.Guards.Order(), c.Value.Together.Select(t => t.Wcid).Order()));
+        Assert.All(caves, c => Assert.All(c.Value.Together, t => Assert.InRange(t.Count, 1, placed[c.Key].Count(w => w == t.Wcid))));
     }
 
     /// <summary>

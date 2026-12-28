@@ -777,6 +777,9 @@ public sealed class JourneyFacts
     /// <summary>The healed death chance of one creature of a class alone on her, for the walls (<see cref="UnbeatableWalls"/>); null in play, where the walls rate it on the rating's tables. A test gives its own.</summary>
     public Func<IGameSessionView, uint, double?>? WallDeath { get; set; }
 
+    /// <summary>The same of a pack that is on her together (<see cref="UnbeatableWalls.WhyNotTogether"/>); null in play. A test gives its own.</summary>
+    public Func<IGameSessionView, IReadOnlyList<(uint Wcid, int Count)>, Mage.GearCandidate?, double?>? PackDeath { get; set; }
+
     /// <summary>The run's walls: every walk's plans keep out of the wake disc of each creature she cannot beat (docs/session.md section 200.6).</summary>
     public UnbeatableWalls Walls => _walls ??= new UnbeatableWalls(this);
 

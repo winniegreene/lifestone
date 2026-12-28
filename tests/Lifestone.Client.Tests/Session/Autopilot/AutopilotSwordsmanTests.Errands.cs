@@ -125,7 +125,6 @@ public sealed partial class AutopilotSwordsmanTests
     public void The_stones_errand_waits_while_a_guard_of_its_cave_is_too_much_for_him(bool beats)
     {
         const string Key = "minor-smoldering-stone";
-        const uint Gout = 21164;
         var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
         var (w, hands) = AfterHisFirstJourney();
         w.Prime = c => c.Facts.WallDeath = (_, wcid) => wcid == Gout && !beats ? 1 : 0;
@@ -137,34 +136,33 @@ public sealed partial class AutopilotSwordsmanTests
     }
 
     /// <summary>
-    /// The sword's own errand ends with the walk to its stone, so it asks the same of that cave. A Gout takes nothing from fire (weenie_properties_float 67 of 21164 is 0): with a sword of fire alone he stays away, and with a sword of
-    /// cold in the pack too he goes, for the walk takes that one in hand first.
+    /// The sword's own errand ends with the walk to its stone, so it asks the same of that cave. A Gout takes nothing from fire (weenie_properties_float 67 of 21164 is 0): with a sword of fire alone he stays away. With his dirk in the
+    /// pack he goes, for the walk takes that one in hand first, and the five that come together are asked about with it too.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(false)]
-    public void The_swords_errand_waits_for_the_cave_of_its_stone_unless_a_weapon_of_his_packs_hurts_the_guard(bool cold)
+    [InlineData(true)]
+    public void The_swords_errand_waits_for_the_cave_of_its_stone_unless_a_weapon_of_his_packs_hurts_the_guard(bool dirk)
     {
         const string Key = "atlan-sword";
-        const uint Gout = 21164;
         using var dats = DatSet.Open();
         var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [QuestCatalog.Get("minor-smoldering-stone").Steps.Single(s => s.Kind == QuestStepKind.PickUp)] };
         var (w, hands) = AfterHisFirstJourney();
         (w.Trip.View.Dats, w.Trip.View.SkillTable) = (dats, SkillTableData.Load(dats));
-        w.Prime = c => c.Facts.WallDeath = (_, wcid) => wcid == Gout ? 1 : 0;
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, wcid) => wcid == Gout ? 1 : 0, (_, _, weapon) => weapon?.Name == HandItem.AcademyDirk.Name ? 0 : 1);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.At(20)); // at level 5 no swing of his outpaces a Gout's regeneration
         hands.Lose(w.Trip.Vendor.State.Objects.All.Single(o => o.Weenie.WeenieClassId == HandItem.AcademyDirk.Wcid).Guid);
-        hands.Wear(Sword("Flaming Broad Sword", 0x10, 20));
-        if (cold)
+        if (dirk)
         {
-            hands.Give(Sword("Frost Broad Sword", 0x8, 19)); // no better on his own ground
+            hands.Give(SwordsmanSheet.Dirk); // with what a swing reads of it
         }
+
+        hands.Wear(new HandItem("Flaming Broad Sword", 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = 0x10, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } });
 
         var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
 
-        Assert.Equal(cold ? [Key, AnotherErrand] : [AnotherErrand], started);
-        Assert.Equal(cold ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
-
-        static HandItem Sword(string name, uint type, uint damage) =>
-            new(name, 31115, 0x1, EquipMask.MeleeWeapon, 100, damage, 50, 44) { DamageType = type, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } };
+        Assert.Equal(dirk ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(dirk ? [] : [AutopilotPlain.WaitsForCave("the quest A test errand", "Gout")], putOff);
     }
 
     /// <summary>A weapon is kept for the hunt of an errand still ahead of him too: what he finds before the errand's first level is what he hunts with then. One whose last level is behind him keeps none.</summary>
@@ -199,6 +197,94 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal([AutopilotPlain.WaitsForRoll("the quest A test errand", "Alchemy")], putOff);
     }
 
+    /// <summary>One Gout is his and the five that come together are not: the errand to their cave waits as it does for one that is too much for him.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_stones_errand_waits_while_the_creatures_of_its_cave_are_too_many_for_him_together(bool beats)
+    {
+        const string Key = "minor-smoldering-stone";
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key);
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack, _) => pack.Single() == (Gout, 5) && !beats ? 1 : 0);
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        Assert.Equal(beats ? [Key, AnotherErrand] : [AnotherErrand], started);
+        Assert.Equal(beats ? [] : [AutopilotPlain.WaitsForCavePack("the quest A test errand", 5)], putOff);
+    }
+
+    /// <summary>The forged sword wants the stone of the same cave. With the sword in his pack the stone is the next thing to get, so the errand waits as the stone's own does. Before that, and with the stone in his pack too, he goes.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void The_swords_errand_waits_for_the_stones_cave_once_the_stone_is_next(bool forged, bool stone)
+    {
+        const string Key = "atlan-sword";
+        const uint AtlanSword = 46088;
+        var errand = LadderErrandTests.Errand(from: 5, before: 30, key: Key) with { Steps = [.. QuestCatalog.Get(Key).Steps.SkipWhile(s => s.Kind != QuestStepKind.Give)] };
+        Assert.Equal(AtlanSword, QuestResume.ProductOf(errand.Steps[0])!.Value.Wcid);
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack, _) => pack[0].Wcid == Gout ? 1 : 0);
+        if (forged)
+        {
+            hands.Give(new HandItem("Atlan Sword", AtlanSword, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44));
+        }
+
+        if (stone)
+        {
+            hands.Give(new HandItem("Minor Smoldering Stone", 6320, 0x800, 0, 10));
+        }
+
+        var (started, putOff) = ErrandsOnTheWayOut(w, hands, errand);
+
+        var waits = forged && !stone;
+        Assert.Equal(waits ? [AnotherErrand] : [Key, AnotherErrand], started);
+        Assert.Equal(waits ? [AutopilotPlain.WaitsForCavePack("the quest A test errand", 5)] : [], putOff);
+    }
+
+    /// <summary>The villa's fetches go by the same rule: he takes a stone from each cave but the two whose creatures are too many for him together.</summary>
+    [Fact]
+    public void The_villa_fetches_no_stone_from_a_cave_whose_creatures_are_too_many_for_him_together()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        w.Prime = c => (c.Facts.WallDeath, c.Facts.PackDeath) = ((_, _) => 0, (_, pack, _) => pack[0].Wcid is Gout or Zefir ? 1 : 0);
+        VillaRig.NoHouse(w);
+        var now = new DateTimeOffset(2026, 11, 16, 18, 0, 0, TimeSpan.Zero);
+        var timers = w.Quests = new QuestTimers("Hazzard");
+        var station = w.Factory.Script!;
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.Logistics => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=0 bought=0"),
+            StationKinds.Villa => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "ok=yes reason=bought"),
+            StationKinds.Quest => new ScriptedRun(
+                spec.Name,
+                _ =>
+                {
+                    timers.Complete(QuestCatalog.Get(KeyOf(spec)), now, QuestTimers.HowItem);
+                    return ScenarioStatus.Succeeded;
+                },
+                () => $"key={KeyOf(spec)} from=home steps=2/2 done=yes xp=+0 reward_line=0 timer=saved ok=yes fail=none"),
+            _ => station(spec),
+        };
+        var autopilot = w.Autopilot(Climb with { Level = 30, LadderQuests = true, Villa = true, TripAfterKills = 1 });
+        (autopilot.TrophyQuests, autopilot.VillaNowForTest, autopilot.VillaMinLevelForTest) = ([], now, 6);
+
+        w.Run(autopilot, a => a.VillaFetches >= 2 && a.State == AutopilotState.KnownState, 20000, _ => hands.Pump());
+
+        Assert.Equal(["minor-shivering-stone", "minor-stinging-stone"], w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(KeyOf));
+        string[] passedBy = [.. w.Lines.Where(l => l.StartsWith("villa: the cave of the ", StringComparison.Ordinal))];
+        Assert.Collection(
+            passedBy,
+            l => Assert.StartsWith("villa: the cave of the Minor Smoldering Stone is passed by: 5 of 'Gout' (class 21164) come together, and those she cannot beat at level ", l, StringComparison.Ordinal),
+            l => Assert.StartsWith("villa: the cave of the Minor Sparking Stone is passed by: 8 of 'Sufut Zefir' (class 7128) come together", l, StringComparison.Ordinal));
+    }
+
+    private const uint Gout = 21164, Zefir = 7128;
+
+    private static string KeyOf(StationSpec spec) => spec.Arguments[JourneyPlans.QuestArgument];
+
     private const string AnotherErrand = "nen-ai-pet-drudge";
 
     // the errands he starts from home before his next fight, and what the story says of the ones he puts off: the one given, and one with no fight in it that is due after it
@@ -216,8 +302,6 @@ public sealed partial class AutopilotSwordsmanTests
         w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000, _ => hands.Pump());
 
         return ([.. w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(KeyOf)], [.. told.Where(t => t.StartsWith("Putting off", StringComparison.Ordinal))]);
-
-        static string KeyOf(StationSpec spec) => spec.Arguments[JourneyPlans.QuestArgument];
     }
 
     /// <summary>

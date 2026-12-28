@@ -41,6 +41,21 @@ public sealed class SwordsmanWallsDatTests(DatSetFixture fixture) : IClassFixtur
         Assert.Single(his.Lines, l => l.StartsWith("aggro: wall: ", StringComparison.Ordinal));
     }
 
+    /// <summary>One Goldenback Tusker is his under the round and twenty together are not, and a pack is read again as a class is.</summary>
+    [RequiresDatsFact]
+    public void A_pack_is_read_together_and_again_when_his_buffs_change()
+    {
+        var his = new Walk(fixture);
+        IReadOnlyList<(uint Wcid, int Count)> one = [(GoldenbackTusker, 1)], many = [(GoldenbackTusker, 20)];
+
+        Assert.Null(his.Walls.WhyNotTogether(his.View, one));
+        Assert.StartsWith("together on her from the pull lines her death chance with her heals is ", his.Walls.WhyNotTogether(his.View, many), StringComparison.Ordinal);
+
+        his.Rig.State.Self.Qualities.Enchantments = [];
+        Assert.Equal(his.Walls.WhyNotAlone(his.View, GoldenbackTusker)?.Replace("alone", "together", StringComparison.Ordinal), his.Walls.WhyNotTogether(his.View, one));
+        Assert.NotNull(his.Walls.WhyNotTogether(his.View, one));
+    }
+
     /// <summary>With the wand of a buff pass in his hand he has no swing, and nothing he meets then is judged by it: what was read before stands, and a class he meets first is read when his sword is back.</summary>
     [RequiresDatsFact]
     public void Nothing_is_read_of_him_while_a_wand_is_in_his_hand()
@@ -108,8 +123,11 @@ public sealed class SwordsmanWallsDatTests(DatSetFixture fixture) : IClassFixtur
             desk.MakeTables();
             OutfitScoreDesk.For(_state).Rating = desk;
             Walls = new JourneyFacts().Walls;
-            Walls.Install(new View(_state), fixture.Dats, Lines.Add);
+            View = new View(_state);
+            Walls.Install(View, fixture.Dats, Lines.Add);
         }
+
+        public IGameSessionView View { get; }
 
         public SwingRig Rig { get; }
 
