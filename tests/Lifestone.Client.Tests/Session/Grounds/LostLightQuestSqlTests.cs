@@ -17,8 +17,8 @@ namespace Lifestone.Client.Tests.Session.Grounds;
 [Trait("Tier", "Exhaustive")]
 public sealed class LostLightQuestSqlTests
 {
-    // weenie_properties_string, _bool, _int, _float, _position: the types read here
-    private const long Name = 1, LockCode = 12, KeyCode = 13, QuestName = 33, Locked = 3, WeaponSkill = 48, Bitmask = 111, MinLevel = 86, MaxLevel = 87, RegenerationInterval = 41, Destination = 2;
+    // weenie, weenie_properties_string, _bool, _int, _float, _position: the types read here
+    private const long Door = 19, Name = 1, LockCode = 12, KeyCode = 13, QuestName = 33, Locked = 3, WeaponSkill = 48, Bitmask = 111, MinLevel = 86, MaxLevel = 87, RegenerationInterval = 41, Destination = 2;
 
     private static Quest Quest => QuestCatalog.Get("sword-of-lost-light");
 
@@ -34,6 +34,7 @@ public sealed class LostLightQuestSqlTests
         {
             ["landblock_instance"] = r => landblocks.Contains((uint)r.L("obj_Cell_Id") >> 16) || guids.Contains((uint)r.L("guid")),
             ["landblock_instance_link"] = r => landblocks.Contains(((uint)r.L("child_GUID") >> 12) & 0xFFFF),
+            ["weenie"] = r => r.L("type") == Door,
             ["weenie_properties_string"] = r => r.L("type") is Name or LockCode or KeyCode or QuestName,
             ["weenie_properties_bool"] = r => r.L("type") == Locked,
             ["weenie_properties_int"] = r => r.L("type") is WeaponSkill or Bitmask or MinLevel or MaxLevel,
@@ -46,7 +47,8 @@ public sealed class LostLightQuestSqlTests
         var placed = tables["landblock_instance"].View().ToDictionary(r => (uint)r.L("guid"));
         var strings = tables["weenie_properties_string"].View().ToLookup(r => ((uint)r.L("object_Id"), r.L("type")), r => r.S("value"));
         var ints = tables["weenie_properties_int"].View().ToLookup(r => ((uint)r.L("object_Id"), r.L("type")), r => r.L("value"));
-        var locked = tables["weenie_properties_bool"].View().Where(r => r.L("value") != 0).Select(r => (uint)r.L("object_Id")).ToHashSet();
+        var locked = tables["weenie_properties_bool"].View().Where(r => r.S("value") == "\u0001").Select(r => (uint)r.L("object_Id")).ToHashSet(); // the dump writes a true bit as the text "\x01"
+        locked.IntersectWith(tables["weenie"].View().Select(r => (uint)r.L("class_Id"))); // a chest may be locked too
         var generates = tables["weenie_properties_generator"].View().ToLookup(r => (uint)r.L("object_Id"));
         var carries = tables["weenie_properties_create_list"].View().ToLookup(r => (uint)r.L("object_Id"));
         var looks = tables["weenie_properties_float"].View().ToDictionary(r => (uint)r.L("object_Id"), r => r.F("value"));
