@@ -97,6 +97,7 @@ public sealed class RemedyLinesTests
     {
         var him = new Him();
         him.State.Policy = Policies.Of("plays_as = fighter", "healing_kits_to_carry = " + word);
+        him.Drinks(Tincture, 1);
         him.Check();
 
         var kits = him.Counters.RemedyLines!.Choice(RemedyKind.Kit)!.Value;
@@ -109,7 +110,7 @@ public sealed class RemedyLinesTests
         Assert.Equal((keep > 0, false), (him.Check().IsTrip, him.Check().IsUnderStop));
     }
 
-    // the kits' trip line is half of one kit's 25 uses; the drinks call no trip of their own, and what is left to heal with decides how fast he leaves
+    // the kits' trip line is half of one kit's 25 uses; the health drinks call no trip of their own, and what is left to heal with decides how fast he leaves
     [Theory]
     [InlineData(13, 0, false, false, null)]
     [InlineData(12, 1, true, false, "healing kits nearly used up (12 uses left).")]
@@ -120,6 +121,7 @@ public sealed class RemedyLinesTests
     {
         var him = new Him();
         him.Kit(Adept, uses);
+        him.Drinks(Tincture, 1);
         him.Drinks(PotionOfHealing, healthDrinks);
         var verdict = him.Check();
 
@@ -130,6 +132,52 @@ public sealed class RemedyLinesTests
             Assert.Equal("A trip to town is due: " + why, said);
             Assert.Null(AutopilotPlain.Jargon(said));
         }
+    }
+
+    /// <summary>With no stamina his kits heal nothing. So with the last stamina drink gone he goes for more, kits or not, and never in a hurry. A purse that pays none calls no trip, and neither does the 0 of his settings file.</summary>
+    [Theory]
+    [InlineData(0, 10_000, "own", true)]
+    [InlineData(1, 10_000, "own", false)]
+    [InlineData(0, 0, "own", false)]
+    [InlineData(0, 10_000, "0", false)]
+    public void The_last_stamina_drink_gone_calls_a_trip_by_itself(int drinks, int coins, string word, bool trip)
+    {
+        var him = new Him(coins);
+        him.State.Policy = Policies.Of("plays_as = fighter", "stamina_drinks_to_carry = " + word);
+        for (var kit = 0; kit < 4; kit++)
+        {
+            him.Kit(Adept, 25);
+        }
+
+        him.Drinks(Tincture, drinks);
+        him.Drinks(PotionOfHealing, 2);
+        var verdict = him.Check();
+
+        Assert.Equal((trip, false), (verdict.IsTrip, verdict.IsUnderStop));
+        if (trip)
+        {
+            var said = AutopilotPlain.TripDue(verdict, default);
+            Assert.Equal("A trip to town is due: low on Stamina Tinctures (0 left).", said);
+            Assert.Null(AutopilotPlain.Jargon(said));
+        }
+    }
+
+    /// <summary>A visit buys the two kits he lacks of four first. The drinks call no trip until his purse pays three of them too, which lift their line clear.</summary>
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void The_drinks_wait_for_the_coin_that_the_kits_leave(int more, bool trip)
+    {
+        var ground = new Him().Ground;
+        var both = (2 * ground.SupplyPriceOf(Adept)!.Value) + (3 * ground.SupplyPriceOf(Tincture)!.Value);
+        var him = new Him(both + more);
+        him.Kit(Adept, 25);
+        him.Kit(Adept, 25);
+
+        Assert.Equal(trip, him.Check().IsTrip);
+        Assert.Equal(((Adept, 4), (Tincture, 4)), (him.Kits(), him.Choice(RemedyKind.Stamina)));
+        var line = him.Counters.LineCount - RemedyLines.Kinds.Count + 1;
+        Assert.Equal(trip ? (StockCall.Due, 0L) : (StockCall.HeldBack, both), (him.Counters.OutlookOf(line).Call, him.Counters.HeldBackCoin(line)));
     }
 
     [Fact]
@@ -263,6 +311,7 @@ public sealed class RemedyLinesTests
         var him = new Him();
         him.Kit(Peerless, 40);
         him.Kit(Peerless, 40);
+        him.Drinks(Tincture, 1);
         Assert.Equal(LogisticsKind.None, him.Check().Kind);
         Assert.Equal((80, 3), (him.Counters.RemedyLines!.Amount(RemedyKind.Kit), him.Counters.RemedyLines!.Choice(RemedyKind.Kit)!.Value.Held));
     }

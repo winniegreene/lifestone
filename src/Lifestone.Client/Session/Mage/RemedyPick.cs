@@ -35,7 +35,7 @@ public readonly record struct RemedyChoice(RemedyWare Ware, int Price, int Held,
 /// </summary>
 public static class RemedyPick
 {
-    /// <summary>The trip line of what heals him: under half a kit's uses left, or no drink.</summary>
+    /// <summary>The trip line of what heals him and of his stamina drinks: under half a kit's uses left, or no drink.</summary>
     public const int HealTripUnder = 1;
 
     private static readonly FightEmergency Emergency = new(FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencySafePercent, FightOptions.DefaultEmergencyMarginPercent);
@@ -104,7 +104,7 @@ public static class RemedyPick
     /// <param name="amount">What the pack holds of the kind: uses of kits, points of drinks.</param>
     /// <param name="measured">His own use.</param>
     /// <param name="budget">What the trip may spend on it.</param>
-    /// <param name="callsTrips">True for the kind that calls the trips.</param>
+    /// <param name="callsTrips">True for a kind that calls a trip by itself.</param>
     public static RemedyChoice? Choose(RemedyKind kind, HuntingGround ground, in RemedyBuyer him, RoleRemedies role, int? count, long amount, in RemedyUseAnHour measured, long budget, bool callsTrips)
     {
         ArgumentNullException.ThrowIfNull(ground);

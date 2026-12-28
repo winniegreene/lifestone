@@ -699,10 +699,11 @@ attack on him takes a point of stamina besides, and his rests give that back. At
 4 Stamina Tinctures and 2 Potions of Healing. His settings file can name each count
 (`healing_kits_to_carry`, `stamina_drinks_to_carry`, `health_drinks_to_carry`), and 0 is none.
 
-**When he goes for more.** The kits call the trip, with less than half a kit's uses left. The drinks call none, or the
-health drinks do when his file says no kits. With no kit and no health drink left the line is under its stop, as a mage's is
-without tapers, unless his hunts on this ground never asked for a heal. A trip that cannot pay its kits clear of the trip line
-is not made (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his buyers give for the loot he carries: the
+**When he goes for more.** The kits call the trip, with less than half a kit's uses left, and so do the stamina drinks with
+none left: at no stamina a kit heals nothing. The health drinks call one only when his file says no kits. With no kit and no
+health drink left the line is under its stop, as a mage's is without tapers, unless his hunts on this ground never asked for a
+heal; no stamina drink left never presses. A trip that cannot pay what called it clear of the trip line is not made, and the
+drinks count on what the kits he lacks leave (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his buyers give for the loot he carries: the
 ground's share of the two (`trip_spend_percent`), and all of both when nothing is left that heals him. The first audit of a
 session fills his stock up before he goes out, when the money pays one kit or one drink at least.
 

@@ -32,7 +32,7 @@ public sealed class SwordsmanSuppliesTests : IDisposable
         foreach (var ground in Grounds)
         {
             var counters = new LogisticsCounters(ground);
-            var state = StarterPack(Policies.Swordsman());
+            var state = StarterPack(Policies.Swordsman(), more: SwordsmanSheet.StaminaTincture);
             var verdict = counters.Check(state);
             scrolls += counters.LearnDue(state) is null ? 0 : 1; // the plan names one and it calls no trip
 
@@ -61,7 +61,7 @@ public sealed class SwordsmanSuppliesTests : IDisposable
     {
         const double Margin = BuffOptions.DefaultRebuffMarginSeconds;
         var spell = BurnPlanTests.AtLevel("Impenetrability", 1); // his skill at the level casts it
-        var state = StarterPack(Policies.Swordsman());
+        var state = StarterPack(Policies.Swordsman(), more: SwordsmanSheet.StaminaTincture);
         state.Self.Spellbook.Learn(spell.Id);
         Dictionary<uint, SpellInfo> table = new() { [spell.Id] = spell };
 
