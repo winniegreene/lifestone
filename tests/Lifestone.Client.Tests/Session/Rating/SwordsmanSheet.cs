@@ -24,6 +24,8 @@ internal static class SwordsmanSheet
     /// <summary>His armour by damage type (slash, pierce, bludgeon, cold, fire, acid, electric): as it stands, without the magic on it, without the magic on him, and without either.</summary>
     private static readonly double[][] Plate = [[446, 395, 395, 293, 293, 327, 293], [381, 345, 345, 273, 273, 297, 273], [221, 170, 170, 68, 68, 102, 68], [156, 120, 120, 48, 48, 72, 48]];
 
+    private static readonly double[][] LivedPlate = [[438, 380, 530, 218, 218, 250, 218], [281, 245, 245, 173, 173, 197, 173], [313, 255, 405, 93, 93, 125, 93], [156, 120, 120, 48, 48, 72, 48]];
+
     /// <summary>Strength and Quickness are with the enchantments on him, 40 over his base; Endurance is his base.</summary>
     private sealed record Figures(uint Health, uint Stamina, uint Mana, uint Strength, uint Endurance, uint Quickness, uint HeavyWeapons, DefenceRead Defence, int Shield, int Healing, int Run, int Jump);
 
@@ -108,6 +110,59 @@ internal static class SwordsmanSheet
             },
         };
         return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { Level = level, RunSkill = f.Run, JumpSkill = f.Jump });
+    }
+
+    /// <summary>
+    /// Him as the live rating read him under the lines of his own pass, with a cestus and a shield: at the pick before each of three hours he then hunted (the sheets and the lines of the runs h14-own, h16-own and h19-own under
+    /// <c>cache/live</c>; the armour is that of most of his parts).
+    /// </summary>
+    public static (HerSheet Sheet, RatedBody Body) Lived(DatSet dats, int level)
+    {
+        var (health, stamina, mana, attack, strength, speed, run) = level switch
+        {
+            26 => (115u, 135u, 68u, 257u, 2.374, 1.23, 120),
+            30 => (133u, 159u, 85u, 261u, 2.49, 1.27, 155),
+            32 => (138u, 166u, 84u, 269u, 2.595, 1.282, 158),
+            _ => throw new ArgumentOutOfRangeException(nameof(level), level, "no hour of his from this level"),
+        };
+        var read = Read(20);
+        read = read with
+        {
+            Level = level,
+            HealthMax = health,
+            StaminaMax = stamina,
+            ManaMax = mana,
+            StrengthBase = 180,
+            EnduranceBase = 89,
+            RunSkill = (uint)run,
+            Defence = new DefenceRead(233, 65, 89),
+            MeleeDefenceMod = 1.03,
+            RegenHealth = 1,
+            RegenStamina = 1,
+            RegenMana = 1,
+            Armour = Factors(LivedPlate[0]),
+            ArmourLevels = Levels(LivedPlate),
+            BodyArmour = 125,
+            RegistryResistance = [0.885, 0.67, 0.67, 0.8, 0.885, 0.67, 0.885],
+            Swing = read.Swing! with
+            {
+                Sheet = read.Swing.Sheet! with
+                {
+                    Weapon = read.Swing.Sheet!.Weapon with { Name = "Flaming Cestus", DamageType = 0x10, AttackType = 0x1, Top = 28, Variance = 0.53, CriticalChance = 0.1 },
+                    Stance = CombatStances.HandCombat,
+                    Attack = attack,
+                    AttributeFactor = strength,
+                    AnimationSpeed = speed,
+                    Burden = 555,
+                    StaminaShare = 0.91875,
+                },
+                Shield = [125, 125, 125, 113, 113, 125, 113, 113, 90, 125, 68, 68, 113, 68],
+                SparedMelee = 0.08,
+                Healing = 190,
+                Remedies = [new Remedy(0, "Adept Healing Kit", IsKit: true, Remedies.Health, 75, 1, 156), new Remedy(1, "Handy Healing Kit", IsKit: true, Remedies.Health, 50, 1, 60)],
+            },
+        };
+        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(20) with { Level = level, RunSkill = run });
     }
 
     public static HerRead Read(int level) => Read(level, level >= Better);

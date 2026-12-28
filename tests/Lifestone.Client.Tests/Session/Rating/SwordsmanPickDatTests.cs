@@ -26,6 +26,9 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         .AsParallel().AsOrdered()
         .Select(g => (g, new RatedGroundMaps(fixture.Dats, null).For(g)))];
 
+    /// <summary>A tenth over the most he made live in an hour (<see cref="The_rating_is_held_to_the_hours_he_gave"/>): what no ground may be rated at.</summary>
+    private const double Most = 1.1 * 344.5;
+
     private static string Rung(int level) => LadderLoader.For(CharacterRole.Fighter).RungFor(level).GroundKey!;
 
     /// <summary>With the dirk and the shield he starts with.</summary>
@@ -48,10 +51,10 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     [InlineData(6, false, Redoubt, Redoubt, false, Redoubt)]
     [InlineData(10, false, Lodge, Retreat, false, Retreat)]
     [InlineData(12, false, Cave, Cave, false, Cave)]
-    [InlineData(20, false, Abode, Abode, false, Abode)]
+    [InlineData(20, false, Abode, Cave, true, Cave)]
     [InlineData(20, true, Abode, Abode, false, Abode)]
     [InlineData(30, false, Abode, Quarters, false, Quarters)]
-    [InlineData(30, true, Abode, Quarters, true, Quarters)]
+    [InlineData(30, true, Abode, Quarters, false, Quarters)]
     [InlineData(40, false, Barracks, Barracks, false, Barracks)]
     [InlineData(40, true, Barracks, Barracks, false, Barracks)]
     [InlineData(60, false, Barracks, Crag, true, Crag)]
@@ -62,7 +65,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var (pick, _) = Pick(him, SwordsmanSheet.Body(level));
 
         Assert.Equal((rung, ground, leaves), (Rung(level), pick.Best?.Key, pick.Leaves));
-        Assert.InRange(pick.Best!.KillsPerHour, 55, 260);
+        Assert.InRange(pick.Best!.KillsPerHour, 55, Most);
 
         // his first departure waits for a pick and goes with this one
         var gate = new FirstPickGate();
@@ -95,7 +98,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
 
         Assert.NotNull(pick.Best);
         Assert.Null(file.Refusal(pick.Best.Key, GroundTaker.Rating, level));
-        Assert.InRange(pick.Best.KillsPerHour, 55, 260);
+        Assert.InRange(pick.Best.KillsPerHour, 55, Most);
     }
 
     /// <summary>
@@ -103,16 +106,16 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     /// those, and its kills an hour. His first settings file leaves the rating one of them.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(15, true, Redoubt, 189)]
-    [InlineData(15, false, Redoubt, 189)]
-    [InlineData(20, true, Lodge, 133)]
-    [InlineData(20, false, Redoubt, 202)]
-    [InlineData(30, true, Lodge, 168)]
-    [InlineData(30, false, Lodge, 142)]
-    [InlineData(40, true, Cave, 131)]
-    [InlineData(40, false, Lodge, 177)]
-    [InlineData(60, true, Abode, 60)]
-    [InlineData(60, false, Cave, 151)]
+    [InlineData(15, true, Redoubt, 244)]
+    [InlineData(15, false, Redoubt, 244)]
+    [InlineData(20, true, Lodge, 186)]
+    [InlineData(20, false, Redoubt, 263)]
+    [InlineData(30, true, Cave, 165)]
+    [InlineData(30, false, Lodge, 200)]
+    [InlineData(40, true, Cave, 194)]
+    [InlineData(40, false, Lodge, 256)]
+    [InlineData(60, true, Cave, 222)]
+    [InlineData(60, false, Cave, 222)]
     public void With_no_buff_bot_a_ground_of_his_lower_levels_is_safe_and_that_of_his_level_is_not(int level, bool kit, string best, double kills)
     {
         var (sheet, body) = SwordsmanSheet.Alone(fixture.Dats, level, kit);
@@ -129,24 +132,50 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     }
 
     /// <summary>
-    /// A round goes on to the nearest stop, so where it starts decides what it holds: from his best spot alone it has 110 kills an hour of the Tusker Cave at 12, and 194 from the best of twelve. A mage's has one start.
+    /// A round goes on to the nearest stop, so where it starts decides what it holds: from his best spot alone it has 110 kills an hour of the Tusker Cave at 12, and 288 from the best of twelve. A mage's has one start, and her
+    /// own pace.
     /// </summary>
     [RequiresDatsFact]
     public void His_round_of_a_dungeon_is_tried_from_more_than_his_best_spot()
     {
-        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
-        var cave = Maps.Single(m => m.Ground.Key == Cave);
-        SpotHer Hunter(HerSheet sheet)
-        {
-            var (_, _, all) = RatingPlay.Compute(RatingPlayMode.On, sheet, SwordsmanSheet.Body(12), Cave, settingOff: true, toldToSwitch: false, [cave], tables, GroundCatalog.EmbeddedKeys());
-            return RatedTargets.ForMap(cave.Ground, cave.Map.Map!, all);
-        }
-
-        double Kills(SpotHer hunter) => GroundPickRule.Rate(cave.Ground, cave.Map, hunter, generated: false).KillsPerHour;
+        double Kills(SpotHer hunter) => GroundPickRule.Rate(InCave.Ground, InCave.Map, hunter, generated: false).KillsPerHour;
         var him = Hunter(SwordsmanSheet.Plain(12, fixture.Dats));
 
-        Assert.InRange(Kills(him), 1.5 * Kills(him with { TourStarts = 1 }), 260);
-        Assert.Equal(1, Hunter(HerSheet.Build(SwordsmanSheet.Read(12) with { Swing = null }, tables.Tables)).TourStarts);
+        Assert.InRange(Kills(him), 1.5 * Kills(him with { TourStarts = 1 }), Most);
+        var mage = Hunter(HerSheet.Build(SwordsmanSheet.Read(12) with { Swing = null }, RatingTables.FromDats(fixture.Dats, string.Empty).Tables));
+        Assert.Equal((SpotPace.MeasuredSwinging, 1, SpotPace.MeasuredLive), (him.Pace, mage.TourStarts, mage.Pace));
+    }
+
+    private (HuntingGround Ground, GroundMapRead Map) InCave => Maps.Single(m => m.Ground.Key == Cave);
+
+    /// <summary>The numbers a live pick ranks the Tusker Cave with, at 12.</summary>
+    private SpotHer Hunter(HerSheet sheet)
+    {
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        var (_, _, all) = RatingPlay.Compute(RatingPlayMode.On, sheet, SwordsmanSheet.Body(12), Cave, settingOff: true, toldToSwitch: false, [InCave], tables, GroundCatalog.EmbeddedKeys());
+        return RatedTargets.ForMap(InCave.Ground, InCave.Map.Map!, all);
+    }
+
+    /// <summary>
+    /// He walks to none that comes to him by itself. A thousand seconds more before each walk, which no wait for a creature to come back hides, change nothing at a place of the Cave where all he kills notice him or are called by one that
+    /// does. They cost him kills where one does neither.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Who_comes_to_him_by_himself_costs_him_no_walk()
+    {
+        var map = InCave.Map.Map!;
+        var him = Hunter(SwordsmanSheet.Plain(12, fixture.Dats));
+        var slow = him with { Kills = him.Kills.ToDictionary(k => k.Key, k => k.Value with { ApproachPauseSeconds = k.Value.ApproachPauseSeconds + 1000 }) };
+        var paid = SpotRanking.Rank(map, him, 60, null, out _).BestSpots.Select(spot =>
+        {
+            var come = SpotRanking.StandingPack(map, him with { ReachRule = PackReachRule.Rooms }, spot);
+            return (AllCome: spot.Hits.All(come.Contains), Share: SpotRanking.Score(map, slow, map.Candidates.First(c => c.Id == spot.Candidate)).XpPerHour / spot.XpPerHour);
+        }).ToLookup(s => s.AllCome, s => s.Share);
+
+        Assert.NotEmpty(paid[true]);
+        Assert.All(paid[true], share => Assert.Equal(1, share, 1e-9));
+        Assert.All(paid[false], share => Assert.InRange(share, 0, 1));
+        Assert.Contains(paid[false], share => share < 0.9);
     }
 
     /// <summary>The Lodge pays him three times the Redoubt at 5, and no portal to it admits him before 10.</summary>
@@ -174,17 +203,33 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     private static double Floor(int level) => LadderLoader.For(CharacterRole.Fighter).RungFor(level).MoveOn.KillsAnHourFloor!.Value;
 
     /// <summary>
-    /// At the Redoubt the floor is half the live count: a double of him with no buff bot killed 38 in 733 s of fighting, from level 6 to 9 (docs/hazzard.md, "Where he climbs"). The rating is held to it on his sheet at 8, 172 an hour
-    /// of 187; the bot's round makes it 225 at 6.
+    /// The rating is held to three hours of his with his loot on, by the figures he had when each began: the kills an hour the round of the ground is rated at, and those he made in his fights there, his walks and his rests in them
+    /// (<c>climb/step3-levelup.log</c> of <c>cache/live/h14-own</c>, 951 kills in 9,937 s; <c>h16-own</c>, 227 in 2,678; <c>h19-own</c>, 536 in 6,273). Rated with a walk to every creature, a mage's pace and a rest standing in peace they were
+    /// 205, 202 and 205.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(26, Lodge, 344.5)]
+    [InlineData(30, Cave, 305.2)]
+    [InlineData(32, Cave, 307.6)]
+    public void The_rating_is_held_to_the_hours_he_gave(int level, string ground, double given)
+    {
+        var (sheet, body) = SwordsmanSheet.Lived(fixture.Dats, level);
+        var rated = Pick(sheet, body, key => key == ground).Rated[ground].KillsPerHour;
+        Assert.True(rated / given is > 0.9 and < 1.1, $"rated {rated}, given {given}");
+    }
+
+    /// <summary>
+    /// At the Redoubt the floor is half the count of a double of him with no buff bot, 38 kills in 733 s of fighting from level 6 to 9 (docs/hazzard.md, "Where he climbs"). He himself made 52 in 823 s there from level 8 to 10, on his own
+    /// lines (<c>climb/step3-levelup.log</c> of <c>cache/live/h06-a</c>, 20:51:23Z to 21:05:06Z), and the rating is held to that on his sheet at 8. The bot's round makes it more at 6.
     /// </summary>
     [RequiresDatsFact]
     public void The_rating_of_the_Redoubt_is_held_to_the_live_count()
     {
-        const double live = 3600.0 * 38 / 733;
+        const double live = 3600.0 * 52 / 823;
         var (sheet, body) = SwordsmanSheet.Alone(fixture.Dats);
 
-        Assert.InRange(Pick(sheet, body).Rated[Redoubt].KillsPerHour / live, 0.88, 1.0);
-        Assert.InRange(Pick(6).Rated[Redoubt].KillsPerHour / live, 1.0, 1.25);
-        Assert.Equal(Math.Floor(live / 2), Floor(6));
+        Assert.InRange(Pick(sheet, body).Rated[Redoubt].KillsPerHour / live, 0.9, 1.1);
+        Assert.InRange(Pick(6).Rated[Redoubt].KillsPerHour / live, 1.1, 1.4);
+        Assert.Equal(Math.Floor(3600.0 * 38 / 733 / 2), Floor(6));
     }
 }
