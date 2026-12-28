@@ -233,5 +233,21 @@ public sealed class CorpseCoinRuleTests
         Assert.True(CorpseCoinRule.QuestItemNamed($"You've lost your {name}!", QuestCatalog.All));
         Assert.False(CorpseCoinRule.QuestItemNamed("You've lost 765 Pyreals!", [quest]));
         Assert.False(CorpseCoinRule.QuestItemNamed(null, QuestCatalog.All));
+        Assert.True(CorpseCoinRule.QuestItemNamed($"You've lost 12 Pyreals, and your {name}!", CorpseCoinRule.QuestsWanted(CharacterRole.Fighter, null)));
+    }
+
+    /// <summary>Live, h18-own 2026-12-25 05:19:48 UTC: the first line sent him back for a pair of Long Leather Gauntlets, which only holds the name of the Academy's Leather Gauntlets.</summary>
+    [Theory]
+    [InlineData("You've lost 18,154 Pyreals, your Chainmail Leggings, your Shoes, and your Long Leather Gauntlets!", false)]
+    [InlineData("You've lost your Studded Leather Leggings, and your Leather Cap!", false)]
+    [InlineData("You've lost your 16 Pyreal Motes!", true)] // a stack, by ACE's plural
+    [InlineData("You've lost 765 Pyreals, your Shoes, and your Pyreal Mote!", true)]
+    [InlineData("You've lost your Small Pyreal Mote Pouch!", false)]
+    public void Only_a_quests_own_item_makes_a_corpse_a_quest_items(string line, bool named)
+    {
+        foreach (var role in CharacterRole.All)
+        {
+            Assert.Equal(named, CorpseCoinRule.QuestItemNamed(line, CorpseCoinRule.QuestsWanted(role, null)));
+        }
     }
 }

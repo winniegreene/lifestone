@@ -59,6 +59,32 @@ internal static class SwingHunt
         return weapons.Count > 0 && carriers.All(c => weapons.All(w => worth.SecondsAKill(w, c.Wcid) is double.PositiveInfinity)) ? carriers[0].Name : null;
     }
 
+    /// <summary>
+    /// The creature the hunt is priced on (<see cref="HuntStockRule.BestCarrier"/>) and the weapon his hands take on <paramref name="ground"/>, or, when none he holds fells every creature there, the one that fells that creature
+    /// fastest. Null for a role that swings no weapon, for a hunt that names no carrier, and while a figure is not known.
+    /// </summary>
+    internal static (QuestCarrier Carrier, GearCandidate Weapon)? Priced(IGameSessionView session, HuntingGround ground, QuestStep hunt)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(hunt);
+        var state = session.State;
+        if (state.Policy.Role.Attack != RoleAttack.Swing || hunt.Carriers is not { Count: > 0 } carriers)
+        {
+            return null;
+        }
+
+        var worth = WeaponWorth.For(state);
+        worth.Read(session.Dats, session.SkillTable);
+        var carrier = HuntStockRule.BestCarrier(carriers, wcid => HuntBurnModel.SlotsReached(ground, wcid), out _);
+        var weapon = Takes(state, worth, ground) ?? RoleHands.Wieldable(state).Where(w => worth.SecondsAKill(w, carrier.Wcid) is < double.PositiveInfinity)
+            .OrderBy(w => worth.SecondsAKill(w, carrier.Wcid)).ThenBy(w => w.Burden).ThenBy(w => w.Guid).FirstOrDefault();
+        return weapon is null ? null : (carrier, weapon);
+    }
+
+    private static GearCandidate? Takes(GameState state, WeaponWorth worth, HuntingGround ground) =>
+        RoleHands.Wieldable(state).Where(w => worth.SecondsAKill(w, ground) is < double.PositiveInfinity).OrderBy(w => worth.SecondsAKill(w, ground)).ThenBy(w => w.Burden).ThenBy(w => w.Guid).FirstOrDefault();
+
     /// <summary>What <paramref name="missing"/> more items cost, or null with why.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="ground">The hunt's ground.</param>
@@ -80,7 +106,7 @@ internal static class SwingHunt
         var slots = Math.Max(1, HuntBurnModel.SlotsReached(ground, carrier.Wcid));
         var kinds = ground.Targets.Where(t => t.Role == GroundRole.Target && t.Wcid != carrier.Wcid).Select(t => (t.Wcid, Share: HuntBurnModel.SlotsReached(ground, t.Wcid) / (double)slots)).Where(k => k.Share > 0).ToList();
         var worth = WeaponWorth.For(state);
-        if (RoleHands.Wieldable(state).Where(w => worth.SecondsAKill(w, ground) is < double.PositiveInfinity).OrderBy(w => worth.SecondsAKill(w, ground)).ThenBy(w => w.Burden).ThenBy(w => w.Guid).FirstOrDefault() is not { } weapon)
+        if (Takes(state, worth, ground) is not { } weapon)
         {
             why = $"no weapon he holds is known to fell every creature of {ground.Name}: none does, none is read, or no fight has read the swings yet";
             return null;

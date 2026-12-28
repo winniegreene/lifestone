@@ -102,6 +102,31 @@ public sealed class UnbeatableWalls
         return Verdict(session, wcid, out var why) ? why : null;
     }
 
+    /// <summary>As <see cref="WhyNotAlone(IGameSessionView, uint)"/>, with <paramref name="weapon"/> in his hand in place of what it holds.</summary>
+    internal string? WhyNotAlone(IGameSessionView session, uint wcid, Mage.GearCandidate weapon)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!Readable(session.State))
+        {
+            return null;
+        }
+
+        var key = (wcid, session.State.Self.Qualities.Level, weapon.Guid);
+        if (!_withWeapon.TryGetValue(key, out var why))
+        {
+            if (UnbeatableAlone(session, wcid, weapon) is not { } read)
+            {
+                return null;
+            }
+
+            _withWeapon[key] = why = read.Why;
+        }
+
+        return why;
+    }
+
+    private readonly Dictionary<(uint Wcid, int Level, uint Weapon), string?> _withWeapon = [];
+
     /// <summary>Reads class <paramref name="wcid"/> once a level: <paramref name="why"/> is why she cannot beat one alone, or null. False while it is not read: the rating's tables are not made yet, or his hands are not seen.</summary>
     private bool Verdict(IGameSessionView s, uint wcid, out string? why)
     {
@@ -138,6 +163,7 @@ public sealed class UnbeatableWalls
         {
             _seen = (hands, state.Self.Qualities.Enchantments);
             _kinds.Clear();
+            _withWeapon.Clear();
             _walled.Clear(); // each is read again at the next plan
         }
 
@@ -148,9 +174,9 @@ public sealed class UnbeatableWalls
     /// Why she cannot beat one of class <paramref name="wcid"/> alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
     /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet.
     /// </summary>
-    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, uint wcid)
+    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, uint wcid, Mage.GearCandidate? weapon = null)
     {
-        var death = _facts.WallDeath is { } given ? given(s, wcid) : RatedAlone(s, wcid);
+        var death = _facts.WallDeath is { } given ? given(s, wcid) : RatedAlone(s, wcid, weapon);
         if (death is not { } d)
         {
             return null;
@@ -160,7 +186,7 @@ public sealed class UnbeatableWalls
     }
 
     /// <summary>The healed death chance of one of class <paramref name="wcid"/> alone on her live sheet, from the session's rating tables; null while they are not made, or for a class the bestiary does not rate.</summary>
-    private static double? RatedAlone(IGameSessionView s, uint wcid)
+    private static double? RatedAlone(IGameSessionView s, uint wcid, Mage.GearCandidate? weapon)
     {
         if (OutfitScoreDesk.For(s.State).Rating?.Tables is not { } tables)
         {
@@ -172,7 +198,12 @@ public sealed class UnbeatableWalls
             return 0; // one ACE does not let her attack, or one with no numbers: never a wall
         }
 
-        var sheet = HerSheetLive.FromState(s.State, tables.Tables, s.Clock.Now);
+        var sheet = weapon is null ? HerSheetLive.FromState(s.State, tables.Tables, s.Clock.Now) : HerSheetLive.WithWeapon(s.State, tables.Tables, s.Clock.Now, weapon);
+        if (sheet is null)
+        {
+            return null;
+        }
+
         Span<GroupMember> pack = [GroupMember.Of(sheet, kind, tables.Times, tables.Paces)];
         return RatedSpotHer.Unbeatable(sheet, pack, tables.Times, tables.Paces).DeathTailHealed;
     }

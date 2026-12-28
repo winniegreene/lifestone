@@ -295,8 +295,8 @@ public sealed partial class AutopilotScenario
         string creature, wait, says;
         if (ErrandWeapon(key) is { } hunt)
         {
-            (creature, wait) = hunt;
-            says = AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
+            (creature, wait) = (hunt.Creature, hunt.Wait);
+            says = hunt.TooMuch ? AutopilotPlain.WaitsForCave(QuestPlain(key), creature) : AutopilotPlain.WaitsForWeapon(QuestPlain(key), creature);
         }
         else if (HerQuests.FirstOrDefault(q => q.Key == key) is { } quest && WritFacts.CaveAhead(quest, w => GearInventory.CountOf(session.State, _huntScratch, w)) is { } cave && !CaveGuardsBeaten(session, cave))
         {
@@ -343,10 +343,11 @@ public sealed partial class AutopilotScenario
         hunt.Item?.Wcid is not null && QuestCombineChain.HuntHeld(quest, hunt, w => GearInventory.CountOf(session.State, _huntScratch, w)) < hunt.Count;
 
     /// <summary>
-    /// The creature whose item the ladder errand <paramref name="key"/> still hunts and that no weapon he holds hurts (<see cref="Fighter.SwingHunt.Unhurt"/>), with the wait in words, or null. It logs nothing: the finish rule reads it
-    /// too.
+    /// The creature whose item the ladder errand <paramref name="key"/> still hunts and that stops him, with the wait in words, or null: one no weapon he holds hurts (<see cref="Fighter.SwingHunt.Unhurt"/>), or, on a run whose buffs are
+    /// his own lines, the one the hunt is priced on when he cannot beat it alone with the weapon his hands take there (the walls' measure). A run that visits the buff bot fights it on the round, and
+    /// <see cref="ErrandWaitsForRound"/> holds that. It logs nothing: the finish rule reads it too.
     /// </summary>
-    private (string Creature, string Wait)? ErrandWeapon(string key)
+    private (string Creature, string Wait, bool TooMuch)? ErrandWeapon(string key)
     {
         if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest)
         {
@@ -357,7 +358,13 @@ public sealed partial class AutopilotScenario
         {
             if (Fighter.SwingHunt.Unhurt(session, hunt) is { } creature)
             {
-                return (creature, $"no weapon he holds hurts the {creature} that carries the {hunt.Item!.Name} it hunts");
+                return (creature, $"no weapon he holds hurts the {creature} that carries the {hunt.Item!.Name} it hunts", false);
+            }
+
+            if (!BuffBotApplies() && hunt.Ground is { } groundKey && GroundCatalog.TryGet(groundKey) is { } ground && Fighter.SwingHunt.Priced(session, ground, hunt) is { } priced
+                && _context.Facts.Walls.WhyNotAlone(session, priced.Carrier.Wcid, priced.Weapon) is { } why)
+            {
+                return (priced.Carrier.Name, $"the {priced.Carrier.Name} that carries the {hunt.Item!.Name} it hunts is too much for him alone with the {priced.Weapon.Name}, and no buff bot renews his round: {why}", true);
             }
         }
 

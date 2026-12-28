@@ -52,6 +52,12 @@ public sealed class HerFrame
         Regrow = buffs.Regrow,
     };
 
+    /// <summary>The frame with another weapon in his hands and <paramref name="worn"/> on him.</summary>
+    internal HerFrame WithHands(HisHands hands, IReadOnlyList<WornPiece> worn) => new(Qualities, Name, Guid, Knows, Caster, hands, new Lazy<IReadOnlyList<WornPiece>>(worn), Lines, KeepCastChance)
+    {
+        Regrow = Regrow,
+    };
+
     /// <summary>The state as it stands, read as it is asked: the game thread's.</summary>
     /// <param name="state">The live state.</param>
     /// <param name="now">The session clock, for the armour lines the ledger holds.</param>

@@ -145,8 +145,21 @@ public static partial class CorpseCoinRule
     }
 
     /// <summary>
-    /// True when ACE's drop line (<c>CalculateDeathItems</c>, Player_Death.cs) names an item a quest of the catalog hands over or fetches: its done item, or the item of a give, pick-up, combine, apply or hunt-until step.
-    /// The line names items by name only, so the catalog's item names are the one quest-item list there is.
+    /// The quests whose items make a corpse worth its trip for a character of <paramref name="role"/>: the item any quest ends with, and the items the steps of one still to run hand over or fetch. The Academy's full route is left out:
+    /// its armour (Leather Gauntlets, Leather Leggings, Leather Cap) is ordinary loot by those names too, and nothing drops on a corpse at the levels it is run at (ACE's <c>Player_Death.cs</c> GetNumItemsDropped: none at 10 and under).
+    /// </summary>
+    /// <param name="role">The role whose quests count.</param>
+    /// <param name="timers">The character's quest timers, or null when not known: then every quest of the role counts as still to run.</param>
+    public static IEnumerable<Quest> QuestsWanted(CharacterRole role, QuestTimers? timers)
+    {
+        var open = QuestCatalog.For(role).Where(q => timers is null || QuestMaterials.StillToRun(q, timers)).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+        return QuestCatalog.All.Where(q => q.Key != Scenarios.Journey.AcademyStation.FullRouteKey).Select(q => open.Contains(q.Key) ? q : q with { Steps = [] });
+    }
+
+    /// <summary>
+    /// True when ACE's drop line (<c>CalculateDeathItems</c>, Player_Death.cs) names an item of one of the <paramref name="quests"/>: its done item, or the item of a give, pick-up, combine, apply or hunt-until step. The line names items
+    /// by name only, so the catalog's item names are the one quest-item list there is. An item is named by its whole name ("your Long Leather Gauntlets" is no Leather Gauntlets); a stack by its count and ACE's plural, which the
+    /// catalog does not hold, so in a stack the name is looked for inside.
     /// </summary>
     /// <param name="lostLine">The drop line's text, or null.</param>
     /// <param name="quests">The quests whose items count.</param>
@@ -157,20 +170,38 @@ public static partial class CorpseCoinRule
             return false;
         }
 
-        foreach (var quest in quests)
-        {
-            var names = quest.Steps
+        var lost = LostItems(lostLine);
+        return quests.SelectMany(quest => quest.Steps
                 .Where(st => st.Kind is QuestStepKind.Give or QuestStepKind.PickUp or QuestStepKind.Combine or QuestStepKind.Apply or QuestStepKind.HuntUntil)
                 .Select(st => st.Item?.Name)
-                .Append(quest.Done.Item?.Name);
-            if (names.Any(n => !string.IsNullOrEmpty(n) && lostLine.Contains(n, StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
+                .Append(quest.Done.Item?.Name))
+            .Any(n => !string.IsNullOrEmpty(n) && (n.Contains(LostSeparator, StringComparison.Ordinal)
+                ? lostLine.Contains(n, StringComparison.OrdinalIgnoreCase)
+                : lost.Any(i => i.Stack ? i.Name.Contains(n, StringComparison.OrdinalIgnoreCase) : string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    private const string LostSeparator = ", "; // DropMessage joins with it, the last item after ", and " and each but coin after "your "; a name that holds it is looked for whole
+
+    /// <summary>The items of the line as its message names them (Player_Death.cs DropMessage): a stack with its count, a single item by its name alone.</summary>
+    private static List<(string Name, bool Stack)> LostItems(string line)
+    {
+        var text = line.StartsWith(LostPrefix, StringComparison.OrdinalIgnoreCase) ? line[LostPrefix.Length..] : line;
+        var items = new List<(string, bool)>();
+        foreach (var part in text.TrimEnd('!', ' ').Split(LostSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var item = part.StartsWith("and ", StringComparison.Ordinal) ? part[4..] : part;
+            item = item.StartsWith("your ", StringComparison.Ordinal) ? item[5..] : item;
+            var count = StackCount().Match(item);
+            items.Add(count.Success ? (item[count.Length..], true) : (item, false));
         }
 
-        return false;
+        return items;
     }
+
+    private const string LostPrefix = "You've lost ";
+
+    [GeneratedRegex(@"^\d[\d,]* ")]
+    private static partial Regex StackCount();
 
     [GeneratedRegex(@"\b(\d[\d,]*) Pyreals?\b")]
     private static partial Regex CoinText();

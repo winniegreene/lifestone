@@ -1692,7 +1692,7 @@ public sealed partial class DeathHandler : IDisposable
         // M6 7 BB: an item is owed; the walk is for what she needs, and only when the corpse's cell is safe (the coin gate's data) and the gate is open. M6 7 finish: the coin counts, when the server leaves it on the corpse
         var owed = ReadDrops(session);
         var lost = owed.LostLine;
-        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, QuestCatalog.All), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost), QuestWalkTo(session, at.CellId));
+        var trip = new CorpseTripAsk(ladder.CorpseCoin, owed.WornMissing, owed.CasterKept, lost is not null && lost.Contains("Healing Kit", StringComparison.OrdinalIgnoreCase), CorpseCoinRule.QuestItemNamed(lost, CorpseCoinRule.QuestsWanted(state.Policy.Role, _options.Journey?.QuestTimersInUse)), null, !owed.LinesRead, at.CellId, ground, gate, CorpseCoinRule.CoinLost(lost), QuestWalkTo(session, at.CellId));
         var tripAnswer = CorpseCoinRule.DecideTrip(in trip);
         _log.Info(LogCategory, "handler: " + CorpseCoinRule.TripLine(in trip, tripAnswer));
 
