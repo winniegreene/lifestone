@@ -1064,8 +1064,8 @@ him with no heal counted.
 
 Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
 file). The floor of a rung is half the kills an hour he makes on its ground, with his walks, his looting and his rests in
-them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
-since no errand of his fetches a better pair.
+them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with, by
+the rule in the file (`sources.move_on_rule`).
 
 **His kills an hour live,** his walks, his looting and his rests in them, beside the rating's round on the figures he
 had as each stretch began (`climb/step3-levelup.log` of the run). He was under the lines of his own pass alone, but in
@@ -1185,8 +1185,8 @@ he has, and its words win over this table:** a quest it holds at `command` waits
 file: kept` names what differs from the first file. Only a start that makes him again (`-Recreate`) writes the file anew, and
 it keeps the old one beside it.
 
-The five of the last row have their legs in code (`MageMilestones`, `WhisperingBlade`), and their files hold one walk. So the
-rule cannot read there what they ask. They are proved with the war mage alone and stay at `command` for him.
+The five that begin with the Whispering Blade have their legs in code (`MageMilestones`, `WhisperingBlade`), and their files
+hold one walk. So the rule cannot read there what they ask. They are proved with the war mage alone and stay at `command` for him.
 
 **Five quests are not his,** and an order for one is refused with the reason:
 
@@ -1259,7 +1259,7 @@ fire damage and casts seven lines of its own. At 62 a Tusker Guard falls to it i
   hunt that finds itself there ends by name (`hunt-until:no-weapon-hurts`).
 - **The last combine rolls Alchemy against 150,** and a lost roll burns the 16 motes: the errand starts again at the hunt. He
   raises Alchemy to the point where one more rank costs more than the lost rolls it saves (`RollWorth`, session.md section
-  131). With 6.87 M experience an hour given up and 170 Alchemy at rank 0, that is 249 (chance 0.951) for 299,911 experience
+  131). With, say, 6.87 M experience an hour given up and 170 Alchemy at rank 0, that is 249 (chance 0.951) for 299,911 experience
   when a set takes 1.8 h, and 265 (0.969) for 890,401 when it takes 10. The forge asks it again, on the skill as it stands
   there after the hunt, and never rolls under 0.80. `rolls_to_worth = off` in his settings file leaves him the war mage's
   two figures: 0.80 to set out, `plan_cast_chance` at the forge.

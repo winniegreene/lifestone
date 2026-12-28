@@ -19,7 +19,7 @@ public sealed class RollWorthDatTests(DatSetFixture fixture) : IClassFixture<Dat
         return prices[ranks] + (again * (1 - chance) / chance);
     }
 
-    /// <summary>The hours of sixteen motes and the experience an hour they are taken from: 1.8 h with a sword of cold and 10 h with one that slashes, at 6.87 M (the simulator's kill times and his ground's rating at 60).</summary>
+    /// <summary>The hours of sixteen motes and the experience an hour they are taken from: 1.8 h with a sword of cold and 10 h with one that slashes, at 6.87 M (the simulator's kill times, and an example of an hour).</summary>
     [RequiresDatsTheory]
     [InlineData(1.8, 6_870_000, 249)]
     [InlineData(10.0, 6_870_000, 265)]

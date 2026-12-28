@@ -1141,7 +1141,7 @@ feed for its key (`INavDoorFeed.KeyTo`; `SessionDoorFeed` answers with a key she
 3. Check: the door's Locked state, which the server sends. The door is then Used as any other.
 4. The one recovery: a door still locked `DoorOpenSeconds` (5 s) after the key's Use gets the key once more. After that the run ends Blocked `door-key-no-unlock`.
 
-A door that shut and locked again while she fought is read anew at its stop, and the key is Used again. A key takes three uses (`weenie_properties_int` type 92 of the seven keys),
+A door that shut and locked again while she fought is read anew at its stop, and the key is Used again. A key takes three uses (`weenie_properties_int` type 92 of the nine keys),
 and ACE deletes it with the last. The quest then fetches another ("Whom a quest is for", [session.md](session.md) section 58).
 
 **Where the lock is read.** Two readers, for two questions. The plan asks whether a passage may be used, and there a door of a quest's file counts as locked until the object table says it
