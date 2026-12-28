@@ -22,6 +22,9 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>How far off a creature may stand for him to walk to it (<see cref="SwingFigures.SearchMetres"/>).</summary>
     public double SearchMetres { get; init; } = SwingFigures.Defaults.SearchMetres;
 
+    /// <summary>Whether he is rated by the pulls he survives, and his hunt keeps to them (<see cref="SwingFigures.KeepsToRatedPulls"/>).</summary>
+    public bool KeepsToRatedPulls { get; init; } = SwingFigures.Defaults.KeepsToRatedPulls;
+
     /// <summary>His shield's level by damage type (<see cref="SwingDefence.ShieldLevel"/>): as it stands, then without the magic on it. Empty with none in his hand.</summary>
     public ImmutableArray<double> Shield { get; init; } = [];
 
@@ -71,14 +74,15 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     }
 
     /// <summary>
-    /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. Standing in
-    /// peace gives twice what a combat stance does (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
+    /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. His
+    /// regeneration is the sheet's, a combat stance's, at the factor of the posture he rests in (<see cref="RestPolicy.NoCaster"/>) over that stance's: lying down, six times as fast (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236
+    /// @95ef426d).
     /// </summary>
     internal (double HealthPerSecond, double StaminaPerHealth, double StaminaPerSecond) RestRates(HerSheet him, double perSecond, double variancePerSecond, double largest)
     {
-        const double InPeace = 2;
+        var resting = PullRestRule.HealthStance(RestPolicy.NoCaster) / VitalsPolicy.CombatStance;
         var heal = HealAgainst(perSecond, variancePerSecond, largest, him.HealthMax);
-        return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * InPeace, heal.Heal > 0 ? FieldHeal.StaminaShare : 0, him.StaminaRegen * InPeace);
+        return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * resting, heal.Heal > 0 ? FieldHeal.StaminaShare : 0, him.StaminaRegen * resting);
     }
 
     /// <summary>
@@ -191,6 +195,7 @@ internal sealed record HisHands(WeaponRead Weapon, SwingFigures Figures, RoleRes
         {
             Margin = Figures.Margin,
             SearchMetres = Figures.SearchMetres,
+            KeepsToRatedPulls = Figures.KeepsToRatedPulls,
             Shield = shield is null ? [] : [.. elements.Select(e => Level(e, bare: false)), .. elements.Select(e => Level(e, bare: true))],
             SparedMelee = SwingDefence.Spared(q, missile: false),
             SparedMissile = SwingDefence.Spared(q, missile: true),

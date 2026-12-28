@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Rating;
@@ -42,28 +43,97 @@ public static class HerSheetLive
     }
 
     /// <summary>
-    /// True for a line another cast that ends within <paramref name="seconds"/>. One of the character's own is never that: his pass renews it. Under another's that is about to end the pass lays his own, and the server keeps both
-    /// (<c>EnchantmentManager.Add</c>, EnchantmentManager.cs:134-204 @95ef426d), so his own is what then counts.
+    /// What a hunt is not rated by: how long a line another cast has to last (<paramref name="Others"/>), the seconds within which his own mana has to renew one of his own (<paramref name="Own"/>), and the SpellTable for the mana a
+    /// cast takes. All 0 for a role that casts in the field: her pass renews what is hers and lays her own under what is not.
     /// </summary>
-    private static bool EndsSoon(in ActiveEnchantment line, uint self, double now, double seconds) => line.Enchantment.Caster != self && line.RemainingSeconds(now) < seconds;
+    internal readonly record struct LineMargins(double Others, double Own, Func<uint, SpellInfo?>? Spell);
 
-    /// <summary>How many lines <see cref="EndsSoon"/> is true of. Read each frame, so it allocates nothing.</summary>
-    internal static int Ending(GameState state, double now, double seconds)
+    /// <summary>
+    /// Marks the lines that end before the hunt a pick is for and that nothing renews, and counts them: another's, and his own. Under another's that is about to end his pass lays his own, and the server keeps both
+    /// (<c>EnchantmentManager.Add</c>, EnchantmentManager.cs:134-204 @95ef426d), so his own is what then counts. His own are renewed as they end, the first to end first, with the mana he has by then: what he has now and what comes back,
+    /// never more than his pool, less what those before it took. One the pool is short for is off until the mana is back, and takes the first of it (<c>BuffCycle.PassPays</c>). A line under a stronger one that outlasts it is gone and not missed.
+    /// Read each frame, so it allocates nothing.
+    /// </summary>
+    private static (int Others, int Own) Mark(GameState state, double now, in LineMargins margins, Span<bool> ends)
     {
-        var (active, self, count) = (state.Self.Qualities.ActiveEnchantments, state.Self.Guid, 0);
-        foreach (var line in active)
+        var (q, self) = (state.Self.Qualities, state.Self.Guid);
+        var active = q.ActiveEnchantments;
+        var (others, own) = (0, 0);
+        for (var i = 0; i < active.Length; i++)
         {
-            count += EndsSoon(in line, self, now, seconds) ? 1 : 0;
+            ends[i] = active[i].Enchantment.Caster != self && active[i].RemainingSeconds(now) < margins.Others;
+            others += ends[i] ? 1 : 0;
         }
 
-        return count;
+        if (margins is not { Own: > 0, Spell: { } spell } || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var most))
+        {
+            return (others, own);
+        }
+
+        var back = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana);
+        var (has, at, last) = ((double)mana, 0.0, -1);
+        while (NextToEnd(active, self, now, at, last) is var next and >= 0 && active[next].RemainingSeconds(now) is var left && left < margins.Own)
+        {
+            has = Math.Min(most, has + (back * (left - at)));
+            (at, last) = (left, next);
+            if (ends[next] = Outlasted(active, now, next))
+            {
+                continue;
+            }
+
+            has -= spell(active[next].SpellId)?.BaseMana ?? 0;
+            ends[next] = has < 0;
+            own += ends[next] ? 1 : 0;
+        }
+
+        return (others, own);
     }
 
-    /// <summary>The registry less the lines that end within <paramref name="seconds"/> (<see cref="EndsSoon"/>).</summary>
-    internal static ImmutableArray<EnchantmentDesc> Lasting(GameState state, double now, double seconds)
+    /// <summary>The line of his own that ends next after line <paramref name="last"/>, which ends in <paramref name="at"/> seconds; -1 for none.</summary>
+    private static int NextToEnd(ImmutableArray<ActiveEnchantment> active, uint self, double now, double at, int last)
     {
-        var self = state.Self.Guid;
-        return [.. state.Self.Qualities.ActiveEnchantments.Where(line => !EndsSoon(in line, self, now, seconds)).Select(line => line.Enchantment)];
+        var (next, soonest) = (-1, double.PositiveInfinity);
+        for (var i = 0; i < active.Length; i++)
+        {
+            var left = active[i].RemainingSeconds(now);
+            if (active[i].Enchantment.Caster == self && left > 0 && left < soonest && (left > at || (left == at && i > last)))
+            {
+                (next, soonest) = (i, left);
+            }
+        }
+
+        return next;
+    }
+
+    /// <summary>True when a stronger line of the same category stands over line <paramref name="i"/> until after its end.</summary>
+    private static bool Outlasted(ImmutableArray<ActiveEnchantment> active, double now, int i)
+    {
+        var (line, left) = (active[i].Enchantment, active[i].RemainingSeconds(now));
+        foreach (var other in active)
+        {
+            if (other.Enchantment.SpellCategory == line.SpellCategory && other.Enchantment.PowerLevel > line.PowerLevel && other.RemainingSeconds(now) >= left)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>How many lines a pick made now would not count (<see cref="Mark"/>): another's, and his own.</summary>
+    internal static (int Others, int Own) Ending(GameState state, double now, in LineMargins margins)
+    {
+        var count = state.Self.Qualities.ActiveEnchantments.Length;
+        return Mark(state, now, margins, count <= 256 ? stackalloc bool[count] : new bool[count]);
+    }
+
+    /// <summary>The registry less those lines.</summary>
+    internal static ImmutableArray<EnchantmentDesc> Lasting(GameState state, double now, in LineMargins margins)
+    {
+        var active = state.Self.Qualities.ActiveEnchantments;
+        var ends = new bool[active.Length];
+        Mark(state, now, margins, ends);
+        return [.. active.Where((_, i) => !ends[i]).Select(line => line.Enchantment)];
     }
 
     /// <summary>

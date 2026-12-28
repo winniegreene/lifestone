@@ -63,7 +63,7 @@ public sealed partial class ResupplyRun
 
         Log(desk.Settle(ground)
             ? Text($"outfit: the outfit score's terms for {ground.Key} were ready after {S.Clock.Now - from:0.0} s of the visit's wait ({where})")
-            : Text($"WARNING: outfit: {OutfitScoreDesk.LateTodo}: {ground.Key} after {OutfitScoreDesk.WaitSeconds:0} s ({where}); the wear judges of before decide this visit"));
+            : Text($"WARNING: outfit: {OutfitScoreDesk.LateTodo}: {ground.Key} after {OutfitScoreDesk.WaitSeconds:0} s ({where}); {desk.Meanwhile} this visit"));
     }
 
     /// <summary>This visit's outfit search (<c>--outfit-search</c>), or null: off, or its terms not at hand yet (the set rule decides then).</summary>

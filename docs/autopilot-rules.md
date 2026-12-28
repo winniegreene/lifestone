@@ -127,6 +127,8 @@ its figures are [hazzard.md](hazzard.md).
   back to the man who gave it.
 - **He wears what his own fight gains by,** and nothing for its lines alone: a line that changes nothing in his fight is
   worth nothing, on a free finger too. The loot, the town trip, the keep and the sale ask that one question ("What he wears").
+  A piece that asks for Melee Defense is judged like any other, for he trains it. One that asks for Missile or Magic Defense
+  is never picked up.
 - **He carries no spare gear.** He banks nothing, so what he does not wear is sold on the next trip. A great piece that covers a
   part of the body better than his whole piece there waits for its other half.
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and

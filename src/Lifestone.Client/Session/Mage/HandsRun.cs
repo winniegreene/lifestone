@@ -193,26 +193,25 @@ public sealed class HandsRun(uint against = 0)
         return false;
     }
 
-    /// <summary>Sends the next action the state asks for; false when there is none left.</summary>
+    /// <summary>Sends the next action the state asks for; false when there is none left. The weapon goes before the shield, and each hand is filled before the other is emptied, so one free slot is enough for both.</summary>
     private bool Act(IGameSessionView session)
     {
-        var state = session.State;
-        var pick = RoleHands.Pick(state, _refused, against);
-        if (pick.Weapon is not { } weapon)
-        {
-            return false;
-        }
+        const uint ShieldArm = (uint)EquipMask.Shield;
+        var pick = RoleHands.Pick(session.State, _refused, against);
+        return pick.Weapon is { } weapon
+            && (Fill(session, weapon, RoleHands.MainHand, (uint)EquipMask.MeleeWeapon, "weapon") || (pick.Shield is { } shield && Fill(session, shield, ShieldArm, ShieldArm, "shield")));
+    }
 
-        var inTheWay = SelfEquipJudge.Worn(state).Where(p =>
-            ((p.Location & RoleHands.MainHand) != 0 && p.Guid != weapon.Guid)
-            || ((p.Location & (uint)EquipMask.Shield) != 0 && pick.Shield is { } s && p.Guid != s.Guid)).ToList();
-        if (inTheWay.Count > 0)
+    /// <summary>The next action that brings <paramref name="wanted"/> into the <paramref name="hand"/>: what is in its way there goes to a pack first. False when it is there. One that cannot go on is passed over by name.</summary>
+    private bool Fill(IGameSessionView session, GearCandidate wanted, uint hand, uint slot, string what)
+    {
+        var state = session.State;
+        if (SelfEquipJudge.Worn(state).FirstOrDefault(p => (p.Location & hand) != 0 && p.Guid != wanted.Guid) is { } piece)
         {
-            var piece = inTheWay[0];
             var name = Text($"'{piece.Name}' 0x{piece.Guid:X8}");
             if (Wardrobe.For(state).IsPinned(piece.Guid))
             {
-                _refused[weapon.Guid] = $"cannot go on: {name} is pinned in the hand";
+                _refused[wanted.Guid] = $"cannot go on: {name} is pinned in the hand";
                 return Act(session);
             }
 
@@ -225,7 +224,7 @@ public sealed class HandsRun(uint against = 0)
             var into = PackLayout.PackWithRoom(state);
             if (into == 0)
             {
-                _refused[weapon.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
+                _refused[wanted.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
                 return Act(session);
             }
 
@@ -238,7 +237,7 @@ public sealed class HandsRun(uint against = 0)
             return true;
         }
 
-        return PutOn(session, weapon, (uint)EquipMask.MeleeWeapon, "weapon") || (pick.Shield is { } shield && PutOn(session, shield, (uint)EquipMask.Shield, "shield"));
+        return PutOn(session, wanted, slot, what);
     }
 
     private bool PutOn(IGameSessionView session, GearCandidate piece, uint slot, string what)

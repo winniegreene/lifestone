@@ -109,7 +109,7 @@ public static class RoleHands
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(asks);
-        return state.Policy.Role.Attack == RoleAttack.Swing && asks.Skill > 0 && new HandsSkills(state.Self.Qualities).Base(asks.Skill) is { } held && held < asks.Base ? held : null;
+        return state.Policy.Role.Attack == RoleAttack.Swing && asks.Skill > 0 && new QualitiesSkills(state.Self.Qualities).Base(asks.Skill) is { } held && held < asks.Base ? held : null;
     }
 
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
@@ -142,6 +142,9 @@ public static class RoleHands
 
     internal static bool InHand(GameState state, uint guid) => state.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;
 
+    /// <summary>True for a weapon or a shield of a role that swings: the hands alone judge it (<see cref="Keeps"/>), so what they do not need is loot to every other judge of gear, whatever it casts.</summary>
+    internal static bool Judges(GameState state, GearCandidate c) => state.Policy.Role.Attack == RoleAttack.Swing && (IsWeapon(c) || IsShield(c));
+
     /// <summary>True when the hands or the packs hold a one-handed weapon of the role's skill, or one that is not read yet.</summary>
     /// <param name="state">The read model.</param>
     internal static bool HoldsWeapon(GameState state) => Candidates(state).Any(c => IsWeapon(c) && MayBeOf(c, state.Policy.Role.WeaponSkill));
@@ -150,7 +153,7 @@ public static class RoleHands
     /// <param name="state">The read model.</param>
     internal static List<GearCandidate> Wieldable(GameState state)
     {
-        var skills = new HandsSkills(state.Self.Qualities);
+        var skills = new QualitiesSkills(state.Self.Qualities);
         var may = Candidates(state).Where(c => IsWeapon(c) && c.Appraisal is { IsNotFound: false } a && MayBeOf(c, state.Policy.Role.WeaponSkill) && SelfEquipJudge.WieldUnmet(a, skills) is null).ToList();
         return may.Exists(c => ComesFirst(state, c)) ? [.. may.Where(c => ComesFirst(state, c))] : may;
     }
@@ -235,7 +238,8 @@ public static class RoleHands
         }
 
         var candidates = Candidates(state);
-        var judged = new HandsSkills(state.Self.Qualities).CurrentAttribute(FighterTemplate.Quickness) is not null;
+        var skills = new QualitiesSkills(state.Self.Qualities);
+        var judged = skills.CurrentAttribute(FighterTemplate.Quickness) is not null;
         foreach (var c in candidates)
         {
             if (!IsWeapon(c) || MayBeOf(c, state.Policy.Role.WeaponSkill))
@@ -244,6 +248,17 @@ public static class RoleHands
                 {
                     keeps[c.Guid] = "not judged yet: the hands may need it";
                 }
+            }
+        }
+
+        // how hard and fast a weapon hits chooses what he holds until the ground has judged them all, and sells none
+        var usable = candidates.Where(c => IsWeapon(c) && c.Appraisal is { IsNotFound: false } a && MayBeOf(c, state.Policy.Role.WeaponSkill) && SelfEquipJudge.WieldUnmet(a, skills) is null).ToLookup(c => ComesFirst(state, c));
+        var rivals = (usable[true].Any() ? usable[true] : usable[false]).ToList();
+        if (WeaponWorth.For(state) is { Judges: true } here && rivals.Exists(c => here.SecondsAKill(c) is null))
+        {
+            foreach (var c in rivals)
+            {
+                keeps.TryAdd(c.Guid, "not judged on the ground yet: the hands may need it");
             }
         }
 
@@ -289,8 +304,8 @@ public static class RoleHands
     {
         const int Levels = OutfitSearch.ReachLevels;
         now = now is { } hand && ComesFirst(state, hand) ? now : null;
-        var skills = new HandsSkills(state.Self.Qualities);
-        var later = new HandsSkills(state.Self.Qualities, Levels, skill => WeaponWorth.For(state).PointsAhead(skill, Levels) ?? 0);
+        var skills = new QualitiesSkills(state.Self.Qualities);
+        var later = new LaterSkills(skills, Levels, skill => WeaponWorth.For(state).PointsAhead(skill, Levels) ?? 0);
         var soon = weapons.Where(c => IsWeapon(c) && c.Appraisal is { IsNotFound: false } a && MayBeOf(c, state.Policy.Role.WeaponSkill) && ComesFirst(state, c)
             && SelfEquipJudge.WieldUnmet(a, skills) is not null && SelfEquipJudge.WieldUnmet(a, later) is null).ToList();
         if (soon.Count == 0 || skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
@@ -343,7 +358,7 @@ public static class RoleHands
             return null;
         }
 
-        var skills = new HandsSkills(state.Self.Qualities);
+        var skills = new QualitiesSkills(state.Self.Qualities);
         if (IsShield(find))
         {
             return ShieldFound();
@@ -397,7 +412,7 @@ public static class RoleHands
 
     private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins, uint against = 0)
     {
-        var skills = new HandsSkills(state.Self.Qualities);
+        var skills = new QualitiesSkills(state.Self.Qualities);
         if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
         {
             const string Unknown = "the character's numbers are not read yet";
@@ -482,7 +497,7 @@ public static class RoleHands
 
     /// <summary>
     /// The weapons set against each other by one measure: how fast each fells the creatures of the ground (<see cref="WeaponWorth"/>), or, while that is not known of one that is read, how hard and fast each hits
-    /// (<see cref="WeaponJudge"/>).
+    /// (<see cref="WeaponJudge"/>). Each is read with what it casts in the hand itself, and not with what the one there now casts.
     /// </summary>
     private sealed class WeaponScale
     {
@@ -493,10 +508,10 @@ public static class RoleHands
         public WeaponScale(GameState state, IEnumerable<GearCandidate> weapons, int quickness, uint against = 0)
         {
             _where = against == 0 ? "a kill here" : "a kill of it";
-            var (here, auras) = (WeaponWorth.For(state), WeaponAuras.Of(state));
+            var here = WeaponWorth.For(state);
             foreach (var c in weapons)
             {
-                if (c.Appraisal is { IsNotFound: false } a && WeaponJudge.Of(a, InHand(state, c.Guid), auras, quickness) is { } judge)
+                if (c.Appraisal is { IsNotFound: false } a && WeaponJudge.Of(a, InHand(state, c.Guid), WeaponAuras.Of(here.Wielding(c)), quickness) is { } judge)
                 {
                     _read[c.Guid] = (judge, against == 0 ? here.SecondsAKill(c) : here.SecondsAKill(c, against));
                 }
@@ -512,40 +527,38 @@ public static class RoleHands
             : (read.Judge.Score, read.Judge.ToString());
     }
 
-    /// <summary>The character's numbers for a wield requirement, with the two skills <see cref="QualitiesSkills"/> has no formula for: now, or some levels on.</summary>
-    /// <param name="q">The player's qualities.</param>
+    /// <summary>The character's numbers for a wield requirement some levels on.</summary>
+    /// <param name="now">Its numbers now.</param>
     /// <param name="levels">How many levels on.</param>
-    /// <param name="more">What a skill of the hands has gained by then.</param>
-    private sealed class HandsSkills(PlayerQualities q, int levels = 0, Func<uint, int>? more = null) : IGearSkills
+    /// <param name="gains">What a skill has gained by then.</param>
+    private sealed class LaterSkills(QualitiesSkills now, int levels, Func<uint, int> gains) : IGearSkills
     {
-        private readonly QualitiesSkills _other = new(q);
+        /// <inheritdoc/>
+        public int Level => now.Level + levels;
 
         /// <inheritdoc/>
-        public int Level => _other.Level + levels;
+        public int Heritage => now.Heritage;
 
         /// <inheritdoc/>
-        public int Heritage => _other.Heritage;
+        public int? Current(uint skill) => now.Current(skill) + gains(skill);
 
         /// <inheritdoc/>
-        public int? Current(uint skill) => FormulaOf(skill) is { } f ? SkillRules.TryCurrent(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)v + (more?.Invoke(skill) ?? 0) : null : _other.Current(skill);
+        public int? Base(uint skill) => now.Base(skill) + gains(skill);
 
         /// <inheritdoc/>
-        public int? Base(uint skill) => FormulaOf(skill) is { } f ? SkillRules.TryBase(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)v + (more?.Invoke(skill) ?? 0) : null : _other.Base(skill);
+        public int AdvancementClass(uint skill) => now.AdvancementClass(skill);
 
         /// <inheritdoc/>
-        public int AdvancementClass(uint skill) => _other.AdvancementClass(skill);
+        public int? Attribute(uint attribute) => now.Attribute(attribute);
 
         /// <inheritdoc/>
-        public int? Attribute(uint attribute) => _other.Attribute(attribute);
+        public int? CurrentAttribute(uint attribute) => now.CurrentAttribute(attribute);
 
         /// <inheritdoc/>
-        public int? CurrentAttribute(uint attribute) => _other.CurrentAttribute(attribute);
+        public int? VitalMax(uint vital) => now.VitalMax(vital);
 
         /// <inheritdoc/>
-        public int? VitalMax(uint vital) => _other.VitalMax(vital);
-
-        /// <inheritdoc/>
-        public int? BaseVitalMax(uint vital) => _other.BaseVitalMax(vital);
+        public int? BaseVitalMax(uint vital) => now.BaseVitalMax(vital);
     }
 
     /// <summary>The SkillTable's formula of a skill of the hands and the class it counts from, or null for any other (<c>RoleHandsDatTests</c> reads both from the dat).</summary>

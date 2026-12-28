@@ -48,13 +48,16 @@ public static class RestPolicy
         return level < LieDownUnderLevel && !trained;
     }
 
-    /// <summary>The posture of a rest: lying down under the policy where <see cref="MayLieDown"/> holds, else standing (every other character rests standing).</summary>
+    /// <summary>The posture of a rest: <see cref="NoCaster"/>'s for a role that casts nothing in the field, else lying down under the policy where <see cref="MayLieDown"/> holds, else standing (every other character rests standing).</summary>
     /// <param name="state">The read model.</param>
     public static RestPosture PostureOf(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return state.Policy.Role.CastsInTheField ? PostureFrom(Applies(state), MayLieDown(state)) : RestPosture.Lie; // rest is all that gives a role that casts nothing its health and its stamina back for free
+        return state.Policy.Role.CastsInTheField ? PostureFrom(Applies(state), MayLieDown(state)) : NoCaster;
     }
+
+    /// <summary>The posture of a role that casts nothing in the field: rest is all that gives it its health and its stamina back for free.</summary>
+    public const RestPosture NoCaster = RestPosture.Lie;
 
     /// <summary>The same from the facts: <paramref name="applies"/> is <see cref="Applies"/>, <paramref name="mayLieDown"/> is <see cref="MayLieDown"/>.</summary>
     /// <param name="applies">True when the policy is hers.</param>

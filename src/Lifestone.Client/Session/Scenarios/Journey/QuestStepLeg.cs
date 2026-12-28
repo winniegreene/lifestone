@@ -637,6 +637,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
+        foreach (var h in TakeUpFound()) { yield return h; }
+
         if (!RoleHands.Settled(S.State))
         {
             var hands = new HandsRun(); // bounds itself (HandsRun.MaxSeconds)

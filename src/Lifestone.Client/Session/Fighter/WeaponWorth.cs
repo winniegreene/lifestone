@@ -29,6 +29,7 @@ internal sealed class WeaponWorth
     private uint[] _kinds = [];
     private SwingMotions? _motions;
     private SkillTableData? _skills;
+    private (HuntingGround? Ground, DatSet? Dats, SkillTableData? Skills) _expects;
 
     private WeaponWorth(GameState state) => _state = state;
 
@@ -44,17 +45,56 @@ internal sealed class WeaponWorth
     /// <summary>The tables the figures are worked out from. With them alone one creature and any named ground can be asked for, whether he has fought yet or not; the ground that counts stays.</summary>
     public void Read(DatSet? dats, SkillTableData? skills) => (_dats, _motions, _skills) = (dats, SwingMotions.For(dats), skills);
 
-    /// <summary>The ground whose targets count from here on. One the bestiary does not know in full counts for nothing.</summary>
+    /// <summary>The ground whose targets count from here on, for one who swings. A target the bestiary does not know in full counts for nothing.</summary>
     public void On(HuntingGround ground, DatSet? dats, SkillTableData? skills)
     {
+        if (!Swings)
+        {
+            return;
+        }
+
         Read(dats, skills);
         _types = SelfEquipJudge.DamageTypesOf(ground) ?? EveryType;
         _kinds = KindsOf(ground);
     }
 
     /// <summary>
+    /// The ground he hunts or sets off for, stated at every step of a run: his hands are judged on it before its first fight too. It counts from when it changes, so the ground of another fight (<see cref="On"/>) stands until then.
+    /// </summary>
+    public void Expect(HuntingGround ground, DatSet? dats, SkillTableData? skills)
+    {
+        if (Swings && !(ReferenceEquals(ground, _expects.Ground) && ReferenceEquals(dats, _expects.Dats) && ReferenceEquals(skills, _expects.Skills)))
+        {
+            _expects = (ground, dats, skills);
+            On(ground, dats, skills);
+        }
+    }
+
+    private bool Swings => _state.Policy.Role.Attack == RoleAttack.Swing;
+
+    /// <summary>True where the dats are at hand, so a weapon with no <see cref="SecondsAKill(GearCandidate)"/> is one the stated ground does not judge.</summary>
+    public bool Judges => _motions is not null;
+
+    /// <summary>What would stand on him with <paramref name="weapon"/> in his hand: what it casts there counts, and what the one there now casts does not.</summary>
+    public ImmutableArray<EnchantmentDesc> Wielding(GearCandidate weapon)
+    {
+        var q = _state.Self.Qualities;
+        var inHand = SelfEquipJudge.Worn(_state).Where(p => (p.Location & RoleHands.MainHand) != 0 && p.Guid != weapon.Guid).Select(p => p.Guid).ToList();
+        var on = ImmutableArray.CreateBuilder<EnchantmentDesc>();
+        on.AddRange(q.Enchantments.IsDefault ? [] : q.Enchantments.Where(e => !inHand.Contains(e.Caster)));
+        if (weapon.Appraisal is { IsNotFound: false, Spells.IsDefaultOrEmpty: false })
+        {
+            OutfitSheet.AddOwn(on, InHand(weapon), q, new QualitiesSkills(q), SpellOf, swings: true, []);
+        }
+
+        return on.ToImmutable();
+    }
+
+    private static WornPiece InHand(GearCandidate weapon) => new(weapon.Guid, weapon.Name, weapon.ItemType, (uint)EquipMask.MeleeWeapon, 0, weapon.Appraisal);
+
+    /// <summary>
     /// The seconds his best swing with <paramref name="weapon"/> takes to fell one of the ground's targets with stamina to spare, on average over their kinds; infinite when it can not fell one of them, null when it is not known.
-    /// What the weapon casts once it is in his hand counts, and what the one there now casts does not.
+    /// The enchantments are those of <see cref="Wielding"/>.
     /// </summary>
     public double? SecondsAKill(GearCandidate weapon) => Average(weapon, _kinds);
 
@@ -62,32 +102,24 @@ internal sealed class WeaponWorth
     public double? SecondsAKill(GearCandidate weapon, HuntingGround there) => Average(weapon, KindsOf(there));
 
     /// <summary>The seconds one creature of class <paramref name="wcid"/> takes him, wherever it stands.</summary>
-    public double? SecondsAKill(GearCandidate weapon, uint wcid) => Swings(weapon)?.SecondsAKill(wcid);
+    public double? SecondsAKill(GearCandidate weapon, uint wcid) => BookOf(weapon)?.SecondsAKill(wcid);
 
-    private double? Average(GearCandidate weapon, uint[] kinds) => kinds.Length > 0 && Swings(weapon) is { } swings ? kinds.Average(swings.SecondsAKill) : null;
+    private double? Average(GearCandidate weapon, uint[] kinds) => kinds.Length > 0 && BookOf(weapon) is { } swings ? kinds.Average(swings.SecondsAKill) : null;
 
     private uint[] KindsOf(HuntingGround ground) => [.. ground.TargetWcids().Where(wcid => !SwingTarget.Of(wcid, _skills, []).IsBare)];
 
-    private SwingBook? Swings(GearCandidate weapon)
+    private SwingBook? BookOf(GearCandidate weapon)
     {
         if (_motions is not { } motions || weapon.Appraisal is not { IsNotFound: false } shown)
         {
             return null;
         }
 
-        var (q, now) = (_state.Self.Qualities, SelfEquipJudge.Worn(_state));
-        var piece = new WornPiece(weapon.Guid, weapon.Name, weapon.ItemType, (uint)EquipMask.MeleeWeapon, 0, shown);
-        var worn = now.Where(p => (p.Location & RoleHands.MainHand) == 0).Append(piece).ToList();
-        var on = ImmutableArray.CreateBuilder<EnchantmentDesc>();
-        on.AddRange(q.Enchantments.IsDefault ? [] : q.Enchantments.Where(e => e.Caster == weapon.Guid || !now.Any(p => p.Guid == e.Caster && (p.Location & RoleHands.MainHand) != 0)));
-        if (!shown.Spells.IsDefaultOrEmpty)
-        {
-            OutfitSheet.AddOwn(on, piece, q, new QualitiesSkills(q), SpellOf, swings: true, []);
-        }
-
+        var q = _state.Self.Qualities;
+        var worn = SelfEquipJudge.Worn(_state).Where(p => (p.Location & RoleHands.MainHand) == 0).Append(InHand(weapon)).ToList();
         var stance = worn.Exists(p => (p.Location & (uint)EquipMask.Shield) != 0) ? CombatStances.SwordShieldCombat : CombatStances.SwordCombat;
         var held = SwingSheetLive.Read(weapon.Name, shown, stance, weapon.Burden, q.Enchantments);
-        return SwingSheetLive.Of(held, q, on.ToImmutable(), worn, _skills).Sheet is { } him ? SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills) : null;
+        return SwingSheetLive.Of(held, q, Wielding(weapon), worn, _skills).Sheet is { } him ? SwingBook.For(him, _state.Policy.Swings.Margin, motions, _skills) : null;
     }
 
     /// <summary>

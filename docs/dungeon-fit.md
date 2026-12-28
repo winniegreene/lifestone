@@ -231,7 +231,10 @@ lines; docs/session-log.md section 217 has the measure).
 - **A walk** takes 2.22 s before it starts (`WalkPauseSeconds`: 692 s over 312 walks, the runner's `run_s` less the span
   from `run started` to `run ended`). She then moves at 6.53 m/s, 60% of her 10.84 m/s run (`WalkSpeedShare`: 8,808 m
   in 1,350 s; her Run 313 to 336 by the log's `her Run N: rate` lines).
-- **`TODO(dungeon-fit-pace-derived)`:** these are one run's seconds, used for every dungeon and character. They are
+- **One who swings has his own pace** (`SpotHer.LivePace`, `SpotPace.MeasuredSwinging`): 2.85 s where he stands, 0.65 s
+  before a walk and three quarters of his run, measured in three runs of the swordsman, 18,888 s of fight windows and
+  1,714 kills. He walks to no creature that comes to him ([rating.md](rating.md), "On a ground").
+- **`TODO(dungeon-fit-pace-derived)`:** these are the seconds of a run or three, used for every dungeon. They are
   not worked out from what a creature drops, her loot rule, ACE's pick-up motions and the runner's steering. The spots
   verb prints the TODO each run, and `--pace=STAND,PAUSE,SHARE` gives other figures (`--pace=0,0,1`: none).
 - **The simulator and the live fight disagree on the kill itself.** When this was measured the simulator's kill was
@@ -258,7 +261,7 @@ beside the best spots:
   spot's own rules: her walk to it, the pack where she stands, and every shot in line.
 - **The round** starts at the best spot. It goes on to the nearest stop that adds a slot, by the map's walk over the
   ways she can take. A slot in line from two stops counts at the first. One who swings has it tried from each of his
-  twelve best spots and the best round kept (`SpotHer.TourStarts`; [rating.md](rating.md), "On a ground").
+  24 best spots and the best round kept (`SpotHer.TourStarts`; [rating.md](rating.md), "On a ground").
 - **Its walking** is its metres at her run's share over a routed walk, and the pause before each leg ("Between kills").
   Her run speed is the client's own for her Run skill (`MotionInterpreter.RunAnimSpeed` times her run rate; the kills
   file's `run_skill`).

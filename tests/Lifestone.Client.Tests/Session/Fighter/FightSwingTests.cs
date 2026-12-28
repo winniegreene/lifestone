@@ -546,13 +546,15 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Clean(rig);
     }
 
-    /// <summary>He sets out for one that stands alone. Two more come to it on his way, and with them it is more than he takes on: he drops the walk before they see him.</summary>
+    /// <summary>He sets out for one that stands alone. Two more come to it on his way, and with them it is more than he takes on, or more than his ground was rated with: he drops the walk before they see him.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)] // the rule takes on three as well: he goes on
-    public void A_walk_to_a_group_that_has_grown_too_big_for_him_is_dropped(bool tooMany)
+    [InlineData(true, null)]
+    [InlineData(false, null)] // the rule takes on three as well: he goes on
+    [InlineData(false, 3)]
+    [InlineData(false, 2)] // it does, and his ground was rated with two at most
+    public void A_walk_to_a_group_that_has_grown_too_big_for_him_is_dropped(bool tooMany, int? rated)
     {
-        using var rig = HuntScriptRig.InAFight(Hunt());
+        using var rig = HuntScriptRig.InAFight(Hunt() with { MostTogether = rated });
         rig.Run(15); // the arrival is over
         rig.Fight.GroupRule = (_, _, pull) => new PullAnswer(tooMany && pull.Count > 2 ? PullCall.TooMany : PullCall.Pull, 0, pull.Count, $"as the test says of {pull.Count}", null);
         Slave(rig, First, 24);
@@ -563,8 +565,10 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Slave(rig, 0x80001003, 25, east: -1);
         rig.Run(3);
 
-        Assert.Equal(tooMany, rig.Logged("is dropped: with what stands there now it is more than he takes on"));
-        Assert.True(!tooMany == rig.RunUntil(() => rig.Attacks.Count > 0, 15), rig.Tail(60));
+        var dropped = tooMany || rated == 2;
+        Assert.Equal(dropped, rig.Logged("is dropped: with what stands there now it is more than he takes on"));
+        Assert.Equal(rated == 2, ((IStationSays)rig.Fight).Said?.Text == "A group of 3 with a Tusker Slave in it is more than the 2 at once she came here for: leaving it alone.");
+        Assert.True(!dropped == rig.RunUntil(() => rig.Attacks.Count > 0, 15), rig.Tail(60));
         Clean(rig);
     }
 

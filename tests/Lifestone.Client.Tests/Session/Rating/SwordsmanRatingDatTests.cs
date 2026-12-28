@@ -333,7 +333,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         Assert.Null(Refusal(0));
     }
 
-    /// <summary>An outfit's fast score rests one who swings by his stamina, which comes back twice as fast in peace (<c>GetStanceMod</c>), and by his kit for the health the fight left missing.</summary>
+    /// <summary>An outfit's fast score rests one who swings by his stamina, which comes back six times as fast lying down (<c>GetStanceMod</c>: 3 in place of 0.5), and by his kit for the health the fight left missing.</summary>
     [RequiresDatsFact]
     public void An_outfit_is_scored_with_his_rests()
     {
@@ -346,7 +346,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         var score = OutfitScore.Fast(him, pack, start);
 
         var kit = him.Swing!.HealAgainst(fight.HealthLost / fight.Seconds, fight.HealthLostVariance / fight.Seconds, 0, him.HealthMax);
-        var rest = ((him.StaminaMax - fight.StaminaLeft) / (2 * him.StaminaRegen)) + (fight.HealthLost / kit.PerSecond);
+        var rest = ((him.StaminaMax - fight.StaminaLeft) / (6 * him.StaminaRegen)) + (fight.HealthLost / kit.PerSecond);
         Assert.Equal((FightVerdict.WinClean, true), (fight.Verdict, score.Survives));
         Assert.Equal(3 * pack[0].Rating.Best.XpPerKill * 3600 / (fight.Seconds + rest), score.XpPerHour, 3);
         Assert.Contains(" stamina and ", score.Why, StringComparison.Ordinal);

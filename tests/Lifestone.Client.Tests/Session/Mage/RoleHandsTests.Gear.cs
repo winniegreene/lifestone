@@ -98,15 +98,18 @@ public sealed partial class RoleHandsTests
 
     /// <summary>
     /// Two swords alike but for what one of them casts once it is wielded: an aura on him (Blood Drinker IV, 12 damage), a cantrip on the weapon itself (Major Blood Thirst, 4) or a line on him (Heavy Weapon Mastery V). It has to have
-    /// the mana, and a line of a caster is worth nothing to him.
+    /// the mana, and a line of a caster is worth nothing to him. A looted weapon that casts asks its own skill of him too (LootGenerationFactory_Magic.cs <c>TryMutate_ItemSkillLimit</c> 177 @95ef426d).
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(1614u, 1000, true)]
-    [InlineData(2586u, 1000, true)]
-    [InlineData(422u, 1000, true)]
-    [InlineData(1614u, 0, false)]
-    [InlineData(1478u, 1000, false)] // Hermetic Link IV
-    public void What_a_weapon_casts_in_his_hand_counts(uint spell, int mana, bool taken)
+    [InlineData(1614u, 1000, 0, true)]
+    [InlineData(2586u, 1000, 0, true)]
+    [InlineData(422u, 1000, 0, true)]
+    [InlineData(1614u, 0, 0, false)]
+    [InlineData(1478u, 1000, 0, false)] // Hermetic Link IV
+    [InlineData(1614u, 1000, 100, true)]
+    [InlineData(2586u, 1000, 100, true)]
+    [InlineData(1614u, 1000, 400, false)] // more than his Heavy Weapons at level 20
+    public void What_a_weapon_casts_in_his_hand_counts(uint spell, int mana, int asks, bool taken)
     {
         using var dats = DatSet.Open();
         var w = new World();
@@ -116,20 +119,104 @@ public sealed partial class RoleHandsTests
         w.Hands.Wear(sword);
         Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
 
-        var find = w.OnACorpse(sword with { Name = "Magic Sword", Spells = [spell], Ints = new Dictionary<uint, int> { [47] = 6, [107] = mana, [108] = 1000, [353] = 2 } });
+        var ints = new Dictionary<uint, int> { [47] = 6, [107] = mana, [108] = 1000, [353] = 2 };
+        var find = w.OnACorpse(sword with { Name = "Magic Sword", Spells = [spell], Ints = asks == 0 ? ints : new Dictionary<uint, int>(ints) { [115] = asks, [176] = 44 } });
 
         Assert.Equal(taken ? [find] : [], w.Plan().Kept);
+    }
+
+    /// <summary>
+    /// His sword casts Blood Drinker III on him, 8 damage, and does 14 by itself: 22 in his hand. A plain one that does more than 14 and less than 22 is no better, on a corpse or in his pack, as what his own casts leaves the hand
+    /// with it. So it is where the ground is stated, from the first step of a run, and where it is not.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(15, true)]
+    [InlineData(21, true)]
+    [InlineData(15, false)]
+    [InlineData(21, false)]
+    public void What_the_sword_in_his_hand_casts_goes_with_it(int plain, bool ground)
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.At(40));
+        w.Hands.SpellTable = Lifestone.Data.Magic.SpellTableData.Load(dats).Spells;
+        if (ground)
+        {
+            WeaponWorth.For(w.State).Expect(GroundCatalog.Get("tusker-cave"), dats, SkillTableData.Load(dats));
+        }
+
+        var sword = new HandItem("Takuba", 1, 0x1, EquipMask.MeleeWeapon, 450, (uint)plain, 45, 44) { Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 }, Value = 10 };
+        w.Hands.Wear(sword with { Name = "Bloody Takuba", Damage = 14, Spells = [1613], Ints = new Dictionary<uint, int> { [47] = 6, [107] = 1000, [108] = 1000, [115] = 100, [176] = 44, [353] = 2 } });
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+
+        var find = w.OnACorpse(sword);
+        var plan = w.Plan();
+        Assert.Empty(plan.Kept);
+        Assert.Matches($@"damage [\d.]+ to {plain}, .*'Bloody Takuba': .*damage [\d.]+ to 22, ", Assert.Single(plan.DecisionLines()));
+
+        w.TakesFromTheCorpse(find);
+        Assert.Null(RoleHands.BetterInPack(w.State));
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal("Bloody Takuba", w.Hands.Hands);
+        Assert.DoesNotContain(find, RoleHands.Keeps(w.State).Keys);
+    }
+
+    /// <summary>While the ground has not judged his swords, how hard and fast each hits says which one he holds, and none is sold on its word.</summary>
+    [RequiresDatsFact]
+    public void No_sword_is_sold_before_the_ground_has_judged_it()
+    {
+        using var dats = DatSet.Open();
+        var (w, skills) = (new World(), SkillTableData.Load(dats));
+        w.R.H.Describe(SwordsmanSheet.At(40));
+        var sword = new HandItem("Broad Sword", 31133, 0x1, EquipMask.MeleeWeapon, 450, 30, 45, 44) { Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 }, Value = 10 };
+        var held = w.Hands.Wear(sword);
+        var spare = w.Hands.Give(sword with { Damage = 20 });
+
+        WeaponWorth.For(w.State).On(GroundCatalog.Get("holtburg-outskirts"), dats, skills); // no creature of it is in the bestiary in full
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal([held, spare], RoleHands.Keeps(w.State).Keys.Order());
+
+        WeaponWorth.For(w.State).On(GroundCatalog.Get("tusker-lodge"), dats, skills);
+        Assert.Equal([held], RoleHands.Keeps(w.State).Keys);
+    }
+
+    /// <summary>A shield that stops no more than his own stays on the corpse, though it casts a Major the keep-aside rule wants. His hands are the one judge of a shield.</summary>
+    [RequiresDatsTheory]
+    [InlineData(100, true)]
+    [InlineData(400, false)]
+    public void A_great_cantrip_makes_no_worse_shield_worth_a_look(int worn, bool taken)
+    {
+        using var dats = DatSet.Open();
+        var w = new World();
+        w.R.H.Describe(SwordsmanSheet.At(60));
+        var (ground, spells) = (GroundCatalog.Get("tusker-barracks"), Lifestone.Data.Magic.SpellTableData.Load(dats).Spells);
+        w.Hands.Wear(SwordsmanSheet.Dirk);
+        w.Hands.Wear(SwordsmanSheet.Shield with { ArmorLevel = worn });
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+
+        const uint MajorStrength = 2576;
+        var find = w.OnACorpse(LootRows.KiteShield with { Spells = [MajorStrength], Ints = new Dictionary<uint, int>() }); // it has no mana left, so it casts nothing on him
+        Assert.True(w.State.Appraisals.TryGet(find, out var read));
+        var rule = KeepAsideRule.For(ground, w.State.Policy)!;
+        Assert.Contains("Major Strength", rule.Match(0x2, read!, id => spells.TryGetValue(id, out var s) ? s.Name : null, CantripJudge.Of(w.State)), StringComparison.Ordinal);
+        var rules = new MageLootRules(new MageLootThresholds { MinPayout = int.MaxValue, MinPayoutPerBurden = 100, KeepAside = rule }, spells);
+
+        var plan = rules.Plan("Corpse of Tusker", "Hazzard", rules.ReadCorpse(w.State, w.State.Containers.Viewed!, () => Wardrobe.For(w.State).JudgeOn(ground, spells)), burden: 0, capacity: 20000, freeSlots: 10);
+
+        Assert.Equal(taken ? [find] : [], plan.Kept);
     }
 
     /// <summary>
     /// A shield on a corpse goes on his arm when less of a blow passes it. ACE counts no more of it than his skill, here 171 at level 20, so of two over that the lighter one stays, and the one that casts a line on him goes first.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(20, 100, 500, 0u, true)] // its armour level, the find's, the find's burden, its spell
-    [InlineData(100, 20, 100, 0u, false)]
-    [InlineData(240, 300, 900, 0u, false)]
-    [InlineData(240, 300, 900, 2583u, true)] // Minor Strength
-    public void The_shield_that_stops_the_most_goes_on_his_arm(int worn, int found, int burden, uint spell, bool taken)
+    [InlineData(20, 100, 500, 0u, 0, true)] // its armour level, the find's, the find's burden, its spell, the Melee Defense it asks
+    [InlineData(100, 20, 100, 0u, 0, false)]
+    [InlineData(240, 300, 900, 0u, 0, false)]
+    [InlineData(240, 300, 900, 2583u, 0, true)] // Minor Strength
+    [InlineData(240, 300, 900, 2583u, 100, true)]
+    [InlineData(240, 300, 900, 2583u, 400, false)]
+    public void The_shield_that_stops_the_most_goes_on_his_arm(int worn, int found, int burden, uint spell, int asks, bool taken)
     {
         using var dats = DatSet.Open();
         var w = new World();
@@ -141,7 +228,8 @@ public sealed partial class RoleHandsTests
         w.Hands.Wear(HandItem.RoundShield with { ArmorLevel = worn, Protections = even });
         Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
 
-        var find = w.OnACorpse(new HandItem("Kite Shield", 91, 0x2, EquipMask.Shield, (uint)burden, ArmorLevel: found) { Protections = even, Value = 10, Spells = spell == 0 ? [] : [spell], Ints = new Dictionary<uint, int> { [107] = 1000, [108] = 1000 } });
+        var ints = new Dictionary<uint, int> { [107] = 1000, [108] = 1000 };
+        var find = w.OnACorpse(new HandItem("Kite Shield", 91, 0x2, EquipMask.Shield, (uint)burden, ArmorLevel: found) { Protections = even, Value = 10, Spells = spell == 0 ? [] : [spell], Ints = asks == 0 ? ints : new Dictionary<uint, int>(ints) { [115] = asks, [176] = 6 } });
         var plan = w.Plan(() => Wardrobe.For(w.State).JudgeOn(ground, spells));
 
         Assert.Equal(taken ? [find] : [], plan.Kept);

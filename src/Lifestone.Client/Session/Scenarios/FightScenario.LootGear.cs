@@ -77,21 +77,8 @@ public sealed partial class FightScenario
             public string Name => PutBack ? "put back" : Relight ? "re-wield" : "replace";
         }
 
-        /// <summary>
-        /// Between two fights, with nothing attacking him: a weapon of the packs that the role's hands choose over the one they hold goes into the hand (<see cref="RoleHands.BetterInPack"/>), at the corpse that gave it or at a later
-        /// one. True while the exchange runs.
-        /// </summary>
-        private bool TakingUp(IGameSessionView session, double clock)
-        {
-            var exchange = owner.Exchange;
-            if (!exchange.Runs && RoleHands.BetterInPack(session.State) is { } better && owner.AttackerNow(session, clock) is null)
-            {
-                _ = exchange.Begin(session.State, better, "loot: hands", "with nothing attacking", AutopilotPlain.FoundWeaponTaken(better.Name, owner._ground.Name));
-            }
-
-            return exchange.Step(session, clock);
-        }
-
+        /// <summary>A better weapon or shield of the packs goes into the hands (<see cref="WeaponExchange.TakeUp"/>), at the corpse that gave it or at a later one. True while the exchange runs.</summary>
+        private bool TakingUp(IGameSessionView session, double clock) => owner.Exchange.TakeUp(session, clock, owner._ground.Name, () => owner.AttackerNow(session, clock) is not null);
         /// <summary>The SpellTable's row of a spell id, or null (one delegate a loot step).</summary>
         private Func<uint, Lifestone.Data.Magic.SpellInfo?> SpellRow => _spellRow ??= id => owner._spells.TryGetValue(id, out var row) ? row : null;
 

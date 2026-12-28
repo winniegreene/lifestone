@@ -85,7 +85,7 @@ public sealed partial class FightScenario
     /// <summary>What <see cref="SwingChoice"/> answered at the last choice for the creature he swings at, or null while he swings at none: then nothing says how many swings are left, and what a swing takes is the least.</summary>
     internal SwingAnswer? SwingNow { get; private set; }
 
-    private WeaponExchange Exchange => _exchange ??= new WeaponExchange(_log, LogCategory);
+    private WeaponExchange Exchange => _exchange ??= new WeaponExchange(text => _log.Info(LogCategory, text), text => _log.Warn(LogCategory, text));
 
     private static bool Swings(IGameSessionView session) => session.State.Policy.Role.Attack == RoleAttack.Swing;
 

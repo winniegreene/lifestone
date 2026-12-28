@@ -205,10 +205,13 @@ public sealed class OutfitScoreDesk
 
     public const string LogCategory = "gear";
 
-    public const string NoDeskTodo = "TODO(outfit-score-no-rating-desk): this host gives the outfit score no rating desk (no dats at hand): the wear judges of before decide";
+    public const string NoDeskTodo = "TODO(outfit-score-no-rating-desk): this host gives the outfit score no rating desk (no dats at hand)";
 
     /// <summary>The visit's wait for a ground's terms (<see cref="Settle"/>), the outfit search's own bound: a map read from the user data takes a second, a first build from the dats seconds. Not a game fact.</summary>
     public const double WaitSeconds = OutfitSearch.WaitSeconds;
+
+    /// <summary>Who decides while there are no terms: the judges of before, and for one who swings nobody, for they are a caster's.</summary>
+    internal string Meanwhile => _state.Policy.Role.Attack == RoleAttack.Swing ? "he keeps what he wears" : "the wear judges of before decide";
 
     /// <summary>The visit's wait ran out with the terms still not at hand.</summary>
     public const string LateTodo = "TODO(outfit-score-late): the outfit score's terms were not ready within the visit's wait";
@@ -244,7 +247,7 @@ public sealed class OutfitScoreDesk
             return null;
         }
 
-        string Absent(string why) => $"outfit score ({Mode.ToString().ToLowerInvariant()}): not judged: {why}; {(_state.Policy.Role.Attack == RoleAttack.Swing ? "he keeps what he wears" : "the wear judges of before decide")}";
+        string Absent(string why) => $"outfit score ({Mode.ToString().ToLowerInvariant()}): not judged: {why}; {Meanwhile}";
         if (AllAroundFor(ground))
         {
             if (AllAround(ground, out var why) is { } parts)
@@ -257,7 +260,7 @@ public sealed class OutfitScoreDesk
         }
         if (_tables is null && Rating is null)
         {
-            Tell(NoDeskTodo);
+            Tell($"{NoDeskTodo}: {Meanwhile}");
             absent = Absent(NoDeskTodo);
             return null;
         }
@@ -266,7 +269,7 @@ public sealed class OutfitScoreDesk
         if (tables is null)
         {
             Rating!.MakeTables();
-            Tell("outfit score: the rating's tables are being made: the wear judges of before decide meanwhile");
+            Tell($"outfit score: the rating's tables are being made: {Meanwhile} meanwhile");
             absent = Absent("the rating's tables are being made");
             return null;
         }
@@ -297,13 +300,13 @@ public sealed class OutfitScoreDesk
                     {
                         body = body with { RunSkill = new QualitiesSkills(projected.Qualities).Current(MageTemplate.Run) };
                     }
-                    _log?.Info(LogCategory, $"outfit score: the reference pack of {ground.Key} is worked out on its map's thread; the wear judges of before decide meanwhile");
+                    _log?.Info(LogCategory, $"outfit score: the reference pack of {ground.Key} is worked out on its map's thread; {Meanwhile} meanwhile");
                     var workOut = _workOut ?? ((g, her, b, done) => _ = Rating!.LoadMap(g, map =>
                     {
                         var made = OutfitScore.Pack(her, b, g, map, tables);
                         if (made is null)
                         {
-                            _log?.Info(LogCategory, $"outfit score: {g.Key} has no spot the ranking scores for her ({map.Line}): the wear judges of before decide there");
+                            _log?.Info(LogCategory, $"outfit score: {g.Key} has no spot the ranking scores for her ({map.Line}): {Meanwhile} there");
                         }
 
                         done(made);
@@ -435,6 +438,7 @@ public sealed class OutfitScoreDesk
             SheetOver = parts[0].Terms.SheetOver,
             Gear = parts[0].Terms.Gear?.Across(parts.SelectMany(p => SelfEquipJudge.DamageTypesOf(p.Ground) ?? [])),
             HealthTie = parts[0].Terms.HealthTie,
+            FillsOnGain = parts[0].Terms.FillsOnGain,
         };
     }
 

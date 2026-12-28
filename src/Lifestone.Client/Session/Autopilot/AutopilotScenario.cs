@@ -531,6 +531,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null, false)
             : null;
         context.Facts.HuntPlanPending = () => AutomaticHunt() && options.FirstPick.Holding;
+        context.Facts.HuntPull = key => AutomaticHunt() ? options.FirstPick.PullFor(key) : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
         _floorFoci = options.Role.StarterFociMask;
         _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, _floorFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
@@ -846,6 +847,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BindVitae(session); // M6 6 F2: the run's vitae ledger (the cycle and done lines' vitae= vitae_steps=)
         BindWardrobe(session); // M6 16 E5e1: the level up job states its gear keeps' cast chance, once a session (AutopilotScenario.Wardrobe.cs)
         Quartermaster.OutfitScoreDesk.For(session.State).Settle(_ground); // --outfit-score: the reference pack of the ground she is on or setting off for is worked out ahead of the visit's wear pick (nothing with it off)
+        Fighter.WeaponWorth.For(session.State).Expect(_ground, session.Dats, session.SkillTable); // the hands of one who swings are judged on it from the first step, the first town visit's among them
         BindTrips(session); // M6 16 E5d: the session's one set of logistics counters, once a session (AutopilotScenario.Trips.cs)
         BindChests(session); // a new read model (a reconnect) carries the chests' last views (AutopilotScenario.Villa.cs)
         _context.Facts.Walls.Install(session, _context.Dats, _wallLog ??= text => _log.Info(LogCategory, text)); // every walk of the run plans round the creatures she cannot beat (a new session after a reconnect too)

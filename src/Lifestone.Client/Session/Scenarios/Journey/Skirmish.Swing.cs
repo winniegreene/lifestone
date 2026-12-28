@@ -21,7 +21,7 @@ internal sealed partial class Skirmish
 
     private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
     private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
-    private readonly WeaponExchange _exchange = new(host.Context.Log, FightScenario.LogCategory);
+    private readonly WeaponExchange _exchange = new(text => host.Context.Log.Info(FightScenario.LogCategory, text), text => host.Context.Log.Warn(FightScenario.LogCategory, text));
     private SwingSide? _swingSide;
     private SwingPatience _patience = new();
     private (uint Guid, string Name)? _fell;

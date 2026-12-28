@@ -33,6 +33,7 @@ public sealed class FirstPickGate
     private double _emptySince = double.NaN; // the first wait for want of a ground since the stops at home were last asked
     private bool _open;
     private IReadOnlyDictionary<string, IReadOnlySet<uint>>? _huntKinds;
+    private IReadOnlyDictionary<string, int>? _huntPulls;
     private readonly Dictionary<string, (RatedGround Row, int Cycle)> _said = new(StringComparer.Ordinal);
 
     internal bool Armed => _ask is not null;
@@ -98,6 +99,9 @@ public sealed class FirstPickGate
 
     internal IReadOnlySet<uint>? PlanFor(string key) => _ask is null ? null : HuntKinds(key) ?? Empty;
 
+    /// <summary>The largest pull he survives on the ground of that plan; null for no limit.</summary>
+    internal int? PullFor(string key) => _huntPulls is { } pulls && pulls.TryGetValue(key, out var most) ? most : null;
+
     internal bool Unavailable(string key) => _ask is not null && (_noCandidate || PlanFor(key)?.Count == 0);
 
     /// <summary>True while the first departure is still to be weighed.</summary>
@@ -145,7 +149,7 @@ public sealed class FirstPickGate
             _emptySince = double.NaN;
         }
         // Publish each completed snapshot, including a pass with no viable destination.
-        _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;
+        (_huntKinds, _huntPulls) = _ask is not null && pick.Mode == RatingPlayMode.On ? (pick.HuntKinds, pick.HuntPulls) : (null, null);
         if (!Holding || _retryAt is not null)
         {
             return;

@@ -437,7 +437,7 @@ internal static partial class RateCheck
         // one ranking of every map for one feed: what each dungeon pays, with its best spot's and its round's own lines
         Dictionary<string, GroundRow> Ranked(string what, SpotHer feed, out double seconds)
         {
-            var her = feed with { Level = level, Quests = quests, Pace = SpotPace.MeasuredLive };
+            var her = feed with { Level = level, Quests = quests, Pace = rated.LivePace };
             var before = her.PackDeaths.Count;
             var clock = Stopwatch.StartNew();
             var rows = new ConcurrentDictionary<string, GroundRow>(StringComparer.Ordinal);
@@ -594,7 +594,7 @@ internal static partial class RateCheck
             {
                 if (k is { SecondsPerKill: { } seconds })
                 {
-                    kinds.Add(Line($"{wcid}\t{k.Name}\t{k.Xp:0}\t{side}\t{seconds:0.###}\t{k.ManaPerKill:0.###}\t{k.LossPerKill:0.###}\t{k.RestSeconds():0.###}\t{seconds + (k.RestSeconds() ?? 0) + SpotPace.MeasuredLive.StandSecondsPerKill:0.###}\t{k.ReachMetres:0.#}\t{SpotRanking.MostAtOnce(k, rated.DeathBar)}\t{string.Join(" ", k.Death.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)))}"));
+                    kinds.Add(Line($"{wcid}\t{k.Name}\t{k.Xp:0}\t{side}\t{seconds:0.###}\t{k.ManaPerKill:0.###}\t{k.LossPerKill:0.###}\t{k.RestSeconds():0.###}\t{seconds + (k.RestSeconds() ?? 0) + rated.LivePace.StandSecondsPerKill:0.###}\t{k.ReachMetres:0.#}\t{SpotRanking.MostAtOnce(k, rated.DeathBar)}\t{string.Join(" ", k.Death.Select(d => d.ToString("0.####", CultureInfo.InvariantCulture)))}"));
                 }
             }
         }

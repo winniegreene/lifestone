@@ -1,16 +1,14 @@
-using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// A weapon or shield of the packs that the role's hands choose over the one they hold goes into the hand in the middle of a hunt: between two fights, before a ground's first, and with a creature on him that nothing in his hand hurts
+/// A weapon or shield of the packs that the role's hands choose over the one they hold goes into the hand on a hunt or a quest: between two fights, before a ground's first, and with a creature on him that nothing in his hand hurts
 /// (<see cref="RoleHands.BetterInPack"/>, <see cref="RoleHands.InPackAgainst"/>). A piece that stayed in the pack is tried once.
 /// </summary>
-/// <param name="log">The log.</param>
-/// <param name="category">Its category.</param>
-internal sealed class WeaponExchange(ILogSink log, string category)
+internal sealed class WeaponExchange(Action<string> info, Action<string> warn)
 {
     private readonly HashSet<uint> _stayed = [];
     private HandsRun? _run;
@@ -34,9 +32,24 @@ internal sealed class WeaponExchange(ILogSink log, string category)
             return false;
         }
 
-        log.Info(category, $"{word}: they hold {RoleHands.Names(state)} and choose '{piece.Name}' 0x{piece.Guid:X8}: it goes into the hand now, {when}");
+        info($"{word}: they hold {RoleHands.Names(state)} and choose '{piece.Name}' 0x{piece.Guid:X8}: it goes into the hand now, {when}");
         (_run, _piece, _word, _sentence) = (new HandsRun(against), piece, word, sentence);
         return true;
+    }
+
+    /// <summary>Between two fights: begins it for the better weapon or shield of the packs when nothing attacks him, and steps the one under way. True while it runs.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="now">The session clock.</param>
+    /// <param name="ground">The name of the ground the piece is better on, for the player.</param>
+    /// <param name="attacked">Whether a creature attacks him now.</param>
+    public bool TakeUp(IGameSessionView session, double now, string ground, Func<bool> attacked)
+    {
+        if (!Runs && RoleHands.BetterInPack(session.State) is { } better && !attacked())
+        {
+            _ = Begin(session.State, better, "loot: hands", "with nothing attacking", AutopilotPlain.FoundWeaponTaken(better.Name, ground));
+        }
+
+        return Step(session, now);
     }
 
     /// <summary>One step of it, true while it runs. Nothing may cut it: in the middle of it a hand is empty.</summary>
@@ -58,13 +71,13 @@ internal sealed class WeaponExchange(ILogSink log, string category)
         var line = $"{_word}: {(status == HandsStatus.Failed ? "not filled" : "filled")}: {run.Why}";
         if (RoleHands.InHand(session.State, _piece!.Guid))
         {
-            log.Info(category, line);
+            info(line);
             _stayed.Remove(_piece.Guid);
             ArmourSetMemory.For(session.State).Say(_sentence);
         }
         else
         {
-            log.Warn(category, line);
+            warn(line);
         }
 
         (_run, _piece) = (null, null);
