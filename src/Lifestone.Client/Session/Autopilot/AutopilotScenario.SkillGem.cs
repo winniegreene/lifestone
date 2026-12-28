@@ -33,6 +33,15 @@ public sealed partial class AutopilotScenario
     private CreditStep? NextCreditStep(IGameSessionView session) =>
         session.State.Self.Qualities.IsKnown && LadderCreation(session) is { } creation ? SkillCreditPlan.NextFor(ClimberCreditOrder(creation, session), session.State) : null;
 
+    /// <summary>
+    /// Why <paramref name="quest"/> lets the gem's errand go first, or null: it rolls a skill she has not trained, and the next credits go to a skill's gem, before which the plan trains nothing. Without this each would wait for the
+    /// other. It logs nothing.
+    /// </summary>
+    private string? GemFirst(Quest quest) =>
+        _session is { } session && NextCreditStep(session) is { ByGem: true, Skill: { } skill } && ErrandRoll(quest.Key) is var (rolls, _) && CurrentSkill(session, rolls) is null
+            ? $"it rolls {MageTemplate.SkillName(rolls)}, which is not trained, and the credits train nothing before {MageTemplate.SkillName(skill)} is specialized by its gem"
+            : null;
+
     /// <summary>True for a quest that ends in a skill's gem: each of its failed trips counts, a walk's and a cut one's too, so the plan's wait for it is bounded.</summary>
     private bool IsGemErrand(string key) => QuestOf(key)?.Specializes is not null;
 

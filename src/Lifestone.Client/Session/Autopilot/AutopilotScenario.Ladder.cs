@@ -3026,7 +3026,7 @@ public sealed partial class AutopilotScenario
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
-        string? Waits(LadderErrandCall c, bool tell = false) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? WeaponWait(c.Quest.Key, tell) ?? RoundWait(c.Quest) : null;
+        string? Waits(LadderErrandCall c, bool tell = false) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? WeaponWait(c.Quest.Key, tell) ?? RoundWait(c.Quest) ?? GemFirst(c.Quest) : null;
         if (!log)
         {
             return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);
