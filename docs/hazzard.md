@@ -148,10 +148,12 @@ the helm's 15 points are the part that pays them. The log names each level that 
 and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
 recall or a mana line is never planned, whichever rule files the shop's scrolls (`CharacterRole.Casts`,
 `EverySpellVerdict.NotCast`), and a scroll of one from a corpse is neither kept nor read (`ScrollKeepRule.OutsideKit`).
-Each level is due when he lands it three times in four on the skill the round leaves him.
-Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the two life lines I at 9, II at 10,
-III at 24 and IV at 38 (`SwordsmanLearnPlanTests`). Heavy Weapon Mastery Self and Health to Stamina Self stand in the
-scrivener catalog as lines only his role learns (`role_lines`).
+Each level is due when he lands it three times in four on the skill the round and his worn pieces leave him, as the ranks are
+counted (`BuffReach.WalkUnder`). Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the
+two life lines I at 9, II at 10, III at 24 and IV at 38. With no round the helm he starts in brings the Life lines' II at 10
+and Impenetrability II at 14, and their III at 21 and 22: the levels their ranks come at (`SwordsmanLearnPlanTests`).
+Heavy Weapon Mastery Self and Health to Stamina Self stand in the scrivener catalog as lines only his role learns
+(`role_lines`).
 
 **The lines that serve only his casts are not his:** the three magic masteries, Mana Mastery and Mana Renewal
 (`BuffProfiles.Swordsman`). Each asks for the wand in his hand and changes no blow. Without them an hour at level 32 under
@@ -725,7 +727,10 @@ emptier. His weapon, his shield, his wand and his foci stay by the rules for his
 | 20 | 8,842 | 31% of 28,200 | 36% of 24,450 |
 | 40 | 9,072 | 26% of 34,950 | 29% of 31,200 |
 
-Every ground of his ladder sends him home for his load at 150% (`burden_trip_percent`), so the rest is room for loot.
+The Tusker Cave, the Tusker Abode and the Tusker Barracks send him home for his load at 150% of his capacity
+(`burden_trip_percent`), and in the Abode the hour holds it to what his jump there still clears. The grounds before them go
+by their own loot line (`loot.load_line_percent`), as they do for a mage: the Redoubt and the outskirts 125%, the Lodge
+110%. What is left under the line is room for loot.
 
 **A school's focus** is bought once the school is trained and the purse pays it (`FociPlan`): the Foci of Verdancy with Life
 Magic, the Foci of Enchantment with Creature Enchantment. The scriveners sell one for 25,000 pyreals (its value of 500 at
@@ -1151,6 +1156,10 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 | 30 | the Lodge: 704,000, 201 | the Lodge: 501,000, 143 |
 | 40 | the Lodge: 907,000, 259 | the same |
 | 60 | the Cave: 1.11 M, 222 | the same |
+
+The table asks no settings file. His first one closes the Redoubt after 19: its portal admits up to 20 (weenie 4935, SELECT of
+`weenie_properties_int` type 87), so one who reached 21 inside and died there could not go back for his body. At 20 with no
+kit he therefore takes the Holtburg Outskirts, by the same rating on that file: 90,000, 90.
 
 ## His goals
 

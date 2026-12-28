@@ -56,6 +56,42 @@ public sealed partial class ResupplyStationTests
     }
 
     /// <summary>
+    /// A full pack is what most trips come home with (live, level 9: a load of 27,478 over 110% of 23,250 on arrival, and the focus left in the shop with 73,903 pyreals in hand after the sales). The sales take burden as they bring coin, so the
+    /// focus waits for them whatever the purse is, and the load is read again at its stop. A Strength of 100 carries 15,000, and the ground's trip line is 125% of it.
+    /// </summary>
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(60_000, true)]
+    [InlineData(60_000, false)]
+    public void A_visit_that_starts_over_the_load_line_buys_the_focus_once_the_sales_have_made_room(int coins, bool lighter)
+    {
+        const uint Gem = 9_301;
+        var recall = WorldActionRig.Spell(PortalRecallScroll, SpellType.Enchantment) with { Name = "Primary Portal Recall", School = MagicSchool.ItemEnchantment, Formula = [6, 63, 7, 63, 25, 37, 63, 49], FormulaVersion = 1 };
+        var home = FociHome(coins, GateClimber(10, 120) with { Spells = ImmutableDictionary<uint, float>.Empty.Add(PortalRecallScroll, 2f) }, notes: false);
+        var gem = home.Own("Peridot", Gem, GemType, 58_302);
+        home.Vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 19_000);
+        var run = home.Start(new ResupplyOptions(Loot: true, Kept: () => [gem], Memory: home.Memory), new Dictionary<uint, SpellInfo> { [PortalRecallScroll] = recall }, character: MageTemplate.ClimberName);
+
+        var sold = false;
+        var status = home.Stations.Run(run, 8_000, pump: () =>
+        {
+            home.Shops.Pump();
+            if (lighter && !sold && HeldOf(home, Gem) == 0)
+            {
+                sold = true;
+                home.Vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 9_000);
+            }
+        });
+
+        var town = string.Join("\n", home.Lines.Where(l => l.Contains("foci", StringComparison.Ordinal) || l.Contains("town visit", StringComparison.Ordinal) || l.Contains("WARNING", StringComparison.Ordinal)));
+        Assert.True(status == ScenarioStatus.Succeeded, town);
+        Assert.True(home.Logged("foci: Foci of Artifice waits for the sales: the load 19000 and the focus' "), town);
+        Assert.True(HeldOf(home, Artifice) == (lighter ? 1 : 0), town);
+        Assert.True(lighter || home.Lines.Any(l => l.Contains("Foci of Artifice (25000) is not bought at ", StringComparison.Ordinal) && l.Contains("the load 19000 and the focus' ", StringComparison.Ordinal)), town);
+        Assert.Empty(TownVisitRoute.WalkedTwice(run.WalkedTo));
+    }
+
+    /// <summary>
     /// The live lodge visit (level 15): Strength Self I, a Creature Enchantment gate spell, was read with that school untrained and no Foci of Enchantment, and the check after warned that every cast of the school
     /// is refused. An untrained school's cast is refused whatever she holds, and the foci plan rightly bought no focus for it: the check after names only a trained school.
     /// </summary>

@@ -308,12 +308,12 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// A role that casts nothing in the field fights on the bot's round, which the town stop renews before the way out. While the latest stop at the bot failed and a line of the round is due, an errand with a fight still to come waits,
-    /// whatever else stands on him.
+    /// whatever else stands on him. The hunt of its hold (<see cref="QuestHunt.HoldBeforeStep"/>) is such a fight.
     /// </summary>
     private bool ErrandWaitsForRound(string key)
     {
         if (_session is not { } session || session.State.Policy.Role.CastsInTheField || !BuffBotApplies() || !_botUnavailable || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest
-            || !quest.Steps.Any(s => s.Kind == QuestStepKind.Kill || (s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s))))
+            || (quest.Hunt?.HoldBeforeStep is null && !quest.Steps.Any(s => s.Kind == QuestStepKind.Kill || (s.Kind == QuestStepKind.HuntUntil && StillHunts(session, quest, s)))))
         {
             return false;
         }

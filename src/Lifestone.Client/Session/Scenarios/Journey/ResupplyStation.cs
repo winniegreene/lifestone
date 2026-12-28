@@ -963,7 +963,7 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <summary>The part of the rest buys that lifts a stock line to its trip line: paid before any keep or scroll, whichever stop comes first (see Allot).</summary>
     private readonly HashSet<ResupplyBuy> _restTrip = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The focus the arrival purse did not pay, planned as a rest buy (<see cref="PlanFoci"/>), and whether the stock's plan expects a sale (<see cref="PlanStock"/>).</summary>
+    /// <summary>The focus the arrival purse did not pay or the arrival load had no room for, planned as a rest buy (<see cref="PlanFoci"/>), and whether the stock's plan expects a sale (<see cref="PlanStock"/>).</summary>
     private ResupplyBuy? _restFocus;
 
     /// <summary>The caster the arrival purse did not pay, for a role that fights without one (<see cref="PlanFloor"/>): a rest buy like the focus.</summary>

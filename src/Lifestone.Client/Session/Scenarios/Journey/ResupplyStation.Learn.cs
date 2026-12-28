@@ -245,7 +245,8 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M6 7 AU (the owner: acquire the foci of the other schools): a lost starter focus first, then the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the school trained, not held, sold at home; the Burrow gate does not wait it). Check before: the purse (coin and
-    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden; a short purse or a full load buys nothing, and the school's spells wait: no full-formula component is bought (the owner, 2026-12-10). The buy is
+    /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden. A short purse or a full load waits for the sales, which bring coin and take burden: a rest buy, read again at its stop (<see cref="Allot"/>).
+    /// With no sale to come it buys nothing, and the school's spells wait: no full-formula component is bought (the owner, 2026-12-10). The buy is
     /// <see cref="BuyLine"/>, which changes a note at the scrivener when the coin is short; its check after is the focus in the pack, logged.
     /// </summary>
     private void PlanFoci(HuntingGround ground, List<ResupplyBuy> buys)
@@ -265,30 +266,33 @@ public sealed partial class ResupplyRun
         }
 
         var purse = FloorPurse();
-        var load = Fighter.LootContext.Of(S.State);
-        var burdenLine = MageLootThresholds.LoadLineOf(ground, trip: true);
-        if (load.Capacity > 0 && (long)(load.Burden + need.Focus.Burden) * 100 > (long)load.Capacity * burdenLine)
-        {
-            Log(Text($"foci: {need.Focus.Name} waits: the load {load.Burden} and the focus' {need.Focus.Burden} are over {burdenLine}% of the capacity {load.Capacity}: the {need.Focus.School} spells wait, no full-formula component is bought"));
-            return;
-        }
-
-        if (purse < need.Price)
+        if ((FocusOverLoad(ground, need.Focus) ?? (purse < need.Price ? Text($"the purse {purse} does not pay {need.Price}") : null)) is { } waits)
         {
             if (_stockSaleExpected && _options.Kit is null && _options.Stop is null)
             {
                 // the focus is a rest buy like the stock lines: the sale's coin pays it after the trip lines and before any keep or scroll (Allot)
                 _restFocus = new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1) { Rest = true };
-                Log(Text($"foci: {need.Focus.Name} waits for the sales: the purse {purse} does not pay {need.Price}: it is bought at {need.Vendor.Name} after the sales once the coin pays it, after the stock lines' trip lines and before any keep or scroll (TODO(town-visit-rest-buys)); until then the {need.Focus.School} spells wait, no full-formula component is bought"));
+                Log(Text($"foci: {need.Focus.Name} waits for the sales: {waits}: it is bought at {need.Vendor.Name} after the sales once the coin pays it and the load has room for it, after the stock lines' trip lines and before any keep or scroll (TODO(town-visit-rest-buys)); until then the {need.Focus.School} spells wait, no full-formula component is bought"));
                 return;
             }
 
-            Log(Text($"foci: {need.Focus.Name} waits: the purse {purse} does not pay {need.Price}: the {need.Focus.School} spells wait, no full-formula component is bought"));
+            Log(Text($"foci: {need.Focus.Name} waits: {waits}: the {need.Focus.School} spells wait, no full-formula component is bought"));
             return;
         }
 
+        var load = Fighter.LootContext.Of(S.State);
         buys.Add(new ResupplyBuy(new StockLine(need.Focus.Wcid, need.Focus.Name, 1, 1, 1), need.Vendor, 0, 1));
-        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {burdenLine}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
+        Log(Text($"foci: check before: {need.Why}; the purse {purse} pays {need.Price}, the load {load.Burden} + {need.Focus.Burden} is under {MageLootThresholds.LoadLineOf(ground, trip: true)}% of {load.Capacity}: buy it at {need.Vendor.Name} (0x{need.Vendor.Guid:X8}), a note is changed there when the coin is short"));
+    }
+
+    /// <summary>Why the load of now has no room for a focus, or null when it has: with it the load is over the line a trip is called at.</summary>
+    private string? FocusOverLoad(HuntingGround ground, ScrivenerFocus focus)
+    {
+        var load = Fighter.LootContext.Of(S.State);
+        var line = MageLootThresholds.LoadLineOf(ground, trip: true);
+        return load.Capacity > 0 && (long)(load.Burden + focus.Burden) * 100 > (long)load.Capacity * line
+            ? Text($"the load {load.Burden} and the focus' {focus.Burden} are over {line}% of the capacity {load.Capacity}")
+            : null;
     }
 
     /// <summary>

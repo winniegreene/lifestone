@@ -114,7 +114,7 @@ public static class BuffReach
     /// <param name="bar">The chance a level must reach.</param>
     /// <param name="held">Whether a level of a line may be cast.</param>
     /// <param name="bot">The profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null while none does.</param>
-    /// <param name="innate">True: with ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>), as a cast rolls them. False (the default): without them, as the war mage's plans read hers (<see cref="CharacterRole.PlansCountInnate"/>).</param>
+    /// <param name="innate">True: with ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>) and what the worn pieces cast, as a cast rolls them. False (the default): without either, as the war mage's plans read hers (<see cref="CharacterRole.PlansCountInnate"/>).</param>
     /// <returns>The result, or null when Focus or Self is not read.</returns>
     public static BuffReachResult? WalkUnder(PlayerQualities q, double bar, Func<string, int, bool> held, BuffBotProfile? bot, bool innate = false)
     {
@@ -136,9 +136,12 @@ public static class BuffReach
         var formula = Formula(rawFocus, rawSelf);
         var creatureRest = Rest(q, MageTemplate.CreatureEnchantment, formula);
         int[] levels = [.. Bootstrap.Select(line => Bots(line) ? BotLevel : 0)];
-        int Added(uint id, int mastery) => Boost[mastery] + (innate && q.TryGetSkill(id, out var skill) ? (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass) : 0); // ACE adds both after the vitae
-        uint Skill(uint id, int rest, int mastery) => (uint)Math.Max(0, Math.Round(((Formula(rawFocus + Boost[levels[0]], rawSelf + Boost[levels[1]]) + rest) * vitae) + Added(id, mastery), MidpointRounding.AwayFromZero));
-        uint Creature() => Skill(MageTemplate.CreatureEnchantment, creatureRest, levels[2]);
+        int OfPiece(string line) => innate ? Worn(q, line) : 0;
+        int[] worn = [.. Bootstrap.Select(OfPiece)];
+        int Stands(int i) => Math.Max(Boost[levels[i]], worn[i]);
+        int Added(uint id, int mastery) => mastery + (innate && q.TryGetSkill(id, out var skill) ? (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass) : 0); // ACE adds both after the vitae
+        uint Skill(uint id, int rest, int mastery) => (uint)Math.Max(0, Math.Round(((Formula(rawFocus + Stands(0), rawSelf + Stands(1)) + rest) * vitae) + Added(id, mastery), MidpointRounding.AwayFromZero));
+        uint Creature() => Skill(MageTemplate.CreatureEnchantment, creatureRest, Stands(2));
         var steps = new List<BuffReachStep>();
         for (var sweep = 0; sweep < BookTop; sweep++)
         {
@@ -165,7 +168,7 @@ public static class BuffReach
         uint School(uint id, MagicSchool school)
         {
             var line = MasteryOf(school);
-            return Skill(id, Rest(q, id, formula), Bots(line) ? BotLevel : TopAt(end, bar, line, held));
+            return Skill(id, Rest(q, id, formula), Math.Max(Boost[Bots(line) ? BotLevel : TopAt(end, bar, line, held)], OfPiece(line)));
         }
 
         return new BuffReachResult(steps, levels[0], levels[1], levels[2], end, School(MageTemplate.LifeMagic, MagicSchool.LifeMagic), School(MageTemplate.WarMagic, MagicSchool.WarMagic), School(MageTemplate.ItemEnchantment, MagicSchool.ItemEnchantment));
