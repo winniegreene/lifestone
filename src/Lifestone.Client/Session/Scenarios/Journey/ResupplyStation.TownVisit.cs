@@ -306,18 +306,19 @@ public sealed partial class ResupplyRun
         }
     }
 
+    /// <summary>Why a rest focus is not bought now, or null when it is or is none. Its load is asked at its own stop alone: before it the sales still take burden, and its coin stays set aside.</summary>
+    private string? FocusHeldBack(HuntingGround ground, ResupplyBuy buy, bool atItsStop) =>
+        _restFoci.Contains(buy) && ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == buy.Line.Wcid) is { } focus
+            ? FocusWithoutSpells(focus) ?? (atItsStop ? FocusOverLoad(ground, focus) : null)
+            : null;
+
     /// <summary>
     /// Why a rest focus is not bought, or null when its school has a spell she holds or buys this visit (a focus is what makes those spells castable; ACE casts a school without it on the account's full formula, Player_Magic.cs:406
     /// refuses with YouDontHaveAllTheComponents when the pack lacks it). The school of a spell is the spell table's.
     /// </summary>
-    private string? FocusWithoutSpells(ResupplyBuy focus)
+    private string? FocusWithoutSpells(ScrivenerFocus focus)
     {
-        var school = ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == focus.Line.Wcid)?.School;
-        if (school is null)
-        {
-            return null;
-        }
-
+        var school = focus.School;
         var spells = S.State.Self.Spellbook.Spells.Keys.Concat(_toRead.Select(l => l.SpellId)).Concat(_restBuys.Values.Select(l => l.SpellId));
         return spells.Any(id => Context.Spells.TryGetValue(id, out var info) && info.School == school)
             ? null
@@ -479,7 +480,7 @@ public sealed partial class ResupplyRun
 
         foreach (var focus in _restFoci.Where(r => !_walkedTo.Any(v => v.Guid == r.Vendor.Guid) || _restWaits.Contains(r)))
         {
-            Log(Text($"town visit: TODO(town-visit-rest-buys): {focus.Line.Name} at {focus.Vendor.Name} was not bought this visit ({(_restWaits.Contains(focus) ? "the purse after the sales did not pay it, or no spell of its school is held or bought" : "its stop was not made")}); the purse is {FloorPurse()}: it waits for the next visit, not a second walk"));
+            Log(Text($"town visit: TODO(town-visit-rest-buys): {focus.Line.Name} at {focus.Vendor.Name} was not bought this visit ({(_restWaits.Contains(focus) ? "the purse after the sales did not pay it, the load had no room for it, or no spell of its school is held or bought" : "its stop was not made")}); the purse is {FloorPurse()}: it waits for the next visit, not a second walk"));
         }
 
         var twice = TownVisitRoute.WalkedTwice(_walkedTo);

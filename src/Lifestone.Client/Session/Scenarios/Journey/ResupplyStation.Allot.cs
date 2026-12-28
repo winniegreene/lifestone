@@ -168,12 +168,12 @@ public sealed partial class ResupplyRun
 
     private IEnumerable<ResupplyBuy> RemediesAt(GroundVendor vendor) => _allotPending.Where(b => b.Remedy is not null && b.Vendor.Guid == vendor.Guid);
 
-    private List<AllotPart> AllotParts(HuntingGround ground, IEnumerable<ResupplyBuy> buys)
+    private List<AllotPart> AllotParts(HuntingGround ground, IReadOnlyList<ResupplyBuy> stopBuys)
     {
         var parts = new List<AllotPart>();
-        foreach (var buy in buys)
+        foreach (var buy in _allotPending.Concat(stopBuys.Where(b => !_allotPending.Any(p => ReferenceEquals(p, b)))))
         {
-            if (_allotDone.Contains(buy) || (_restFoci.Contains(buy) && FocusWithoutSpells(buy) is not null))
+            if (_allotDone.Contains(buy) || FocusHeldBack(ground, buy, atItsStop: stopBuys.Any(b => ReferenceEquals(b, buy))) is not null)
             {
                 continue;
             }
@@ -202,7 +202,7 @@ public sealed partial class ResupplyRun
     private IReadOnlyList<ResupplyBuy> Allot(HuntingGround ground, IReadOnlyList<ResupplyBuy> stopBuys, bool log, string where, GroundVendor? vendor = null, bool commit = false)
     {
         var coin = FloorPurse();
-        var parts = AllotParts(ground, _allotPending.Concat(stopBuys.Where(b => !_allotPending.Any(p => ReferenceEquals(p, b)))));
+        var parts = AllotParts(ground, stopBuys);
         var got = VisitAllotment.Allot(parts, coin);
         if (log)
         {
@@ -257,7 +257,7 @@ public sealed partial class ResupplyRun
             {
                 _restWaits.Add(buy);
                 _allotCut.Add(buy.Line.Wcid);
-                Log(Text($"town visit: TODO(town-visit-rest-buys): {buy.Line.Name} ({price}) is not bought at {name}: the coin, {coin}, is allotted to the tiers before it ({(_restFoci.Contains(buy) && FocusWithoutSpells(buy) is { } idle ? idle : "strict tiers over the whole route")}); it waits for the next visit"));
+                Log(Text($"town visit: TODO(town-visit-rest-buys): {buy.Line.Name} ({price}) is not bought at {name}: the coin, {coin}, is allotted to the tiers before it ({FocusHeldBack(ground, buy, atItsStop: true) ?? "strict tiers over the whole route"}); it waits for the next visit"));
             }
         }
 
