@@ -339,6 +339,11 @@ public sealed record QuestStep
     /// </summary>
     public int? RespawnSeconds { get; init; }
 
+    /// <summary>
+    /// A go step only (the file's <c>round_seconds</c>): the least seconds the buff bot's round must have left on her before this walk, because what stands on the way is beaten only under the round. Null: the walk asks for none.
+    /// </summary>
+    public int? RoundSeconds { get; init; }
+
     /// <summary>A go or unlock step only (the file's <c>traps</c>): the trap plates the route check meets on its walk and the stop it prices after each, or null.</summary>
     public IReadOnlyList<QuestTrap>? Traps { get; init; }
 
@@ -442,6 +447,22 @@ public sealed record Quest
     /// done item held is the quest done.
     /// </summary>
     public bool FetchesWhatIsMissing => LockedDoors.Count > 0;
+
+    /// <summary>What <paramref name="step"/>, a go of such an errand, leads to when she holds it already, so the walk is not made; null when the walk is made.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public QuestThing? FetchedAlready(QuestStep step, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(held);
+        return FetchesWhatIsMissing && step.Kind == QuestStepKind.Go && step.Index + 1 < Steps.Count
+            && Steps[step.Index + 1] is { Kind: QuestStepKind.PickUp, Item: { Wcid: { } wcid } thing } && held(wcid) > 0 ? thing : null;
+    }
+
+    /// <summary>The walks such an errand still has to make, by what she holds, in the file's order; none for any other quest.</summary>
+    /// <param name="held">How many of a weenie class she holds.</param>
+    public IEnumerable<QuestStep> WalksLeft(Func<uint, int> held) =>
+        FetchesWhatIsMissing ? Steps.Where(s => s.Kind == QuestStepKind.Go && FetchedAlready(s, held) is null) : [];
 
     /// <summary>The places and portals only this quest needs, as the travel file writes them (the file's optional <c>travel</c>), or null. The routes of a role hold those of the quests it is given (<see cref="Travel.TravelRoutes.For"/>).</summary>
     public string? Travel { get; init; }

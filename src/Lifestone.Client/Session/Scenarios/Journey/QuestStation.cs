@@ -1024,9 +1024,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             yield break;
         }
 
-        if (_quest.FetchesWhatIsMissing && Next(step) is { Kind: QuestStepKind.PickUp, Item: { Wcid: { } fetched } thing } && CountHeld(fetched) > 0)
+        if (_quest.FetchedAlready(step, CountHeld) is { } thing)
         {
-            Log($"go: {step.What}: {thing.Name} ({fetched}) is held already and the next step picks it up: no walk");
+            Log($"go: {step.What}: {thing.Name} ({thing.Wcid}) is held already and the next step picks it up: no walk");
             _read = "via=none held=yes";
             yield break;
         }
@@ -1045,6 +1045,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({sought}) is held ({CountHeld(sought)}), and it is the quest's done item: the run fetches one more, so the walk is made (m6-villa-held-stone)"));
         }
 
+        RoundForTheWalk(step, place);
         LastPlace = place;
         var via = new List<string>();
         var foughtBefore = WalkFightBacks;

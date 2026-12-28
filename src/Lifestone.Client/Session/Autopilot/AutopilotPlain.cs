@@ -861,6 +861,21 @@ public static partial class AutopilotPlain
     public static string WaitsForItsReturn(string creature, int seconds) =>
         string.Create(CultureInfo.InvariantCulture, $"Waiting up to {(int)Math.Ceiling(seconds / 60.0)} minutes for the {creature} to come back: it carries what she needs.");
 
+    /// <summary>A quest's walk leads to what she beats only under the buff bot's buffs, and they would run out on the way, or are not on her: she does not set out.</summary>
+    /// <param name="where">Where the walk goes, from its "to" on.</param>
+    /// <param name="left">The seconds they still last, 0 when one of them is not on her.</param>
+    public static string RoundTooShort(string where, double left) =>
+        $"Not going {where} yet: " + (left < 60 ? $"she needs {KojiName}'s buffs for what waits there." : RoundLasts(left) + ", too short for what waits there.");
+
+    /// <summary>A quest's creature is gone from its place, and the buff bot's buffs would run out before it is back and beaten.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="left">The seconds they still last, 0 when one of them is not on her.</param>
+    public static string RoundTooShortToWait(string creature, double left) =>
+        $"Not waiting for the {creature} to come back: " + (left < 60 ? $"she needs {KojiName}'s buffs to fight it." : RoundLasts(left) + ", too short for the wait and the fight.");
+
+    private static string RoundLasts(double seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"{KojiName}'s buffs last {(int)(seconds / 60)} more {((int)(seconds / 60) == 1 ? "minute" : "minutes")}");
+
     /// <summary>A trap on her walk hurt her, drained her mana or stripped her buffs: she stops to put it right before she goes on.</summary>
     /// <param name="stop">The stop: heal, mana or rebuff.</param>
     /// <param name="where">Where the walk goes.</param>

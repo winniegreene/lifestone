@@ -390,6 +390,7 @@ public static class QuestCatalog
             var burden = s.TakeOptional("burden") is { } burdenElement ? (burdenElement.ValueKind == JsonValueKind.Number && burdenElement.TryGetInt32(out var b) && b >= 0 ? b : throw Fail(s.Path + ".burden", "is not a burden (a whole number, 0 or more)")) : (int?)null;
             var traps = Traps(s.TakeOptional("traps"), s.Path + ".traps");
             var respawn = Count(s.TakeOptional("respawn_seconds"), s.Path + ".respawn_seconds");
+            var round = Count(s.TakeOptional("round_seconds"), s.Path + ".round_seconds");
             s.End();
 
             // Item 5 (Q1): the new fields only on the kinds that use them (the contract between the slices, cache/m6/5/notes.md).
@@ -413,6 +414,7 @@ public static class QuestCatalog
             Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
             Unused(traps, kind is QuestStepKind.Go or QuestStepKind.Unlock, word, s.Path + ".traps", "traps", "go and unlock");
             Unused(respawn, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".respawn_seconds", "respawn_seconds", "a pick-up from a creature");
+            Unused(round, kind is QuestStepKind.Go && place is not null, word, s.Path + ".round_seconds", "round_seconds", "a go to a place");
             Require(killRate is null || (carriers is not null && carriers.Exists(c => c.Wcid == killRate.Wcid)), s.Path + ".kill_rate.wcid", "names no carrier of the step: the rate is of a creature whose create list gives the item");
             Require((recipeSkill is null) == (recipeDifficulty is null), s.Path + ".skill", "and difficulty come together: a recipe with a roll names both (RecipeManager.HasDifficulty), one with none names neither");
 
@@ -504,7 +506,7 @@ public static class QuestCatalog
             {
                 HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Opens = opens, Chest = chest, Burden = burden, RespawnSeconds = respawn, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, RespawnSeconds = respawn, RoundSeconds = round, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }

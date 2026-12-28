@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -8,11 +9,13 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Xunit;
 
@@ -67,13 +70,66 @@ public sealed class LostLightQuestTests
     [Fact]
     public void Its_sentences_read_plain()
     {
-        foreach (var line in new[] { Quest.Name, AutopilotPlain.WaitsForItsReturn("Guardian of the Lost Light", 480), AutopilotPlain.QuestGearTaken("Sword of Lost Light") }
+        string[] round = [AutopilotPlain.RoundTooShort("to the Guardian", 0), AutopilotPlain.RoundTooShort("to the Guardian", 119), AutopilotPlain.RoundTooShortToWait("Guardian", 0), AutopilotPlain.RoundTooShortToWait("Guardian", 899)];
+        foreach (var line in new[] { Quest.Name, AutopilotPlain.WaitsForItsReturn("Guardian of the Lost Light", 480), AutopilotPlain.QuestGearTaken("Sword of Lost Light") }.Concat(round)
             .Concat(Quest.Steps.Select(s => s.What)).Concat(Quest.Steps.Select(s => s.Place?.Name).OfType<string>()).Concat(TravelRoutes.For(CharacterRole.Fighter).Places.Where(p => TravelRoutes.Default.Places.All(d => d.Key != p.Key)).Select(p => p.Name)))
         {
             Assert.Null(AutopilotPlain.Jargon(line));
         }
 
         Assert.Equal("Waiting up to 8 minutes for the Guardian of the Lost Light to come back: it carries what she needs.", AutopilotPlain.WaitsForItsReturn("Guardian of the Lost Light", 480));
+        Assert.Equal(
+            [
+                "Not going to the Guardian yet: he needs Koji's buffs for what waits there.",
+                "Not going to the Guardian yet: Koji's buffs last 1 more minute, too short for what waits there.",
+                "Not waiting for the Guardian to come back: he needs Koji's buffs to fight it.",
+                "Not waiting for the Guardian to come back: Koji's buffs last 14 more minutes, too short for the wait and the fight.",
+            ],
+            round.Select(HisWords.Of));
+    }
+
+    /// <summary>
+    /// The cave and the Halls ask for the bot's round, the towns' dungeons do not; no walk asks for more than a visit home always leaves on him, and none for more than the walk before it, so a walk begun is not stopped at the next.
+    /// </summary>
+    [Fact]
+    public void The_cave_and_the_halls_ask_for_the_round_and_a_visit_always_leaves_enough()
+    {
+        var asked = Fetches.Where(f => f.Go.RoundSeconds is not null).ToList();
+
+        Assert.Equal(Fetches.Where(f => f.Go.Place!.Cell >> 16 is 0x018F or 0x01CE), asked);
+        Assert.All(asked, f => Assert.InRange(f.Go.RoundSeconds!.Value, 1, (int)BuffBotRule.RenewUnderSeconds));
+        Assert.Equal(asked.Select(f => f.Go.RoundSeconds).OrderDescending(), asked.Select(f => f.Go.RoundSeconds));
+    }
+
+    /// <summary>With the six keys of the towns' dungeons in his pack the next walk is the Carved Cave's. With less of the round left than it asks he does not set out, and the errand ends by name.</summary>
+    [Theory]
+    [InlineData(0, "he needs Koji's buffs for what waits there.")]
+    [InlineData(-90, "Koji's buffs last 30 more minutes, too short for what waits there.")]
+    [InlineData(100, null)]
+    public void The_walk_to_the_cave_is_made_only_under_a_round_that_lasts(int beyond, string? why)
+    {
+        const int keys = 6;
+        var walk = Fetches[keys].Go;
+        var rig = Rig(Fetches[0].Go.Place!, held: keys);
+        if (beyond != 0)
+        {
+            RoundOnHim(rig, walk.RoundSeconds!.Value + beyond);
+        }
+
+        var run = Start(rig);
+        List<string> SetsOut() => rig.Lines("go: by the Town Network to The Carved Cave: hops out-of-lost-light-holtburg,holtburg-to-network,network-to-zaikhal,into-carved-cave");
+        var status = StepUntil(rig, run, () => SetsOut().Count > 0);
+
+        if (why is null)
+        {
+            Assert.Single(SetsOut());
+            return;
+        }
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Empty(SetsOut());
+        Assert.StartsWith($"{walk.Index}:go: {QuestRun.RoundShort}: every line of 'sword' stands for ", run.Failure, StringComparison.Ordinal);
+        Assert.Equal($"Not going {walk.What} yet: {why}", HisWords.Of(((IStationSays)run).Said!.Value.Text));
     }
 
     /// <summary>With the things of the fetches before one in his pack, his first walk is to that one's place, wherever the quest stopped.</summary>
@@ -165,17 +221,21 @@ public sealed class LostLightQuestTests
         Assert.Equal(["drop:80001000", "drop:80001001"], rig.Events.Where(e => e.StartsWith("drop:", StringComparison.Ordinal)));
     }
 
-    [Fact]
-    public void A_guardian_who_is_gone_is_waited_for_and_the_wait_ends_by_name()
+    /// <summary>He is waited for as long as the round lasts for the wait and the fight after it: 480 s and the 500 s of the walk there.</summary>
+    [Theory]
+    [InlineData(980 + 60, 480, "pick-up:creature-away")]
+    [InlineData(980 - 60, 0, QuestRun.RoundShort)]
+    public void A_guardian_who_is_gone_is_waited_for_while_the_round_lasts_and_the_wait_ends_by_name(int round, int waited, string ends)
     {
         var rig = AtTheGuardian(held: Fetches.Count - 2);
+        RoundOnHim(rig, round);
         var run = Start(rig);
         var began = rig.Now;
         var status = StepUntil(rig, run, () => false, maxSeconds: 900);
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.InRange(rig.Now - began, 480, 600);
-        Assert.NotEmpty(rig.Lines("pick-up:creature-away"));
+        Assert.InRange(rig.Now - began, waited, waited + 120);
+        Assert.StartsWith($"{Fetches[^2].Take.Index}:pick-up: {ends}: ", run.Failure, StringComparison.Ordinal);
     }
 
     /// <summary>His body in a dungeon of the quest is reached by the quest's own portals from where he comes to life, by the corpse trip that stands (<see cref="RungRouteInput.StopAtPlace"/>). A mage's routes know no such place.</summary>
@@ -224,7 +284,17 @@ public sealed class LostLightQuestTests
         return rig;
     }
 
-    private static QuestRun Start(QuestRig rig) => new(rig.Context(routes: TravelRoutes.For(CharacterRole.Fighter)), Quest, JourneyPlans.FromHome, null);
+    /// <summary>Every line of his round on him for <paramref name="seconds"/> more.</summary>
+    private static void RoundOnHim(QuestRig rig, double seconds) =>
+        rig.Session.State.Self.Qualities.SetActiveEnchantments([.. CharacterRole.Fighter.BuffBotRound.Lines.Select(line => new ActiveEnchantment(
+            new EnchantmentDesc { SpellId = (ushort)line.SpellId, Caster = BotTestId.Guid, Duration = seconds }, rig.Now))]);
+
+    private static QuestRun Start(QuestRig rig)
+    {
+        var context = rig.Context(routes: TravelRoutes.For(CharacterRole.Fighter));
+        context.Facts.BuffBotProfile = CharacterRole.Fighter.BuffBotRound; // as the autopilot says it to its stations
+        return new QuestRun(context, Quest, JourneyPlans.FromHome, null);
+    }
 
     private static bool Held(QuestRig rig, uint wcid) => StationItems.InPackOf(rig.Session.State, wcid).Count > 0;
 

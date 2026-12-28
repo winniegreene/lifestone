@@ -117,6 +117,17 @@ public static class BuffBotRule
         return reads.Count == 0 ? 0 : least;
     }
 
+    /// <summary>The seconds every line of <paramref name="profile"/> still stands: the least any has left, 0 when one is not up.</summary>
+    /// <param name="profile">The profile.</param>
+    /// <param name="qualities">The player's qualities.</param>
+    /// <param name="now">The session clock.</param>
+    public static double SecondsLeft(BuffBotProfile profile, PlayerQualities qualities, double now)
+    {
+        var reads = new List<BuffBotLineRead>();
+        Read(profile, qualities, now, reads);
+        return MinRemaining(reads);
+    }
+
     /// <summary>True when the stop at the bot is due at home: a line of the profile is not up, or has under <see cref="RenewUnderSeconds"/> left.</summary>
     /// <param name="reads">The lines read.</param>
     public static bool Due(IReadOnlyList<BuffBotLineRead> reads) => reads.Count > 0 && MinRemaining(reads) < RenewUnderSeconds;

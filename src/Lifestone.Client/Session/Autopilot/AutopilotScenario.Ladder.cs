@@ -2984,7 +2984,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private LadderErrandCall? ErrandBandClosing(TrophyQuestInput input) =>
         _options.LadderQuests
-            ? AutopilotQuestRule.LadderCalls(input, QuestsAside).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
+            ? AutopilotQuestRule.LadderCalls(input, QuestsAside).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel && RoundWait(c.Quest) is null)
             : null;
 
     /// <summary>
@@ -3006,7 +3006,7 @@ public sealed partial class AutopilotScenario
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
-        string? Waits(LadderErrandCall c) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) : null;
+        string? Waits(LadderErrandCall c) => c.Runs ? _again.Waits(c.Quest.Key, wayEnds) ?? RoundWait(c.Quest) : null;
         if (!log)
         {
             return AutopilotQuestRule.FirstLadder([.. calls.Where(c => Waits(c) is null)]);

@@ -38,6 +38,7 @@ public sealed partial class QuestRun
         var until = S.Clock.Now + respawnSeconds;
         if (NearestLiving(wcid, cell, near) == 0)
         {
+            RoundForTheWait(step, name, respawnSeconds);
             Log(string.Create(c, $"pick-up: no living {name} ({wcid}) within {SearchMetres:0} m of its place: waiting up to {respawnSeconds} s for it to come back"));
             Say(AutopilotPlain.WaitsForItsReturn(name, respawnSeconds));
         }

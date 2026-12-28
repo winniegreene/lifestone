@@ -525,6 +525,7 @@ public static class ErrandCompiler
         }
 
         Optional(w, "respawn_seconds", step.RespawnSeconds);
+        Optional(w, "round_seconds", step.RoundSeconds);
 
         if (step.Traps is { } traps)
         {
