@@ -459,14 +459,15 @@ public sealed class XpSpendRule
     }
 
     /// <summary>
-    /// The plan for the character's experience: its split (<see cref="SpendSplit.At"/>) over a plan that leaves out the later skills (<see cref="SpendSplit.TrainedLater"/>) the character has not trained, so the share of a skill the
+    /// The plan for the character's experience: its split (<see cref="SpendSplit.At"/>), each skill priced by the class it holds (<see cref="SpendSplit.PricedFor"/>), over a plan that leaves out the later skills (<see cref="SpendSplit.TrainedLater"/>) the character has not trained, so the share of a skill the
     /// build's credits could not pay for goes to the stats that can be raised instead of being skipped.
     /// </summary>
     private SpendingPlan PlanFor(PlayerQualities q)
     {
         _ladder = _healthLadder ?? (_followLevel && _view?.State is { Policy.PlaysLadder: true } state ? Grounds.LadderLoader.For(state) : null);
         var role = _view?.State.Policy.Role ?? CharacterRole.WarMage;
-        _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= SkillRules.SpecializedClass ? MageBuild.Gate126 : MageBuild.Traditional);
+        bool Specialized(uint skill) => q.TryGetSkill(skill, out var held) && held.AdvancementClass >= SkillRules.SpecializedClass;
+        _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, Specialized(MageTemplate.MeleeDefense) ? MageBuild.Gate126 : MageBuild.Traditional).PricedFor(Specialized);
         if (_split.Open is { } open && _view is { } spending && SpendNotes.For(spending.State).First(open))
         {
             _log?.Warn(LogCategory, "xp: " + open);

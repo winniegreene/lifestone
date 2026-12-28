@@ -268,6 +268,27 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         output.WriteLine($"{plans} plans");
     }
 
+    /// <summary>A plan prices each skill by the class the character holds it in: the share of one that a gem specialized is not counted by the trained list, whose ranks cost more.</summary>
+    [RequiresDatsTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Every_skill_of_a_plan_is_priced_by_the_class_it_is_held_in(bool mage, bool gem)
+    {
+        var climb = new SpendClimb(fixture.Dats, mage ? Policies.Climber() : Policies.Swordsman(), mage ? BuffBotWire.Default : BuffBotWire.Sword);
+        climb.To(32);
+        if (gem)
+        {
+            climb.Server.Specialize(FighterTemplate.Shield, 2);
+        }
+
+        var rule = new XpSpendRule(climb.Table, climb.H.R.Log, followLevel: true, everySkill: true);
+        rule.Begin(climb.View);
+        var skills = rule.Plan!.Targets.Where(t => t.Kind == S).ToList();
+        Assert.Equal(!mage, skills.Any(t => t.Id == FighterTemplate.Shield));
+        Assert.All(skills, t => Assert.True(t.Specialized == (climb.Qualities.Skills[t.Id].AdvancementClass >= SkillRules.SpecializedClass), t.ToString()));
+    }
+
     /// <summary>
     /// The war mage's plan read from her role is the plan of her shares, for a ladder's character and for one that climbs none. All of them are one SHA-256 of a plain text recorded before a second role existed, so no dat table is
     /// copied here.
