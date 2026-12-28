@@ -1670,3 +1670,28 @@ The walk bench before and after the stair change (hubs-pilot, hops, dungeons-pil
 - **The search fault four.** black-spawn-den-0105 no longer walks to 0x23840100: its chains now fail in the Colossus Foundry (`portal-keep-off:Portal_to_Fort_Tethana: no way round it` from 0x545701C5). roots-of-the-deru-tree-00a8 fails at the Moarsmen Muck front, which no plan reaches with or without the kept portals, small-temple-02c0 at the Umbral Hall pit (0xE7200102), strange-swamp-temple-0086 with no route left after its refused walks.
 
 The Holtburg place walks (the world walk's `places` verb on A8B3 to AAB5) on the branch's base 50f1ea72c and on 300f10620 are the same landblock for landblock; the walk bench's hubs-pilot, hops and dungeons-pilot and its rooms run likewise.
+
+## The swordsman's heals ([hazzard.md](hazzard.md), "How he stays alive")
+
+Three choices of the fighter were weighed by fights played offline, with the blows drawn at the rates `fight-sim matchup`
+gives for the creature and his sheet. The programs are not in the repository, so the figures can be read here and not made
+again by a command.
+
+- **A kit that would take the last of his stamina** (1,000 fights): at level 12, with 30 uses and 60% of his health, seven
+  Tusker Crimsonbacks (1627) on him killed him in 355 when he healed to the last of it, and in 63 when he swung on.
+- **A stamina drink before the health drinks** (1,000 fights, with the hits that six Tusker Redeemers landed on him live): he
+  died in 82 with the health drinks first and in 5 with the stamina drink first.
+- **Health to Stamina Self in a fight** (3,000 fights a cell): stamina at 1 and nothing to drink, against Tusker Crimsonback
+  at 12, Tusker Redeemer at 20 and 30 and Tusker Guard at 40 and 60; the percentage he dies in when he swings on, casts, or
+  goes home by /lifestone:
+
+| His own buffs, full health | One on him | Two | Three |
+| --- | --- | --- | --- |
+| 12 | 97, never castable, 83 | 99 and more in every way | 99 and more |
+| 20 | 97, **45**, 58 | lost in every way | lost |
+| 30 | **0.8**, 2.4, 5.1 | 73, **24**, 33 | 100, 76, **67** |
+| 40 | **1.9**, 4.0, 32.6 | 97, **47**, 84 | 100, 99, 98.5 |
+| 60 | **0**, 0.2, 1.3 | **0**, 3.5, 13.7 | **1.9**, 19, 37 |
+
+Under the buff bot's round, from full health, he died in at most 1.6% of them by swinging on, at every level and count of
+the table. A cast won there only at level 12 against three, from 85% of his health or less: 2.3% against 5.3%.

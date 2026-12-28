@@ -560,7 +560,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             var (v, k3) = (Math.Max(0, e2 - (m * m)), e3 - (3 * e2 * m) + (2 * m * m * m));
 
             // his fights are short, so it counts when the first hit lands: its animation's strike frame after the attack's start, and an attack of several strikes has them all.
-            // TODO(rating-first-hit): hers still reads one strike, landing as the attack starts
+            // A mage's own figure still reads one strike, landing as the attack starts.
             var opening = her.Swing is null
                 ? weight * (1 + spread) / 2 * m
                 : weight * Math.Max(0, ((1 + spread) / 2) - (timing.HitDelaySeconds / timing.Seconds)) * tries * timing.Seconds * m;

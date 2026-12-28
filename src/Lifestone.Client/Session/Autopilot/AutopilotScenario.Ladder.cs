@@ -1241,6 +1241,11 @@ public sealed partial class AutopilotScenario
             return false; // M6 sprint (m6-empty-pass): a changed book with nothing to cast stops no fight; it needs no lull
         }
 
+        if (!session.State.Policy.Role.CastsInTheField && PassWaits(session) is not null)
+        {
+            return false; // his pass asks for more than a quiet moment, and a fight stopped for one that cannot begin only starts again
+        }
+
         if (!_inPlaceWait.Quiet(_hostiles, _clock))
         {
             return false;

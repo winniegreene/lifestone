@@ -168,7 +168,8 @@ public sealed class SecondWind
         var landblock = (state.Self.Position?.CellId ?? 0) >> 16;
         foreach (var o in state.Objects.All)
         {
-            if (!HostileCreatureFeed.IsHostile(o, state.Self.Guid))
+            // The client still knows creatures of the place he came from: one that stands elsewhere gives him no blow here
+            if (!HostileCreatureFeed.IsHostile(o, state.Self.Guid) || !SamePlace(state.Self.Position?.CellId ?? 0, o.Position?.CellId ?? 0))
             {
                 continue;
             }
@@ -195,6 +196,19 @@ public sealed class SecondWind
         }
 
         return largest;
+    }
+
+    // Under a roof a landblock is one place; outdoors its neighbours belong to it
+    internal static bool SamePlace(uint his, uint other)
+    {
+        const uint FirstIndoorCell = 0x100;
+        if (his >> 16 == other >> 16)
+        {
+            return true;
+        }
+
+        return other != 0 && (his & 0xFFFF) < FirstIndoorCell && (other & 0xFFFF) < FirstIndoorCell
+            && Math.Abs((int)(his >> 24) - (int)(other >> 24)) <= 1 && Math.Abs((int)(his >> 16 & 0xFF) - (int)(other >> 16 & 0xFF)) <= 1;
     }
 
     /// <summary>What the spell would do for him now, with nothing on him. Nothing is sent. The reason he casts none is logged when it changes.</summary>
@@ -260,7 +274,7 @@ public sealed class SecondWind
             (_spells, _log, _foughtAt) = (spells, log, now);
             var (state, q) = (session.State, session.State.Self.Qualities);
             _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _)
-                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now, ahead: false)) / pick.Mana)), pick.Seconds) : default;
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)(mana / pick.Mana)), pick.Seconds) : default;
         }
 
         return _inFight;
@@ -638,7 +652,7 @@ public sealed class SecondWind
             return null;
         }
 
-        var owed = passes.ManaOwed(now, ahead: !inFight); // in a fight for his life only what is due now goes before the spell
+        var owed = inFight ? 0 : passes.ManaOwed(now); // in a fight he would lose without it no line goes before the spell
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
         q.TryGetAttributeLevels(MageTemplate.Strength, out _, out var strength);
@@ -685,6 +699,7 @@ public sealed class SecondWind
     private (int Left, int Free) Uses(GameState state, bool inFight)
     {
         var (left, full) = Remedies.KitUses(state, _scratch, _held);
+        full = Quartermaster.TripDesk.For(state).Remedies?.Choice(Grounds.RemedyKind.Kit)?.Ware.Uses ?? full; // the kit his trips count by, whatever size the ones in the pack are
         return (left, inFight ? left : Math.Max(0, left - RemedyPick.KeptForFights(full)));
     }
 
@@ -747,7 +762,7 @@ public sealed class SecondWind
         var rest = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(RestPosture.Lie), VitalsPolicy.RegenMultipliers(q).Stamina);
         var kit = Uses(state, inFight: false).Free > 0 ? BestKit(state, health, max, stamina).PerSecond : 0;
         var withKit = kit > 0 ? (1 / kit) + (FieldHeal.StaminaShare / rest) : double.PositiveInfinity;
-        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now, ahead: true) - (kit > 0 ? _pick.Level.Info.BaseMana : 0)) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
+        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - (kit > 0 ? _pick.Level.Info.BaseMana : 0)) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
     }
 
     /// <summary>Reads ACE's line of a transfer on oneself: "You cast X on yourself and lose N points of health and also gain M points of stamina".</summary>

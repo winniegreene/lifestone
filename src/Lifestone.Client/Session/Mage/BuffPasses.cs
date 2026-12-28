@@ -56,7 +56,7 @@ public sealed class BuffPasses
     }
 
     /// <summary>The mana that the lines of his own need (<see cref="BuffCycle.ManaOwed"/>); 0 before the session's reading cycle is made.</summary>
-    internal double ManaOwed(double now, bool ahead) => _reading?.ManaOwed(now, ahead) ?? 0;
+    internal double ManaOwed(double now) => _reading?.ManaOwed(now) ?? 0;
 
     /// <summary>True when the pack holds what a cast of <paramref name="info"/> needs, as the reading cycle counts it.</summary>
     internal bool HasComponents(GameState state, SpellInfo info) => _reading?.HasComponents(info) ?? (LevelFloor.HeldFor(state, info.School) is not { } held || !LevelFloor.ShortOf(held, info, out _));

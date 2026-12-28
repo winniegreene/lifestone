@@ -186,6 +186,7 @@ public sealed class RemedyLinesTests
         him.Gem(gem);
 
         Assert.Equal((trip, trip && healthDrinks == 0), (him.Check().IsTrip, him.Check().IsUnderStop));
+        Assert.Equal((Handy, trip), him.Counters.RemedyLines!.Choice(RemedyKind.Kit) is { } kit ? (kit.Ware.Wcid, kit.Paid) : default);
     }
 
     /// <summary>What he would learn takes none of the coin of his kits and drinks. The focus is paid from the whole purse and costs 25,000.</summary>

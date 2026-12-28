@@ -228,7 +228,7 @@ public sealed record SaleContext
         {
             var rule = ScrollKeepRule.HookFor(() => state, ground.Key, spells, carry: false);
             var everySpell = EverySpellKeep.Hook(state, ground, spells, memory, SaleDesk.For(state).Facts);
-            return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
+            return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells, state.Policy.Role); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
         });
         var remedies = new Lazy<HashSet<uint>>(() => RemedyLines.Of(state, ground)?.Surplus(state) ?? []);
         SaleContext? plain = null;

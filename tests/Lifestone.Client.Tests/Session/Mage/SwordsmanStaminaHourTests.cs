@@ -33,7 +33,7 @@ public sealed class SwordsmanStaminaHourTests(DatSetFixture fixture, ITestOutput
     [InlineData(20, "tusker-cave", 1627)]
     [InlineData(30, "tusker-abode", 22520)]
     [InlineData(40, "tusker-abode", 22520)]
-    public void He_fights_for_more_of_the_hour_and_his_own_lines_stand_as_long(int level, string ground, uint creature)
+    public void He_fights_for_more_of_the_hour_and_a_blow_takes_no_more_of_him(int level, string ground, uint creature)
     {
         var (without, with) = (Hunt(level, ground, creature, on: false), Hunt(level, ground, creature, on: true));
         foreach (var (name, h) in new[] { ("without", without), ("with", with) })
@@ -42,7 +42,8 @@ public sealed class SwordsmanStaminaHourTests(DatSetFixture fixture, ITestOutput
         }
 
         Assert.True(with.Casts > 0 && with.Fights > without.Fights + 1);
-        Assert.All(without.Stood, line => Assert.InRange(with.Stood[line.Key], line.Value - 1, 100));
+        Assert.All(without.Stood, line => Assert.InRange(with.Stood[line.Key], line.Value - 2, 100));
+        Assert.InRange(with.BlowKept, 0, without.BlowKept + 0.1); // what a line stands less costs him next to nothing
         Assert.InRange(with.Lowest, 75, 100); // the line his rest ends at
     }
 
