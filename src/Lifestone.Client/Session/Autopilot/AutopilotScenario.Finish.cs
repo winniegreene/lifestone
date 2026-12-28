@@ -303,8 +303,7 @@ public sealed partial class AutopilotScenario
         }
 
         _finishRollSpendCycle = _cycle;
-        _ladderSpendOwed = true;
-        _ladderSpendOwedWhy = $"owed by the level stop's hold: the {FinishRule.Name(FinishWeapon)}'s start waits for its {what}";
+        (_ladderSpendOwed, _ladderSpendOwedBy) = (true, ($"owed by the level stop's hold: the {FinishRule.Name(FinishWeapon)}'s start waits for its {what}", SpendCause.Finish));
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the {FinishRule.Name(FinishWeapon)}'s start waits for its {what} ({wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
     }
 

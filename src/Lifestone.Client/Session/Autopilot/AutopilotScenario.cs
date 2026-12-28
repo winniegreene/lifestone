@@ -4218,6 +4218,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     {
         var key = _questKey;
         QuestErrandOff();
+        GemTripCut(key);
         _log.Warn(LogCategory, $"autopilot quest: the errand {key} was cut: it is not run again this trip ({how}; {(_tripPending ? "the trip the fight stopped for is still made " + after : "no trip is owed for it")}; {CallAgainText(key, _questReason.Purpose)})");
     }
 

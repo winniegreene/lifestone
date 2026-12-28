@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
 /// A specialize quest's own checks (<see cref="Quest.Specializes"/>, <see cref="SpecializeSkills"/>; docs/session.md section 80, "Specializing a skill"): before any walk, what the server would refuse, by name and with nothing
-/// changed; and the done check, the class specialized and the credits spent. The gem's use between them is <see cref="GemUse"/>.
+/// changed; and the done check, the class specialized. The gem's use between them is <see cref="GemUse"/>.
 /// </summary>
 public sealed partial class QuestRun
 {
@@ -77,7 +77,10 @@ public sealed partial class QuestRun
         return id => skills.TryGetSkill(id, out var entry) ? entry!.SpecializedCost : 0;
     }
 
-    /// <summary>The done check: the class specialized and the gem's credits gone. The experience spent on the skill stays in it, so its ranks are counted again on the specialized list (ACE <c>Player.SpecializeSkill</c>).</summary>
+    /// <summary>
+    /// The done check: the class specialized. ACE's <c>Player.SpecializeSkill</c> takes the credits in the call that sets the class, so the class alone decides and the credits are the log's. The experience spent on the skill stays in it, and
+    /// its ranks are counted again on the specialized list.
+    /// </summary>
     private IEnumerable<ActionHandle?> SpecializeDone()
     {
         var raise = _quest.Specializes!;
@@ -87,11 +90,7 @@ public sealed partial class QuestRun
             yield break;
         }
 
-        bool Raised(out SkillDesc now)
-        {
-            var q = S.State.Self.Qualities;
-            return q.TryGetSkill(raise.Skill, out now) && now.AdvancementClass >= SkillRules.SpecializedClass && q.AvailableSkillCredits <= before.Credits - before.Cost;
-        }
+        bool Raised(out SkillDesc now) => S.State.Self.Qualities.TryGetSkill(raise.Skill, out now) && now.AdvancementClass >= SkillRules.SpecializedClass;
 
         foreach (var h in Until(() => Raised(out _), AfterSeconds)) { yield return h; }
 
@@ -102,7 +101,7 @@ public sealed partial class QuestRun
         Log(string.Create(CultureInfo.InvariantCulture, $"specialize: check after: {raise.Name} is {ClassWord(after.AdvancementClass)}, base {before.Base} -> {baseAfter}, ranks {after.Ranks}; credits {before.Credits} -> {qa.AvailableSkillCredits} (want -{before.Cost}): done={Yes(QuestDone)}"));
         if (!QuestDone)
         {
-            Stop("specialize:not-seen", $"{raise.Name} did not read specialized with its credits spent {AfterSeconds:0} s after the answer");
+            Stop("specialize:not-seen", $"{raise.Name} did not read specialized {AfterSeconds:0} s after the answer");
             yield break;
         }
 

@@ -105,6 +105,31 @@ public sealed class QuestSpecializeTests
         Assert.Equal("none", run.VerdictFields().Split(' ').Single(f => f.StartsWith("timer=", StringComparison.Ordinal))["timer=".Length..]); // the sheet is the record: nothing is saved
     }
 
+    /// <summary>A level gained on the way, or while the question waits, gives credits of its own: the skill reads specialized, so the trip is done, and the check after is told from the credits held at the gem's use.</summary>
+    [Theory]
+    [InlineData(1, 0, "credits 3 -> 1 (want -2): done=yes")]
+    [InlineData(0, 1, "credits 2 -> 1 (want -2): done=yes")]
+    public void A_credit_gained_on_the_trip_does_not_hide_the_skill_it_specialized(int onTheWay, int beforeTheAnswer, string check)
+    {
+        var t = new Castle();
+        var (gives, answers) = (t.Rig.OnUse[Warden], t.Rig.OnConfirm!);
+        t.Rig.OnUse[Warden] = () =>
+        {
+            t.Rig.R.PrivateInt(PlayerQualities.AvailableSkillCreditsProperty, 2 + onTheWay);
+            gives();
+        };
+        t.Rig.OnConfirm = (type, yes) =>
+        {
+            answers(type, yes);
+            t.Rig.R.PrivateInt(PlayerQualities.AvailableSkillCreditsProperty, onTheWay + beforeTheAnswer);
+        };
+        var (run, status) = t.Run();
+
+        Assert.True((status, run.QuestDone) == (ScenarioStatus.Succeeded, true), $"{run.FailName}: {t.Dump}");
+        Assert.Equal(3u, t.ShieldClass);
+        Assert.Single(t.Rig.Lines("specialize: check after: Shield is specialized"), l => l.Contains(check, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void With_the_gem_in_the_pack_from_a_run_that_was_cut_the_run_starts_at_its_use()
     {

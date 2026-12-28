@@ -29,12 +29,21 @@ public sealed partial class AutopilotScenario
         return input with { Quests = [.. input.Quests, quest with { Ladder = band }] };
     }
 
-    /// <summary>The credit plan's next step as she stands, or null while the creation's costs or her sheet are unread.</summary>
+    /// <summary>The credit plan's next step as she stands, or null while her sheet is unread or the journey has no dats.</summary>
     private CreditStep? NextCreditStep(IGameSessionView session) =>
-        _ladderCreation is { } creation && session.State.Self.Qualities.IsKnown ? SkillCreditPlan.NextFor(ClimberCreditOrder(creation, session), session.State) : null;
+        session.State.Self.Qualities.IsKnown && LadderCreation(session) is { } creation ? SkillCreditPlan.NextFor(ClimberCreditOrder(creation, session), session.State) : null;
 
     /// <summary>True for a quest that ends in a skill's gem: each of its failed trips counts, a walk's and a cut one's too, so the plan's wait for it is bounded.</summary>
     private bool IsGemErrand(string key) => QuestOf(key)?.Specializes is not null;
+
+    /// <summary>A trip that something cut, no failure of its own: another errand is only called again later, a skill's gem is set aside, so the trip counts. A death has set it aside already.</summary>
+    private void GemTripCut(string key)
+    {
+        if (IsGemErrand(key) && !AsideNow(key))
+        {
+            SetAsideNow(key, "failed:quest:" + key + ":cut");
+        }
+    }
 
     /// <summary>
     /// Why the credit plan goes on without <paramref name="skill"/> specialized, or null: it is specialized, or its errand may still be made. The count of failed trips and the last stop are the set-aside's (<see cref="SetAsides"/>), which a
@@ -55,9 +64,9 @@ public sealed partial class AutopilotScenario
             return $"{AutopilotSettingsFile.SpecializeTripsKey} = 0 in the settings, no trip is made for it";
         }
 
-        if (!_options.LadderQuests || !Picks(q.Level).Allows(key))
+        if (Picks(q.Level).Refusal(key) is { } refused)
         {
-            return $"no quest is run from home ({AutopilotOptions.LadderQuestsOption})";
+            return refused;
         }
 
         if (QuestOf(key) is not { } quest || TownNetworkTrip.PlaceKeyOf(quest.Start.Cell >> 16, _context.Routes) is null)
@@ -104,7 +113,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        (_ladderSpendOwed, _ladderSpendOwedWhy) = (true, $"{gem.Name} is not specialized this run, check what the credits buy next");
+        (_ladderSpendOwed, _ladderSpendOwedBy) = (true, ($"{gem.Name} is not specialized this run, check what the credits buy next", SpendCause.Cycle));
         return AutopilotPlain.GoesOnUnspecialized(gem.Name, _aside.Failures(key));
     }
 }

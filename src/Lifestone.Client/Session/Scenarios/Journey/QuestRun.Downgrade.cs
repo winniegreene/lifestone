@@ -305,6 +305,11 @@ public sealed partial class QuestRun
         var word = change.Word;
         var gem = InPack(change.Gem.Wcid!.Value).FirstOrDefault();
         Require(Verify(gem != 0, $"{word}: the pack holds no {change.Gem.Name}"), $"{word}: no gem");
+        if (_specializeBefore is { } start)
+        {
+            _specializeBefore = start with { Credits = S.State.Self.Qualities.AvailableSkillCredits }; // read again: a level gained on the way there gives credits of its own
+        }
+
         var mark = S.State.Chat.Total;
         bool Asked() => S.State.PendingConfirmations.Any(c => c.Text.Contains(change.Question, StringComparison.Ordinal));
         uint Refused() => LinesSince(mark).Where(l => l.Kind == ChatKind.WeenieError).Select(l => l.ChatType).FirstOrDefault(c => GemRefusalCodes.Contains(c));
