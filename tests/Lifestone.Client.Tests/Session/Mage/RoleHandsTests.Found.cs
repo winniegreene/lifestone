@@ -101,6 +101,25 @@ public sealed partial class RoleHandsTests
         Assert.Equal(taken ? find : null, RoleHands.BetterInPack(w.State)?.Guid);
     }
 
+    /// <summary>A better sword and a better shield in the pack are for his hands, the sword first; once the sword was tried and stayed in the pack, the shield is named, and with both tried nothing.</summary>
+    [Fact]
+    public void A_sword_that_stayed_in_the_pack_does_not_hide_a_better_shield()
+    {
+        var w = new World();
+        w.Hands.Wear(HandItem.AcademyDirk);
+        w.Hands.Wear(HandItem.RoundShield);
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        var sword = w.Hands.Give(new HandItem("Broad Sword", 1, 0x1, EquipMask.MeleeWeapon, 100, 30, 15, 44) { Ints = new Dictionary<uint, int> { [353] = 2 }, Value = 10 });
+        var shield = w.Hands.Give(HandItem.RoundShield with { Name = "Superior Shield", Wcid = 1457, ArmorLevel = 120 });
+        w.Reads(sword);
+        w.R.Tick(1);
+        w.Reads(shield);
+
+        Assert.Equal(sword, RoleHands.BetterInPack(w.State)?.Guid);
+        Assert.Equal(shield, RoleHands.BetterInPack(w.State, new HashSet<uint> { sword })?.Guid);
+        Assert.Null(RoleHands.BetterInPack(w.State, new HashSet<uint> { sword, shield }));
+    }
+
     /// <summary>
     /// Two broad swords that hit alike, one of them with fire: nothing sets them apart until the ground's creatures do. SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (31133, 31115).
     /// </summary>

@@ -164,8 +164,9 @@ public static class RoleHands
 
     /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, else the shield it names over the one worn, or null: also while the hand holds no weapon, which another step fills.</summary>
     /// <param name="state">The read model.</param>
-    internal static GearCandidate? BetterInPack(GameState state) =>
-        TakesFound(state) && Armed(state) && Pick(state, NoneRefused) is var pick ? new[] { pick.Weapon, pick.Shield }.OfType<GearCandidate>().FirstOrDefault(best => !InHand(state, best.Guid)) : null;
+    /// <param name="tried">The pieces an exchange left in the packs: not named again.</param>
+    internal static GearCandidate? BetterInPack(GameState state, IReadOnlySet<uint>? tried = null) =>
+        TakesFound(state) && Armed(state) && Pick(state, NoneRefused) is var pick ? new[] { pick.Weapon, pick.Shield }.OfType<GearCandidate>().FirstOrDefault(best => !InHand(state, best.Guid) && tried?.Contains(best.Guid) != true) : null;
 
     private static bool TakesFound(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing && state.Policy.Swings.TakesFoundWeapons;
 

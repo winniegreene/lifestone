@@ -78,18 +78,18 @@ public sealed partial class FightScenario
         }
 
         private HandsRun? _takeUp;
-        private readonly HashSet<uint> _notTakenUp = []; // weapons an exchange left in the pack: tried once each
+        private readonly HashSet<uint> _notTakenUp = []; // weapons and shields an exchange left in the pack: tried once each
 
         /// <summary>
-        /// Between two fights, with nothing attacking him: a weapon of the packs that the role's hands choose over the one they hold goes into the hand (<see cref="RoleHands.BetterInPack"/>), at the corpse that gave it or at a later
-        /// one. True while the exchange runs; nothing cuts it, for in the middle of it a hand is empty.
+        /// Between two fights, with nothing attacking him: a weapon or a shield of the packs that the role's hands choose over the one they hold goes into the hand (<see cref="RoleHands.BetterInPack"/>), at the corpse that gave it or at a
+        /// later one. True while the exchange runs; nothing cuts it, for in the middle of it a hand is empty.
         /// </summary>
         private bool TakingUp(IGameSessionView session, double clock)
         {
             var state = session.State;
             if (_takeUp is null)
             {
-                if (RoleHands.BetterInPack(state) is not { } better || _notTakenUp.Contains(better.Guid) || owner.AttackerNow(session, clock) is not null)
+                if (RoleHands.BetterInPack(state, _notTakenUp) is not { } better || owner.AttackerNow(session, clock) is not null)
                 {
                     return false;
                 }
