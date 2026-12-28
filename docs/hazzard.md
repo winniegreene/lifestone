@@ -735,7 +735,9 @@ and the best shield. The start audit, a recovery, a death, the worn restore and 
   fast will do. The hunt and a quest's kills ask the same rule.
 - **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
   attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
-  exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
+  exchange he would fight with bare hands. A better shield in his pack goes to his hand the same way. A sword found on a
+  quest's walk waits in the pack for his next hunt or visit, but what a step of the quest gives him for his hands goes there
+  at once ([session.md](session.md) section 58).
 - **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
   and is out of that exchange.
 - **The shield** is the one with the highest armour level, then the lighter one.

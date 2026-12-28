@@ -1115,6 +1115,35 @@ The verdict gains `lever_trips= lever_uses= lever_doors_opened=` when a trip was
 
 Tests: `NavRunnerTests.A_shut_door_that_cannot_be_used_is_opened_by_its_lever_or_the_walk_stops_by_name` (the rule, one row a case), `DoorLeversTests` (the table), `LeverDoorWalkDatTests` (a dungeon door both ways and the fort's gate, on the dats).
 
+### Doors she holds the key of
+
+Some doors are placed locked, and a quest hands out the key. A quest file names them with their keys (`locked_doors`, [session.md](session.md) section 58), and only
+those are known: `QuestCatalog.LockedDoors(role)` holds the doors of the quests given to her role, by id. Every other locked door bars the way as before (`door-locked`).
+
+**The plan** (`JourneyLegPlanner.ShutLockedDoors`, `LockedDoors.Shut`). Before a journey's walk in a landblock that holds such doors, each door whose key is not in her
+packs and that does not stand open or unlocked in the object table shuts its passage in the room graph (`RoomGraph.Shut`). The plan then goes round it or finds no way. A
+passage is shut one way: ACE opens a locked door for a user behind it (`Door.ActOnUse`, `DoorCrossings.Behind`), so a door that shuts behind her never keeps her in. A door
+whose key she holds stays a way. The leg's log line counts the doors and the passages shut.
+
+**The step** (`NavRunner.Keys.cs`). At a shut door the live object table says is locked against her (`DoorCrossings.LockedAgainst`), the walk stops as at any door and asks the door
+feed for its key (`INavDoorFeed.KeyTo`; `SessionDoorFeed` answers with a key she holds of the class the quest's file names).
+
+1. Check: the door is shut and locked. ACE takes a key's Use only on such a door (`UnlockerHelper.UseUnlocker`, Lock.cs @95ef426d).
+2. Act: the key's Use on the door, from the door's stop.
+3. Check: the door's Locked state, which the server sends. The door is then Used as any other.
+4. The one recovery: a door still locked `DoorOpenSeconds` (5 s) after the key's Use gets the key once more. After that the run ends Blocked `door-key-no-unlock`.
+
+A door that shut and locked again while she fought is read anew at its stop, and the key is Used again. A key takes three uses (`weenie_properties_int` type 92 of the seven keys),
+and ACE deletes it with the last. The quest then fetches another ("Whom a quest is for", [session.md](session.md) section 58).
+
+**Where the lock is read.** Two readers, for two questions. The plan asks whether a passage may be used, and there a door of a quest's file counts as locked until the object table says it
+is not: the file says ACE places it so. The step asks whether to spend a use of the key, and there only the server's word counts: a property update, or the answer to the appraisal the walk
+asks for when its route crosses the door. A door never spoken of is Used first, as any other.
+
+**Offline.** `OfflineDoors` plays the key the walk is given (`OfflineWalkRequest.Keys`): its Use takes the lock off a shut, locked door and leaves it shut, and the door shuts and locks again after its reset interval. A key's uses are
+not counted there.
+Tests: `DoorLegTests`, `LostLightDoorsDatTests`, `LostLightWalkDatTests`.
+
 ## A portal off her level (`--hop-use-reach`, on by default)
 
 Every walk's reach of a portal is measured in the plane: the seek's object goal within 2 m (`DenTravelStation.PortalRangeMetres`), the hop's own distances (`MetresBetween`) and the rig's arrival. ACE measures in height too.
@@ -1163,7 +1192,7 @@ checks and the confirmation that the shop opened still apply.
 | `TODO(placement-cell-edge)` | a placement on a land cell's edge is refused (Collided) on flat ground; not traced to retail or the port |
 | `TODO(nav-sight-no-physics)` | an object goal's sight is judged by the sweep only, not by physics. The door half is closed (d1): a closed door in the sight line is `ArrivedWithoutSight`; the statics half is open |
 | `TODO(door-locked-unknown)` | a CreateObject carries no lock, so a door is read as unlocked until a property update says otherwise (ACE `WorldObject_Networking.cs:845-892`) |
-| `TODO(door-locked-replan)` | a locked door is blocked at the plan rather than routed round; the planner does not yet plan round a locked door |
+| `TODO(door-locked-replan)` | a locked door no quest file names is blocked at the plan rather than routed round; the planner goes round those a quest file names ("Doors she holds the key of") |
 | `TODO(hunt-crossing-stall)` | the hunt follower waits for a landblock crossing at most `HuntFollow.CrossingWaitSeconds` while the net pump runs, then builds it at once and logs this |
 | `TODO(m4-harm-heal-resist)` | a drain-resistance enchantment above 1.0 scales a harm past its table range (the margin covers a small one) |
 | `TODO(nav-static-footprint)` | some small statics collide about a metre past their stamp (0x02000246 in 0xA3B4, 0x020005C9 in 0xA6B4 on the forest route): the confirmer refuses a line at clearance 1 beside them; the straightening keeps clearance 2 and refusals Block only three in a row. A yaw-only physics part is still its oriented box (a tilted one is asked by its physics since M6 4 w5) |
