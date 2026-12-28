@@ -450,9 +450,9 @@ public sealed class MageLootRules
         }
 
         var selfBuffs = BuffBotCover.For(state).SelfBuffs;
-        if (quest && state.Policy.WarLadder && floors.LineFor(ground) is null && state.Self.Qualities.Level is > 0 and var level)
+        if (quest && state.Policy.PlaysLadder && floors.LineFor(ground) is null && state.Self.Qualities.Level is > 0 and var level)
         {
-            var ladder = LadderLoader.WarMage;
+            var ladder = LadderLoader.For(state.Policy.Role);
             var home = ladder.RungFor(Math.Min(level, ladder.TopLevel)).GroundKey;
             if (home is not null && floors.Grounds.ContainsKey(home))
             {

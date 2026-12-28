@@ -301,15 +301,31 @@ public static class ScrollKeepRule
     }
 
     /// <summary>
+    /// <see cref="Hook"/> for the session's character, every part read from its state: its role's ladder and whether it climbs one, so a ground no rung of that ladder names is planned for as the rung of its level
+    /// (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, GameState)"/>), its settings file's chance, and the lines the buff bot covers.
+    /// </summary>
+    /// <param name="state">The session's read model, read from the first item on.</param>
+    /// <param name="groundKey">The ground's profile key.</param>
+    /// <param name="spells">The SpellTable, or null.</param>
+    /// <param name="carry">Whether a scroll carried unread is kept here (<see cref="CarriedScrolls"/>); a caller that adds more keep rules passes false and asks the carry last.</param>
+    public static Func<WorldObject, string?> HookFor(Func<GameState> state, string groundKey, IReadOnlyDictionary<uint, SpellInfo>? spells, bool carry = true)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(groundKey);
+        Func<WorldObject, string?>? rule = null;
+        return item => (rule ??= Hook(LadderLoader.For(state().Policy.Role), groundKey, spells, () => state().Self.Spellbook, () => state().Self.Qualities, () => state().Policy.PlaysLadder, () => state().OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(state()).Covering, carry: carry))(item);
+    }
+
+    /// <summary>
     /// The delegate <c>MageLootThresholds.KeepScroll</c> takes: the reason a scroll is kept, or null. The rung is the spell plan's at the character's level at each call (<see cref="ScrivenerLearnPlan.RungOf(Ladder, string, int, bool)"/>), so the
     /// book, the skills and the plan are those of the time; where it has none (a ground no rung names, for a character the ladder does not build) nothing is kept.
     /// </summary>
-    /// <param name="ladder">The ladder (<c>LadderLoader.WarMage</c>).</param>
+    /// <param name="ladder">The ladder of the character's role.</param>
     /// <param name="groundKey">The ground's profile key.</param>
     /// <param name="spells">The SpellTable, or null.</param>
     /// <param name="book">The session's spellbook, read at each call.</param>
     /// <param name="qualities">The session's qualities, read at each call.</param>
-    /// <param name="climber">Whether the ladder builds the character (<see cref="CharacterPolicy.WarLadder"/>), read at each call.</param>
+    /// <param name="climber">Whether the character climbs the ladder (<see cref="CharacterPolicy.PlaysLadder"/>), read at each call.</param>
     /// <param name="planChance">Her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>), read at each call.</param>
     /// <param name="catalog">The scrivener catalog (default: <see cref="ScrivenerCatalog.Default"/>).</param>
     /// <param name="botCovers">M6 item 14 S3: the bot's profile that covers her lines now (<see cref="BuffBotCover.Covering"/>; null from it: none), read at each call; null: never.</param>

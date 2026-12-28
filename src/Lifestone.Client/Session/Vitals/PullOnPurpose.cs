@@ -80,7 +80,7 @@ public static class PullOnPurpose
                 return new PullAnswer(PullCall.Unread, fits, count, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8}: its race is not read ({m.Why}): no number to stand on, so no pull ({fits} of {count} read before it)"), added);
             }
 
-            var next = AsTheyCome.With(in race, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, not yet awake"), incoming, m.LargestHit, health, kill);
+            var next = AsTheyCome.With(in race, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, not yet awake"), incoming, m.LargestHit, health, kill, m.Stamina);
             var answer = LosingRace.Forecast(in next);
             if (answer.Lost)
             {
@@ -103,31 +103,46 @@ public static class PullOnPurpose
     public static PullAnswer? Unbeatable(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth) => Deadly(in live, members, fullHealth);
 
     /// <summary>
+    /// The answer for <paramref name="one"/> alone on her from a full bar, with nothing else on her: <see cref="PullCall.TooMany"/> and <see cref="PullCall.Deadly"/> are one she cannot beat, <see cref="PullCall.Unread"/> says nothing.
+    /// </summary>
+    public static PullAnswer Alone(in LosingRaceInput live, in ComingCreature one, uint? fullHealth) => Decide(FromAFullBar(in live, fullHealth), [one], fullHealth);
+
+    /// <summary>The race with nobody on her, her bars full and nothing under way.</summary>
+    private static LosingRaceInput FromAFullBar(in LosingRaceInput live, uint? fullHealth) => NobodyOnHer(in live) with
+    {
+        Health = Math.Max(live.Health, fullHealth ?? 0),
+        BusySeconds = 0,
+        BusyWhy = null,
+        HealInFlight = 0,
+        WayOutSeconds = live.WayOutAlone,
+        Stamina = live.Stamina is { } his ? his with { Now = his.Most, OnHim = default } : null,
+    };
+
+    /// <summary>The race <paramref name="live"/> as she stands now, without its attackers and what they did to her.</summary>
+    internal static LosingRaceInput NobodyOnHer(in LosingRaceInput live) => live with
+    {
+        IncomingPerSecond = 0,
+        IncomingAllPerSecond = double.NaN,
+        IncomingWhy = null,
+        BiggestHit = 0,
+        TrendPerSecond = null,
+        Attackers = 0,
+        AttackersHealth = null,
+        KillPerSecond = null,
+        KillUnknown = null,
+        KillDetail = null,
+        Each = default,
+        Stamina = live.Stamina is { } his ? his with { OnHim = default } : null,
+    };
+
+    /// <summary>
     /// The first member she cannot beat, or null: each read alone on her from a full bar (<paramref name="fullHealth"/>, or her health now when that is more), nothing else on her, with the live race's heal, next cast and way out; a death risk
     /// against it (<see cref="RecallWayOut.LeaveLine"/>, its hit counted) that the race does not read lost is one she cannot beat. A member read lost alone, or whose numbers are not read, is left to the group's read.
     /// </summary>
     private static PullAnswer? Deadly(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth)
     {
         var c = CultureInfo.InvariantCulture;
-        var bare = live with
-        {
-            Health = Math.Max(live.Health, fullHealth ?? 0),
-            IncomingPerSecond = 0,
-            IncomingAllPerSecond = double.NaN,
-            IncomingWhy = null,
-            BiggestHit = 0,
-            TrendPerSecond = null,
-            Attackers = 0,
-            AttackersHealth = null,
-            KillPerSecond = null,
-            KillUnknown = null,
-            KillDetail = null,
-            Each = default,
-            BusySeconds = 0,
-            BusyWhy = null,
-            HealInFlight = 0,
-            WayOutSeconds = RecallWayOut.Seconds,
-        };
+        var bare = FromAFullBar(in live, fullHealth);
         foreach (var m in members)
         {
             if (m.IncomingPerSecond is not { } incoming || m.Health is not { } health || m.KillSeconds is not { } kill)
@@ -135,9 +150,9 @@ public static class PullOnPurpose
                 continue;
             }
 
-            var alone = AsTheyCome.With(in bare, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, alone on her"), incoming, m.LargestHit, health, kill);
+            var alone = AsTheyCome.With(in bare, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, alone on her"), incoming, m.LargestHit, health, kill, m.Stamina);
             var answer = LosingRace.Forecast(in alone);
-            var line = RecallWayOut.LeaveLine(alone.IncomingPerSecond, alone.BiggestHit, alone.NextCastSeconds, alone.WayOutSeconds, healKeepsUp: false); // one hit of its, not yet healed back
+            var line = RecallWayOut.LeaveLine(alone.IncomingPerSecond, alone.BiggestHit, alone.NextCastSeconds, alone.WayOutSeconds, healKeepsUp: false, alone.Stamina); // one hit of its, not yet healed back
             if (alone.Health <= line && !answer.Lost)
             {
                 return new PullAnswer(PullCall.Deadly, 0, members.Count, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} is one she cannot beat: alone on her from a full bar of {alone.Health} the race reads a death risk: its largest hit {m.LargestHit:0} leaves her {answer.SecondsLeft:0.0} s at its {incoming:0.#}/s, under the {answer.SecondsNeeded:0.0} s the next heal and the way out need ({LosingRace.Words(in alone, in answer)})"), alone);

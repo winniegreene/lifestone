@@ -278,7 +278,7 @@ public static class QuestCatalog
             var carry = Carry(q.TakeOptional("carry"));
             _ = q.TakeOptional("returns"); // M6 2 d: the pieces an NPC takes back, read as data by GearReturnTable (Mage/GearReturn.cs), not part of the quest's shape
             _ = q.TakeOptional("armour"); // M6 item 14: the chest's armour set worn in place of the robe, read as data by ArmourSet (Mage/ArmourSet.cs), not part of the quest's shape
-            _ = q.TakeOptional("armour_plate_off"); // M6 item 14: the plate set, off by the owner's order: kept as data (ArmourSet.OfKey), read by nothing as the armour form
+            _ = q.TakeOptional("armour_plate_off"); // the plate set, worn by a role that names this block (CharacterRole.ArmourBlock): read as data by ArmourSet
             _ = q.TakeOptional("leather"); // M6 item 14: the leather set bought in the giver's town and worn in the robe's place, read as data by LeatherSet (Mage/LeatherSet.cs)
             _ = q.TakeOptional("route"); // the route check's leg list, read by the world walk's spots --route (docs/dungeon-fit.md, "Routes"); QuestRouteFileTests holds it to the steps
             var level = Level(q.TakeOptional("level"));

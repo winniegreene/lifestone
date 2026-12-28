@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -341,31 +342,28 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         var type = WorstType(her, foreign ? SevenTypes : damageTypes, passResist, passArmour, passLife);
 
 
-        // the skill ACE's imbues read (WorldObject.GetBaseSkillImbued, WorldObject_Weapon.cs:812-824): the attack skill's base, to 400 for a melee skill and 360 for a missile one
-        double? imbueSkill = timing.AttackSkill is { } attackSkill ? Math.Min(attackSkill, timing.Ranged ? 360.0 : 400.0) : null;
-
-        // what a rending or cleaving weapon leaves of her armour level: an armour rending leaves 1 - (skill - 160) / 400 of it, a missile's 1 - (skill - 144) / 360 (GetArmorRendingMod, WorldObject_Weapon.cs:744-766);
+        // what a rending or cleaving weapon leaves of her armour level: an armour rending by the base of its attack skill (SwingMath.ArmourRending);
         // an IgnoreArmor on the weapon or on the creature leaves 1 - (0.1 + 0.05 x the level of its spells) (GetArmorCleavingMod, 777-797); the lesser stands (DamageEvent.cs:292-298)
         var keep = 1.0;
-        if (weapon is not null && (weapon.Imbued & CreatureArms.ArmourRending) != 0 && imbueSkill is { } rend)
+        if (weapon is not null && (weapon.Imbued & CreatureArms.ArmourRending) != 0 && timing.AttackSkill is { } rend)
         {
-            keep = 1.0 - (Math.Max(0, rend - (timing.Ranged ? 144.0 : 160.0)) / (timing.Ranged ? 360.0 : 400.0));
+            keep = SwingMath.ArmourRending(rend, timing.Ranged);
         }
 
         keep = weapon is { CleavesArmour: true } ? Math.Min(keep, 1.0 - (0.1 + (weapon.SpellLevel * 0.05))) : keep;
         keep = ratings.CleavesArmour ? Math.Min(keep, 1.0 - (0.1 + (ratings.SpellLevel * 0.05))) : keep;
         var noArmour = weapon is not null && (weapon.Imbued & CreatureArms.IgnoreAllArmour) != 0; // DamageEvent.cs:326-327
 
-        // the weapon's own cut through her resistance (GetWeaponResistanceModifier, WorldObject_Weapon.cs:461-487): 1 + its ResistanceModifier against its ResistanceModifierType, or the rending of its element at
-        // skill / 160 (a missile's / 144) from 1 to 2.5. It stands in place of a vulnerability on her when it is the larger (Creature.GetResistanceMod, Creature_Properties.cs:134-135); her sheet holds none
+        // the weapon's own cut through her resistance (GetWeaponResistanceModifier, WorldObject_Weapon.cs:461-487): 1 + its ResistanceModifier against its ResistanceModifierType, or the rending of its element
+        // (SwingMath.Rending). It stands in place of a vulnerability on her when it is the larger (Creature.GetResistanceMod, Creature_Properties.cs:134-135); her sheet holds none
         var cut = 1.0;
         if (weapon is not null)
         {
             var bit = RatingElements.BitOf(type);
             cut = weapon.ResistanceModifierType == bit ? 1.0 + (weapon.ResistanceModifier < 0 ? 1.0 : weapon.ResistanceModifier) : cut;
-            if ((weapon.Imbued & RendingOf(bit)) != 0 && imbueSkill is { } rends)
+            if ((weapon.Imbued & SwingMath.RendingOf(bit)) != 0 && timing.AttackSkill is { } rends)
             {
-                cut = Math.Max(cut, Math.Clamp(rends / (timing.Ranged ? 144.0 : 160.0), 1.0, 2.5));
+                cut = Math.Max(cut, SwingMath.Rending(rends, timing.Ranged));
             }
         }
 
@@ -587,19 +585,6 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// read: a debuff of her attributes, of her regeneration or of her own magic; what one kind's debuff does for another kind of the same pack; its mana running out before the cast.
     /// </summary>
     public const string Laid = "its debuffs stand on her for the fight at the chance they land";
-
-    /// <summary>ACE's rending imbue of a DamageType bit (<c>WorldObject.GetRendDamageType</c>), 0 for a type no imbue rends.</summary>
-    private static uint RendingOf(uint damageType) => damageType switch
-    {
-        0x1 => CreatureArms.SlashRending,
-        0x2 => CreatureArms.PierceRending,
-        0x4 => CreatureArms.BludgeonRending,
-        0x8 => CreatureArms.ColdRending,
-        0x10 => CreatureArms.FireRending,
-        0x20 => CreatureArms.AcidRending,
-        0x40 => CreatureArms.ElectricRending,
-        _ => 0,
-    };
 
     /// <summary>The DamageType bits of the seven elements her armour and her protections name (slash 0x1 to electric 0x40).</summary>
     private const uint SevenTypes = 0x7F;

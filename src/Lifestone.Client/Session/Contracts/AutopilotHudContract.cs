@@ -27,9 +27,10 @@ public readonly record struct StoryEntry(double At, string Text);
 /// <param name="PlainSince">The session clock when what she is doing last changed, or null when not known.</param>
 /// <param name="Supplies">What she carries and by what rule, a line each, the line to keep longest first; null when not read.</param>
 /// <param name="Progress">How the run is going, or null when not read.</param>
-/// <param name="SpellName">The spell the fight is casting at its target, or null.</param>
+/// <param name="SpellName">The spell the fight is casting at its target, or its swings in words, or null.</param>
 /// <param name="Attackers">The creatures attacking her now.</param>
 /// <param name="Rares">The rare finds not yet clicked away, oldest first; null or empty when there are none.</param>
+/// <param name="ClosesIn">True while the fight walks up to its target to swing at it.</param>
 public sealed record AutopilotHudInput(
     AutopilotMode Mode,
     PlainNow Plain,
@@ -46,7 +47,8 @@ public sealed record AutopilotHudInput(
     HudProgress? Progress = null,
     string? SpellName = null,
     int Attackers = 0,
-    IReadOnlyList<string>? Rares = null);
+    IReadOnlyList<string>? Rares = null,
+    bool ClosesIn = false);
 
 /// <summary>How the run is going, as the HUD's progress section reads it.</summary>
 /// <param name="LevelShare">The share of the current level's experience earned, 0-1, or null when not known.</param>

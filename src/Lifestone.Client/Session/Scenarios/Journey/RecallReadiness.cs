@@ -16,6 +16,9 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 public static class RecallReadiness
 {
+    /// <summary>Why /lifestone is no way home (<see cref="JourneyFacts.NoLifestoneBind"/>).</summary>
+    public const string NoBind = "/lifestone was refused this run: the spirit is attuned to no lifestone";
+
     /// <summary>What was read.</summary>
     /// <param name="Known">The spellbook holds Lifestone Recall.</param>
     /// <param name="Unavailable">ACE refused it for a component earlier this run (<see cref="JourneyFacts.LifestoneRecallUnavailable"/>).</param>
@@ -30,11 +33,16 @@ public static class RecallReadiness
         /// </summary>
         public bool Untied { get; init; }
 
+        /// <summary>The way home is the /lifestone command (<see cref="CharacterRole.HomeByCommand"/>): no spell, no component and no mana stands in its way, only a spirit attuned to no lifestone.</summary>
+        public bool ByCommand { get; init; }
+
         /// <summary>The way home may be the recall: known, not refused this run for a component or a missing tie, and no component known short.</summary>
         public bool Castable => Known && !Unavailable && !Untied && ShortOf is null;
 
         /// <summary>Why the recall is not the way home, in words for a log line or a plan's reason; null when <see cref="Castable"/>.</summary>
-        public string? WhyNot => !Known
+        public string? WhyNot => ByCommand
+            ? Untied ? NoBind : null
+            : !Known
             ? "the spellbook lacks Lifestone Recall"
             : Untied
                 ? "Lifestone Recall is in the spellbook and no lifestone is tied (ACE refused it 0x049E this run; recall-untied)"
@@ -45,12 +53,14 @@ public static class RecallReadiness
                     : null;
 
         /// <summary>The read as log fields: <c>lifestone_recall=yes|no</c> and, when known, the components' word.</summary>
-        public string Fields => !Known
+        public string Fields => ByCommand
+            ? "lifestone_recall=command" + (Untied ? " bound=no" : string.Empty)
+            : !Known
             ? "lifestone_recall=no"
             : "lifestone_recall=yes components=" + (Unavailable ? "refused-this-run" : ShortOf is not null ? "short" : Judged ? "held" : "not-judged") + (Untied ? " tie=no" : string.Empty);
     }
 
-    /// <summary>Reads the book, the run's fact and the pack.</summary>
+    /// <summary>Reads the book, the run's fact and the pack; for a role that goes home by command, its bind alone.</summary>
     /// <param name="state">The session's state (the spellbook and the pack).</param>
     /// <param name="facts">The journey's facts (the refusal of this run, the account's name for the formula).</param>
     /// <param name="spells">The spell table, or null: the components are not judged.</param>
@@ -59,6 +69,11 @@ public static class RecallReadiness
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(facts);
+        if (state.Policy.Role.HomeByCommand)
+        {
+            return new(true, false, null, false) { ByCommand = true, Untied = facts.NoLifestoneBind };
+        }
+
         var known = state.Self.Spellbook.Knows(RecallHome.LifestoneRecallSpell);
         if (!known || spells is null || !spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info))
         {

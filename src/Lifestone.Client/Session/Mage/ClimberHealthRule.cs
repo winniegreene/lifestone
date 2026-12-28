@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Hits">The hits of the whole pack in the window: <see cref="ClimberHealthRule.PackHits"/> (the ladder's <see cref="Ladder.HealthHits"/> when one attacker).</param>
 /// <param name="Hitter">The creature that hits it.</param>
 /// <param name="Road">True when the hardest hitter is the road's (the rung's island run), not the ground's.</param>
-/// <param name="PayPercent">The ladder's <see cref="Ladder.HealthPayPercent"/>.</param>
+/// <param name="PayPercent">The most each of the floor's two stats may have cost, in percent of the experience earned: the ladder's <see cref="StatCap.AimPercent"/>, or its <see cref="Ladder.HealthPayPercent"/> with no cap.</param>
 /// <param name="Pack">The pack counted (<see cref="LadderHealth.Pack"/>; 1 for a road hitter, met alone).</param>
 /// <param name="ArmourFactor">
 /// The owner's ruling of 2026-11-22 (be more graceful with the health requirement: lower the floor, not the cap): what her worn armour leaves of the hit, no spell counted (<see cref="ClimberHealthRule.ThroughArmour"/>); 1 for the
@@ -36,11 +36,10 @@ public sealed record HealthBuy(int HealthRanks, int EnduranceRanks, int Health, 
 }
 
 /// <summary>
-/// M6 7 R (the owner's correction, 2026-11-05: the climber dies easily because her experience spend neglects health): the health the climber buys before the shares, up to what the rung needs. Plan data, on the model of <see cref="StrengthFloor"/>: the rung's
-/// need is <see cref="Ladder.HealthHits"/> of its hardest hit (<see cref="LadderHitter.Hit"/>: ACE's mean uncritical unarmoured hit of the ground's creature, or of the road's on a rung whose route runs the island), and each purchase goes to whichever of
-/// Max Health and Endurance prices one health cheaper at that moment (the dats' XpTable), so the split is the rule's, never a weight. The floor takes at most <see cref="Ladder.HealthPayPercent"/> of the experience earned: past that the magic that kills the
-/// creature is worth more than the health that outlasts it, and what is short is logged (<c>short=</c>).
-/// M6 7 AY (the owner, 2026-11-06): the want counts the whole pack the rung sends (<see cref="PackHits"/>), not one attacker.
+/// The health a climber buys before the shares, up to what the rung needs. Plan data, on the model of <see cref="StrengthFloor"/>: the need is <see cref="Ladder.HealthHits"/> of the rung's hardest hit (<see cref="LadderHitter.Hit"/>: ACE's mean
+/// uncritical unarmoured hit of the ground's creature, or of the road's on a rung whose route runs the island), counted for the whole pack the rung sends (<see cref="PackHits"/>). Each purchase goes to whichever of Max Health and Endurance prices one
+/// health cheaper at that moment (the dats' XpTable), so the split is the rule's, never a weight. Neither may have cost more than <see cref="HealthNeed.PayPercent"/> of the experience earned: past that the skill that kills the creature is worth more
+/// than the health that outlasts it, and what is short is logged (<c>short=</c>).
 /// </summary>
 /// <remarks>
 /// <para><b>Health.</b> The base maximum is the vital's start and ranks plus half the base Endurance rounded up (retail's formula, <see cref="Contracts.PlayerQualities.TryGetVitalLevels"/>; ACE <c>AttributeFormula.GetFormula</c> @95ef426d
@@ -77,7 +76,7 @@ public static class ClimberHealthRule
         var road = health.RoadHitter is { } r && r.Hit * ladder.HealthHits > health.Hitter.Hit * hits;
         var hardest = road ? health.RoadHitter! : health.Hitter;
         var window = road ? ladder.HealthHits : hits;
-        return new HealthNeed(rung.Key, (int)Math.Ceiling(hardest.Hit * window), hardest.Hit, window, hardest.Name, road, ladder.HealthPayPercent, road ? 1 : health.Pack);
+        return new HealthNeed(rung.Key, (int)Math.Ceiling(hardest.Hit * window), hardest.Hit, window, hardest.Name, road, ladder.StatCap?.AimPercent ?? ladder.HealthPayPercent, road ? 1 : health.Pack);
     }
 
     /// <summary>

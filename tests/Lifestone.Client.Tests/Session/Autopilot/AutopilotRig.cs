@@ -33,12 +33,12 @@ internal static class AutopilotRig
     public const uint StandingCreature = 0x80000BD1;
 
     /// <summary>A target creature of <paramref name="ground"/> (a Tusker Guard by name) standing <paramref name="metres"/> from her. It never hits unless the test says so (<see cref="CreatureHits"/>).</summary>
-    public static void CreatureStands(ApWorld w, HuntingGround ground, float metres = 6)
+    public static void CreatureStands(ApWorld w, HuntingGround ground, float metres = 6, uint flags = 0)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;
         var basis = ReducerHarness.Create(StandingCreature, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + metres, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
-        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, WeenieClassId = ground.TargetWcids()[0] } }, isUpdate: false);
+        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, ObjectDescriptionFlags = basis.Weenie.ObjectDescriptionFlags | flags, WeenieClassId = ground.TargetWcids()[0] } }, isUpdate: false);
     }
 
     /// <summary>The standing creature leaves the world.</summary>

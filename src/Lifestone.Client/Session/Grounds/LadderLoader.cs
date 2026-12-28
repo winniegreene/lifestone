@@ -17,6 +17,9 @@ public static partial class LadderLoader
     /// <summary>The war mage's ladder (M6 D17, the island road of the spec §5.2).</summary>
     public const string WarMageKey = "war-mage";
 
+    /// <summary>The swordsman's ladder.</summary>
+    public const string FighterKey = "fighter";
+
     /// <summary>The logical-name prefix of the embedded ladders (Lifestone.Client.csproj).</summary>
     internal const string ResourcePrefix = "Lifestone.Client.Session.Grounds.ladder.";
 
@@ -53,9 +56,13 @@ public static partial class LadderLoader
     /// <summary>The war mage's ladder.</summary>
     public static Ladder WarMage => Get(WarMageKey);
 
-    /// <summary>The war mage's ladder at her settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>): what every plan pick of her run reads. <see cref="WarMage"/> itself carries the file's default.</summary>
+    /// <summary>The ladder a role climbs, at the file's default <c>plan_cast_chance</c>.</summary>
+    /// <param name="role">What kind of climber the character is.</param>
+    public static Ladder For(Mage.CharacterRole role) => Get((role ?? throw new ArgumentNullException(nameof(role))).LadderKey);
+
+    /// <summary>The ladder the character's role climbs, at its settings file's <c>plan_cast_chance</c> (<see cref="Contracts.OwnerFigures.PlanCastChance"/>): what every plan pick of its run reads.</summary>
     /// <param name="state">The session's read model.</param>
-    public static Ladder For(Contracts.GameState state) => WarMage.WithPlanCastChance((state ?? throw new ArgumentNullException(nameof(state))).OwnerFigures.PlanCastChance);
+    public static Ladder For(Contracts.GameState state) => For((state ?? throw new ArgumentNullException(nameof(state))).Policy.Role).WithPlanCastChance(state.OwnerFigures.PlanCastChance);
 
     /// <summary>The ladder of <paramref name="key"/>, loaded once.</summary>
     /// <param name="key">The ladder's key (its file name without <c>.json</c>).</param>

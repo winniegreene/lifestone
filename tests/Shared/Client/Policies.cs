@@ -21,4 +21,12 @@ public static class Policies
 
     /// <summary>The live test character: a climber with the cheat-free guards off, no buff bot bank and the swapped creation (<see cref="AutopilotSettingsFile.FirstTestClimber"/>).</summary>
     public static CharacterPolicy TestClimber() => CharacterPolicy.Of(AutopilotSettingsFile.FirstTestClimber());
+
+    /// <summary>The swordsman: a climber with a sword and a shield, cheat-free, who never banks with the buff bot (<see cref="AutopilotSettingsFile.FirstSwordsman"/>).</summary>
+    public static CharacterPolicy Swordsman(bool ownBuffs = true)
+    {
+        var file = AutopilotSettingsFile.FirstSwordsman();
+        file.OwnBuffs = ownBuffs;
+        return CharacterPolicy.Of(file);
+    }
 }

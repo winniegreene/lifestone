@@ -17,9 +17,9 @@ namespace Lifestone.Game.Preferences;
 /// </summary>
 /// <remarks>
 /// <para><b>Pins</b>: an option the run was given wins for the run (logged once): <c>--fov</c> over <c>Render.FieldOfView</c>, <c>--vsync</c> over <c>Display.SyncToRefresh</c>, <c>--load-radius</c> over
-/// <c>Render.LandscapeDrawDistance</c>, <c>--detail=off</c> (no detail textures loaded) over <c>Render.BuildingDetailTextures</c>, Godot's <c>--resolution</c>, <c>--fullscreen</c>/<c>-f</c>,
-/// <c>--windowed</c> and <c>--maximized</c> over the window. <b>Automated runs</b> (frames, checks, captures) never change the window and keep play-only-when-active off, so a recording made with another
-/// window active keeps its sound.</para>
+/// <c>Render.LandscapeDrawDistance</c>, <c>--detail=off</c> (no detail textures loaded) over <c>Render.BuildingDetailTextures</c>. Godot's <c>--resolution</c>, <c>--fullscreen</c>/<c>-f</c>,
+/// <c>--windowed</c> and <c>--maximized</c> win over the saved window at the start only: a size chosen in the Config tab afterwards applies. <b>Automated runs</b> (frames, checks, captures) never change the
+/// window and keep play-only-when-active off, so a recording made with another window active keeps its sound.</para>
 /// <para><b>Full screen</b> fills the screen and draws the frame at the chosen resolution, scaled to the screen with its aspect kept (the root window's content scale), where retail switched the display's
 /// mode (<c>Device::ChangePresentation</c>, 0x0043A510). Lifestone never changes a display setting.</para>
 /// </remarks>
@@ -54,9 +54,8 @@ public sealed partial class PreferencesApplier : Node
         _automated = services.Options.IsAutomated;
         _retailInterfaceVolume = (glitches & UiRetailGlitches.InterfaceVolume) != 0;
         _retailAmbientVolume = (glitches & UiRetailGlitches.AmbientVolume) != 0;
-        var args = OS.GetCmdlineArgs();
-        _windowPinned = args.Any(static a => a is "--fullscreen" or "-f" or "--windowed" or "-w" or "--maximized" or "-m" || a.StartsWith("--resolution", StringComparison.Ordinal));
-        _radiusPinned = OS.GetCmdlineUserArgs().Concat(args).Any(static a => a.StartsWith("--load-radius", StringComparison.Ordinal));
+        _windowPinned = DisplayModes.AskedFor(System.Environment.GetCommandLineArgs());
+        _radiusPinned = OS.GetCmdlineUserArgs().Concat(OS.GetCmdlineArgs()).Any(static a => a.StartsWith("--load-radius", StringComparison.Ordinal));
         Name = "PreferencesApplier";
     }
 
@@ -312,9 +311,9 @@ public sealed partial class PreferencesApplier : Node
             return;
         }
 
-        if (_windowPinned)
+        if (_windowPinned && initial)
         {
-            Once("window:pinned", "the window is pinned by the command line (--resolution, --fullscreen, --windowed, --maximized) for this run; the Config tab's display preferences are saved but not applied");
+            Once("window:pinned", "the window starts as the command line asks (--resolution, --fullscreen, --windowed, --maximized), not at the saved display preferences; a choice in the Config tab still applies");
             return;
         }
 

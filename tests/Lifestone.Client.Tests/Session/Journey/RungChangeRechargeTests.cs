@@ -56,7 +56,9 @@ public sealed class RungChangeRechargeTests
     }
 
     /// <summary>The run to the front ends with the bars the live fight on the island left her (81 of 362 mana, 210 of 252 stamina; scaled to the scripted 426 and 275).</summary>
-    private static void SpentOnTheIsland(RungRig t)
+    private static void SpentOnTheIsland(RungRig t) => ReachesTheDoorWith(t, 95, 229);
+
+    private static void ReachesTheDoorWith(RungRig t, uint mana, uint stamina)
     {
         var done = false;
         t.Travel.WalkingOn = r =>
@@ -64,7 +66,7 @@ public sealed class RungChangeRechargeTests
             if (r.Destination.Name == "entry-front" && !done)
             {
                 done = true;
-                t.Caster.SetVitals(95, 229);
+                t.Caster.SetVitals(mana, stamina);
             }
 
             return false;
@@ -212,5 +214,28 @@ public sealed class RungChangeRechargeTests
         Assert.NotEmpty(t.Caster.ManaTincturesDrunk);
         Assert.True(First(t, "drink:") >= 0 && First(t, "drink:") < First(t, "use:" + Hex(Routes.Edge("hub-barracks").Guid)), string.Join(" ", t.Events));
         Assert.Contains(t.Lines("top_up_check: after: "), l => l.EndsWith("she hops", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A role that casts nothing in the field needs no mana behind the door, so it goes in whatever its mana. It needs the stamina its own rests stop at, 75% of 275: short of that it lies down, casts nothing and keeps its drinks.
+    /// </summary>
+    [Theory]
+    [InlineData(33u, 207u, false)]
+    [InlineData(33u, 60u, true)]
+    public void A_role_that_casts_nothing_in_the_field_goes_in_on_the_stamina_its_own_rests_stop_at(uint mana, uint stamina, bool rests)
+    {
+        var (t, ground) = Rig(mana: 426, stamina: 275, tinctures: 10, approach: false);
+        t.R.H.State.Policy = Policies.Swordsman();
+        ReachesTheDoorWith(t, mana, stamina);
+        uint entered = 0;
+        var (run, status) = t.RunStation(new RungChangeStation(), Context(t, ground), 1200, each: () => entered = First(t, "use:" + Hex(ground.Entry!.Guid)) < 0 ? t.Caster.Stamina : entered);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(16)));
+        Assert.Contains(" ok=yes fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Contains("the stamina his own rests stop at, 75% (mana 0, stamina 207)", t.Lines("enter_check: before entry:tusker-barracks: ").Single(), StringComparison.Ordinal);
+        Assert.Equal(rests, t.Lines("enter_recharge: recharge policy: rest").Count > 0);
+        Assert.InRange(entered, 207u, 275u);
+        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) || e.StartsWith("press:", StringComparison.Ordinal) || e.StartsWith("drink:", StringComparison.Ordinal));
+        Assert.Empty(t.Lines("the Magic mode"));
     }
 }

@@ -107,6 +107,12 @@ public sealed record NavGoal
     /// <summary>The object's guid for an object goal; null for a point goal.</summary>
     public uint? Guid { get; init; }
 
+    /// <summary>The creature a point goal stands beside, or 0. The way there keeps clear of the others, not of it.</summary>
+    public uint Beside { get; init; }
+
+    /// <summary>What this goal leads to: an object goal's object, or <see cref="Beside"/>.</summary>
+    internal uint Sought => Guid ?? Beside;
+
     /// <summary>An object goal's arrival range in metres (0 for a point goal).</summary>
     public float Range { get; init; }
 

@@ -4,11 +4,13 @@ using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.RetailUi.Text;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.RetailUi.Screens;
@@ -64,10 +66,110 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_buff_pass_passed_over_says_that_it_is_turned_off_whatever_the_role(bool swings)
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassSkipped = true, Role = swings ? CharacterRole.Fighter : null });
+
+        Assert.Equal(new PlainNow("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character."), plain);
+        Assert.All(new[] { plain.Doing, plain.Why, plain.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
+    [Theory]
     [InlineData(true, "Getting ready to resume the hunt.")] // her buffs cast where she hunts, between two fights
     [InlineData(false, "Getting ready to leave for the hunt.")]
     public void Casting_her_buffs_says_whether_she_is_already_where_she_hunts(bool inGround, string why) =>
         Assert.Equal(new PlainNow("Casting her buffs.", why, "Started casting her buffs."), AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff, inGround: inGround)));
+
+    /// <summary>A character that puts its weapon away to cast is told of as he is, and the story waits for what his hands do.</summary>
+    [Theory]
+    [InlineData(AutopilotState.Buff, true, null, "Getting ready to resume the hunt.")]
+    [InlineData(AutopilotState.Buff, false, null, "Getting ready to leave for the hunt.")]
+    [InlineData(AutopilotState.Upkeep, true, null, "Some of his buffs are off or about to wear off, and he has the mana to cast.")]
+    [InlineData(AutopilotState.Upkeep, true, 1, "One of his buffs is off or has less than 5m left, and he has the mana to cast it.")]
+    [InlineData(AutopilotState.Upkeep, true, 3, "3 of his buffs are off or have less than 5m left, and he has the mana to cast.")]
+    public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, int? due, string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { RebuffDue = due, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
+        Assert.Null(AutopilotPlain.Jargon(plain.Why));
+    }
+
+    /// <summary>A buff that stands with time left and that he casts at a higher level now is told of as that, and never as one that runs out.</summary>
+    [Theory]
+    [InlineData(1, 1, "He can cast one of his buffs at a higher level now, and he has the mana to cast it.")]
+    [InlineData(4, 4, "He can cast 4 of his buffs at a higher level now, and he has the mana to cast.")]
+    [InlineData(2, 1, "One of his buffs is off or has less than 5m left, he can cast another at a higher level now, and he has the mana to cast.")]
+    [InlineData(5, 3, "2 of his buffs are off or have less than 5m left, he can cast 3 others at a higher level now, and he has the mana to cast.")]
+    public void His_buffs_that_are_due_for_a_higher_level_are_told_as_that(int due, int stronger, string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Upkeep, StationKinds.Buff, inGround: true) with { RebuffDue = due, RebuffStronger = stronger, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
+        Assert.All(new[] { plain.Why, AutopilotPlain.StrongerBuffsWaitWhy }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
+    /// <summary>His hands are filled again with nothing cast: the wand was refused, or the server cast nothing. The panel does not say that a casting is over, whatever else is so.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Hands_that_come_back_with_nothing_cast_are_told_as_that(bool spent, bool cut)
+    {
+        var plain = AutopilotPlain.Hands(HandsMove.TakingBack, "the Academy Dirk", spent, cut, uncast: true);
+
+        Assert.Equal(new PlainNow("Taking back the Academy Dirk.", "No buff could be cast, so he goes on with the ones he has.", "Took back the Academy Dirk: no buff could be cast."), plain);
+        Assert.All(new[] { plain!.Value.Doing, plain.Value.Why, plain.Value.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
+    /// <summary>A pass of his that would cast nothing now is passed over, and the panel says why.</summary>
+    [Theory]
+    [InlineData(AutopilotPlain.BuffsUnpaidWhy)]
+    [InlineData(AutopilotPlain.NoBuffDueWhy)]
+    public void A_pass_of_his_with_nothing_to_cast_now_says_why_he_goes_on_without(string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassWhy = why, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Going on without casting buffs.", why, null), plain);
+        Assert.All(new[] { plain.Doing, plain.Why }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
+    [Fact]
+    public void Filling_an_empty_hand_is_told_with_its_why()
+    {
+        var told = AutopilotPlain.Hands(HandsMove.TakingUp, "the Round Shield", spent: false, cut: false)!.Value;
+
+        Assert.Equal(("Taking up the Round Shield.", "Took up the Round Shield: a hand of his was empty."), (told.Doing, told.Story));
+        Assert.All(new[] { told.Doing, told.Why, told.Story! }, t => Assert.Null(AutopilotPlain.Jargon(t)));
+    }
+
+    [Fact]
+    public void Each_move_of_his_hands_for_a_buff_pass_is_told_with_its_why()
+    {
+        const string Hands = "the Academy Dirk and the Round Shield";
+        PlainNow?[] told =
+        [
+            AutopilotPlain.Hands(HandsMove.PuttingAway, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.Aside, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: true, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: false, cut: true),
+            new PlainNow("Hunting.", AutopilotPlain.BuffsWaitWhy, null),
+        ];
+
+        Assert.Equal(["Putting away " + Hands + ".", "Casting his buffs.", "Taking back " + Hands + ".", "Taking back " + Hands + ".", "Taking back " + Hands + "."], told.SkipLast(1).Select(p => p!.Value.Doing));
+        Assert.Equal("His mana is spent, so he goes on with the buffs it paid for.", told[2]!.Value.Why);
+        Assert.Equal(
+            ["Put away " + Hands + " to cast his buffs.", "Took back " + Hands + ": his mana paid for some of his buffs, and he goes on with those.", "Took back " + Hands + ".", "Took back " + Hands + " with buffs still to cast: something could attack him."],
+            told.Select(p => p!.Value.Story).OfType<string>());
+        Assert.Null(AutopilotPlain.Hands(HandsMove.None, Hands, spent: false, cut: false));
+        foreach (var text in told.SelectMany(p => new[] { p!.Value.Doing, p.Value.Why, p.Value.Story ?? string.Empty }))
+        {
+            Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
+        }
+    }
 
     [Fact]
     public void The_town_stops_sale_says_why_first_with_her_load_and_the_burden_read_at_the_move()
@@ -325,6 +427,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("She has no lifestone to recall to.", AutopilotPlain.StopReason(LastResortRule.Stop("no-sanctuary")));
         Assert.Equal("She could not reconnect to the game.", AutopilotPlain.StopReason(AutopilotScenario.ReconnectFailedStop));
         Assert.Equal("Autopilot could not recover from an error.", AutopilotPlain.StopReason("failed:fight:factory"));
+        Assert.Equal(AutopilotPlain.SwingsUnanswered, AutopilotPlain.StopReason("failed:fight:" + FightScenario.SwingStalled + ":_the_server_did_not_answer"));
         Assert.Equal("The run ended.", AutopilotPlain.StopReason(null));
 
         Assert.Equal("Black Spawn Den", AutopilotPlain.Place("Black Spawn Den (Sho, the entrance at 60.0S 57.6W)"));
@@ -421,6 +524,20 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(AutopilotHudPlace.MaxWidth, AutopilotHudPlace.Band(AutopilotHudPlace.WideFrom, 720, (4, 4, 120, 12), null, null, 0)!.Value.Width);
         Assert.Equal(600 - 20 - 4, AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (600, 300, 200, 300), null, 0)!.Value.Height); // a chat moved to the right is not under the band
         Assert.Null(AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (0, 100, 410, 500), null, 0)); // 76 px: too short
+    }
+
+    [Theory]
+    [InlineData(AttackHeight.High, "high swings")]
+    [InlineData(AttackHeight.Medium, "swings at the middle")]
+    [InlineData(AttackHeight.Low, "low swings")]
+    public void A_fight_with_a_weapon_in_hand_names_the_swings_and_the_walk_up_to_the_creature(AttackHeight height, string swings)
+    {
+        var input = Input(AutopilotMode.Running) with { TargetName = "Armored Tusker", TargetHealth = 0.62f, SpellName = AutopilotPlain.SwingsAt(height) };
+        var fighting = AutopilotHudModel.Format(input).Now;
+        var walking = AutopilotHudModel.Format(input with { ClosesIn = true, SpellName = null }).Now;
+        Assert.Equal($"Hunting in Crater Caves.\nFighting an Armored Tusker (62%) with {swings}.", fighting);
+        Assert.Equal("Hunting in Crater Caves.\nWalking up to an Armored Tusker (62%), to swing at it.", walking);
+        Assert.All([fighting, walking, AutopilotPlain.SwingsUnanswered], text => Assert.Null(AutopilotPlain.Jargon(text)));
     }
 
     [Fact]

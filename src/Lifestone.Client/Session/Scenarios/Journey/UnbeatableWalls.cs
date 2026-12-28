@@ -1,12 +1,16 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -18,7 +22,10 @@ public sealed class UnbeatableWalls
 {
     private readonly JourneyFacts _facts;
     private readonly Dictionary<(uint Wcid, int Level), string?> _kinds = []; // each weenie class read alone on her at her level: why she cannot beat it, or null when she can
+    private readonly HashSet<(uint Wcid, int Level)> _told = [];
     private readonly Dictionary<uint, (string Name, uint Wcid)> _walled = [];
+    private (uint Weapon, ImmutableArray<EnchantmentDesc> Buffs) _swungWith; // what a swordsman's verdicts were read with
+    private (double At, LosingRaceInput? Race) _race = (double.NaN, null);
     private readonly Func<WorldObject, CreatureRead> _read;
     private IGameSessionView? _session;
     private DatSet? _dats;
@@ -74,6 +81,11 @@ public sealed class UnbeatableWalls
             return default; // one that never wakes on a passer-by, or one awake on her already: the fight's, not the plan's
         }
 
+        if (Swings(s.State))
+        {
+            ForgetWhenHeChanges(s.State);
+        }
+
         var key = (wcid, s.State.Self.Qualities.Level);
         if (!_kinds.TryGetValue(key, out var why))
         {
@@ -84,7 +96,7 @@ public sealed class UnbeatableWalls
 
             why = read.Why;
             _kinds[key] = why;
-            if (why is not null)
+            if (why is not null && _told.Add(key))
             {
                 _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {key.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
             }
@@ -99,12 +111,64 @@ public sealed class UnbeatableWalls
         return new CreatureRead(true, Pace(o));
     }
 
+    private static bool Swings(GameState state) => state.Policy.Role is { Attack: RoleAttack.Swing };
+
+    /// <summary>One who swings is another fighter with each round of buffs and each weapon: a change of either drops every verdict, and the next plan reads them again.</summary>
+    private void ForgetWhenHeChanges(GameState state)
+    {
+        var weapon = 0u;
+        var equipped = state.Self.Inventory.Equipped;
+        for (var i = 0; i < equipped.Count; i++)
+        {
+            weapon = (equipped[i].Location & (uint)(EquipMask.MeleeWeapon | EquipMask.TwoHanded)) != 0 ? equipped[i].Guid : weapon;
+        }
+
+        var with = (weapon, state.Self.Qualities.Enchantments);
+        if (_swungWith != with)
+        {
+            _swungWith = with;
+            _kinds.Clear();
+            _walled.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Why one who swings cannot beat one of <paramref name="o"/>'s class alone (null: he can), or null when it is not read, and no wall then: in a hunt's own walks, before his weapon is known, for a class with no facts. The rating
+    /// prices bolts only, so the guard's race reads it on him from a full bar (<see cref="PullOnPurpose.Alone"/>), as his walks read one that chases him.
+    /// </summary>
+    private (string? Why, bool Read)? RacedAlone(IGameSessionView s, WorldObject o)
+    {
+        if (Bestiary.Find(o.Weenie.WeenieClassId) is { Defence.Attackable: false })
+        {
+            return (null, true); // ACE does not let him attack it
+        }
+
+        var now = s.Clock.Now;
+        if (!_race.At.Equals(now))
+        {
+            _race = (now, _facts.WakeRace?.Invoke(s, now)?.Input); // once for all the creatures of one plan
+        }
+
+        if (_race.Race is not { } live || _facts.WakeRead?.Invoke(s, now, o.Guid, double.NaN, false, "asleep") is not { } read)
+        {
+            return null;
+        }
+
+        var answer = PullOnPurpose.Alone(in live, in read, s.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var full) ? full : null);
+        return answer.Call == PullCall.Unread ? null : (answer.Pulls ? null : answer.Why, true);
+    }
+
     /// <summary>
     /// Why she cannot beat one of <paramref name="o"/>'s class alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
-    /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet.
+    /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet. One who swings is read by <see cref="RacedAlone"/>.
     /// </summary>
     private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, WorldObject o)
     {
+        if (Swings(s.State))
+        {
+            return RacedAlone(s, o);
+        }
+
         var wcid = o.Weenie.WeenieClassId;
         var death = _facts.WallDeath is { } given ? given(s, wcid) : RatedAlone(s, wcid);
         if (death is not { } d)

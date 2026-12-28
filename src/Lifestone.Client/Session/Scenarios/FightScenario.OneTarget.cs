@@ -175,6 +175,11 @@ public sealed partial class FightScenario
         }
 
         distance = at.ToGlobal().DistanceTo(here.ToGlobal());
+        if (SwingOutreached(session, current))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"his target 0x{current:X8} is out of his reach, and an attacker stands in it");
+        }
+
         if (distance > _range)
         {
             return string.Create(CultureInfo.InvariantCulture, $"her target 0x{current:X8} is out of range ({distance:0.#} m, the cast range {_range:0.#} m)");

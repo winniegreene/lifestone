@@ -106,11 +106,19 @@ public static class HealthDrinks
     /// <param name="healPaid">The mana pays a heal or a drain the fight may cast now.</param>
     /// <param name="nextHitKills">The biggest hit seen takes all the health left.</param>
     /// <param name="desperate">The hits of the last seconds would kill her before one heal could land (<see cref="IsDesperate"/>).</param>
-    public static HealthDrinkCall Emergency(int heldAll, bool fits, bool healPaid, bool nextHitKills, bool desperate = false) =>
+    public static HealthDrinkCall Emergency(int heldAll, bool fits, bool healPaid, bool nextHitKills, bool desperate = false) => Reserve(heldAll, fits, healPaid, nextHitKills, desperate);
+
+    /// <summary>When a drink goes and when it is kept, whatever the heal beside it is: a mage's cast (<see cref="Emergency"/>) or a healing kit (<see cref="FieldHeal"/>).</summary>
+    /// <param name="heldAll">The health drinks held, of every kind.</param>
+    /// <param name="fits">One of them can be drunk.</param>
+    /// <param name="healReady">The heal beside it can be had now.</param>
+    /// <param name="nextHitKills">The biggest hit seen takes all the health left.</param>
+    /// <param name="desperate">He would not live until that heal lands.</param>
+    public static HealthDrinkCall Reserve(int heldAll, bool fits, bool healReady, bool nextHitKills, bool desperate) =>
         heldAll <= 0 ? HealthDrinkCall.NoneHeld
         : !fits ? HealthDrinkCall.NoneFits
         : nextHitKills ? HealthDrinkCall.NextHitKills
-        : !healPaid ? HealthDrinkCall.NoHealPaid
+        : !healReady ? HealthDrinkCall.NoHealPaid
         : desperate ? HealthDrinkCall.Desperate
         : HealthDrinkCall.HealFirst;
 

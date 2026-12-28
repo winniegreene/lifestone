@@ -197,6 +197,14 @@ public static class RetailUiSetup
             || PlayOptions.Parse(OS.GetCmdlineUserArgs()).LoginCheck is not (LoginCheckKind.None or LoginCheckKind.Keep or LoginCheckKind.ClimberStart),
     };
 
+    /// <summary>The window layout store by the same <c>--layout-store</c> rule as the retail UI's, for a read of a character's settings file before the UI is up.</summary>
+    public static IScreenLayoutStore LayoutStoreBeforeUi(GameServices services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var options = Parse(report: false);
+        return UseMemoryLayouts(options, services, framesRun: options.FramesDirectory is not null) ? new MemoryScreenLayoutStore() : new GodotScreenLayoutStore();
+    }
+
     /// <summary>
     /// Whether the key map files stay in memory under <c>--bindings-store auto</c>: for every automated run, check and login check (keep and climber-start too: no check, and no run the
     /// autopilot drives through the router's keys, reads or writes the owner's key map), the user data only for interactive play.

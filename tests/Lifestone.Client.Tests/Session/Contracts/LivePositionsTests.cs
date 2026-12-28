@@ -60,6 +60,25 @@ public sealed class LivePositionsTests
         Assert.Empty(_log.Lines);
     }
 
+    /// <summary>What the server decides goes by its own record: its report, while the body stands farther from that than anything runs in the time since, else the body.</summary>
+    [Theory]
+    [InlineData(0.0, 0.3f, true)]
+    [InlineData(0.2, 11f, true)] // a tusker that runs round the player
+    [InlineData(0.2, 3.5f, false)] // as far as it can have run
+    [InlineData(1.0, 11f, false)]
+    [InlineData(5.0, 4f, false)] // a creature that sticks to the player: no report comes
+    public void The_servers_place_is_its_report_until_the_creature_can_have_run_to_where_its_body_is_drawn(double age, float apart, bool report)
+    {
+        var live = Live(10);
+        var o = Make(Tusker, At(Den, 100, 25));
+        o.PositionAt = 10 - age;
+        _bodies.Set(Tusker, new LiveBody(At(Den, 100, 25 - apart), InWorld: true, Hidden: false, ServerPositionPending: false));
+
+        Assert.Equal(report ? At(Den, 100, 25) : At(Den, 100, 25 - apart), live.OnServer(o));
+        Assert.Equal(At(Den, 100, 25 - apart), live.At(o));
+        Assert.Equal(At(Den, 100, 25), LivePositions.ReportsOnly.OnServer(o));
+    }
+
     [Fact]
     public void A_walk_takes_a_creature_where_its_body_stands_and_a_placed_thing_where_the_server_put_it()
     {

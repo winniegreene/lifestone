@@ -147,6 +147,20 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
         Assert.Equal(default, tools.Verbs.Counts);
     }
 
+    /// <summary>The refusal quotes the character's own file: the word it plays as.</summary>
+    [Theory]
+    [InlineData("climber")]
+    [InlineData("fighter")]
+    public void The_refusal_of_a_grant_says_the_word_the_characters_file_says(string word)
+    {
+        var rig = new J3aStationRig();
+        rig.R.H.State.Self.Name = "Someone";
+        rig.R.H.State.Policy = Policies.Of("plays_as = " + word);
+        Assert.Equal(
+            $"refused: Someone is never granted or placed (M6 D10: its settings file says plays_as = {word} and cheat_free = on); the Item request is refused",
+            rig.View.Tools.SpawnItem(628, null, ActionSource.Host).Outcome!.Value.Detail);
+    }
+
     [Fact]
     public void A_request_refused_before_it_is_sent_counts_nothing_and_each_item_request_counts_one()
     {

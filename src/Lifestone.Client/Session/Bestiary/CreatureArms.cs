@@ -63,6 +63,9 @@ public sealed record ArmsWeapon(uint Wcid, int Kind, int Damage, double DamageMo
 
     /// <summary>Its WeaponOffense, ACE's 1 when it states none: a melee weapon's multiplies its wielder's attack skill (<c>Creature.GetEffectiveAttackSkill</c>, Creature_Combat.cs:464-475 @95ef426d).</summary>
     public double Offence { get; init; } = 1;
+
+    /// <summary>The share of a shield's level its hits pass (<c>GetIgnoreShieldMod</c>, WorldObject_Weapon.cs:804-810 @95ef426d).</summary>
+    public double IgnoresShield { get; init; }
 }
 
 /// <summary>What ACE's damage reads of the attacker itself, beside its weapon (<c>creature-arms.json</c>, <c>ratings</c>).</summary>
@@ -71,7 +74,8 @@ public sealed record ArmsWeapon(uint Wcid, int Kind, int Damage, double DamageMo
 /// <param name="CritDamage">Its CritDamageRating, added to its DamageRating for a critical (DamageEvent.cs:277-280).</param>
 /// <param name="CleavesArmour">It states an IgnoreArmor of its own: it cleaves armour by the level of its spells.</param>
 /// <param name="SpellLevel">The highest level of the spells of its book, 0 with none.</param>
-public readonly record struct CreatureRatings(int Damage, int Crit, int CritDamage, bool CleavesArmour, int SpellLevel);
+/// <param name="IgnoresShield">The share of a shield's level its hits pass, with any weapon (<c>GetIgnoreShieldMod</c>, WorldObject_Weapon.cs:804-810).</param>
+public readonly record struct CreatureRatings(int Damage, int Crit, int CritDamage, bool CleavesArmour, int SpellLevel, double IgnoresShield);
 
 /// <summary>What a spell of a creature's book changes (<c>creature-arms.json</c>, <c>spell_facts</c>), beside its damage columns in the creature table.</summary>
 /// <param name="StatModType">An enchantment's ACE EnchantmentTypeFlags, 0 for a spell that is none.</param>
@@ -307,7 +311,7 @@ public static class CreatureArms
         string[] expected =
         [
             "wcid", "kind", "damage", "damage_mod", "variance", "dtype", "crit_multiplier", "crit_frequency", "combat_style", "attack_type", "ignore_magic_resist", "ignore_magic_armor",
-            "imbued", "ignore_armor", "resistance_modifier", "resistance_modifier_type", "spell_level", "resist_magic", "offence",
+            "imbued", "ignore_armor", "resistance_modifier", "resistance_modifier_type", "spell_level", "resist_magic", "offence", "ignore_shield",
         ];
         if (!columns.SequenceEqual(expected))
         {
@@ -329,6 +333,7 @@ public static class CreatureArms
                 SpellLevel = r[16].GetInt32(),
                 Enchantable = r[17].GetInt32() < 9999,
                 Offence = r[18].GetDouble(),
+                IgnoresShield = r[19].GetDouble(),
             };
         }
 
@@ -347,7 +352,7 @@ public static class CreatureArms
         var ratings = new Dictionary<uint, CreatureRatings>();
         foreach (var r in doc.RootElement.GetProperty("ratings").EnumerateArray())
         {
-            ratings[r[0].GetUInt32()] = new CreatureRatings(r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32(), r[4].GetDouble() >= 0, r[5].GetInt32());
+            ratings[r[0].GetUInt32()] = new CreatureRatings(r[1].GetInt32(), r[2].GetInt32(), r[3].GetInt32(), r[4].GetDouble() >= 0, r[5].GetInt32(), r[6].GetDouble());
         }
 
         var spells = new Dictionary<uint, SpellFact>();

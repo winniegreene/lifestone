@@ -83,7 +83,7 @@ public sealed class DoraCopyTests
                 new DoraCopyStat(MageTemplate.Lockpick, 5, 0, 0, 2),
                 new DoraCopyStat(MageTemplate.Alchemy, 0, 0, 0, 1)],
         };
-        var plan = DoraCopy.Plan(sheet, Creation, 330, "tusker-armory", id => id switch
+        var plan = DoraCopy.Plan(sheet, Creation, 330, "tusker-armory", trainedCost: id => id switch
         {
             MageTemplate.MeleeDefense => 10,
             MageTemplate.Lockpick => 6,

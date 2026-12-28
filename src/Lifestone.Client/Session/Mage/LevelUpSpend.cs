@@ -6,7 +6,7 @@ using Lifestone.Data.CharacterCreation;
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// M6 item 1 b: the climber's level-up spend, train then spend. First the credits: <see cref="SkillCreditPlan.Next"/> over the order, each skill it names trained by <see cref="SkillTrainStep"/> (check, act, check) while the credits
+/// A climber's level-up spend, train then spend. First the credits: <see cref="SkillCreditPlan.Next"/> over the order, each skill it names trained by <see cref="SkillTrainStep"/> (check, act, check) while the credits
 /// cover the next; then the experience: <see cref="XpSpendRule"/> (the shares of the character's level, the Strength floor of the ground's line first) called again while a call ends <see cref="XpSpendEnd.RaiseCap"/>, at most
 /// <see cref="MaxCalls"/> calls, each call's outcome on one line. A refused or unconfirmed train and a refused raise end the run with <see cref="Failure"/> naming it, never retried; the caller stops by name.
 /// </summary>
@@ -130,7 +130,7 @@ public sealed class LevelUpSpend
 
                     var melee = _view.State.OwnerFigures.MeleeDefenseFromLevel;
                     var step = SkillCreditPlan.Next(_order!, q.AvailableSkillCredits, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass,
-                        allowMeleeDefense: melee is { } from && q.Level >= from);
+                        _view.State.Policy.Role, allowMeleeDefense: melee is { } from && q.Level >= from);
                     LastStep = step;
                     _log?.Info(XpSpendRule.LogCategory, string.Create(CultureInfo.InvariantCulture, $"credits: level {q.Level} credits={q.AvailableSkillCredits} order={TrainedField(_order!.Select(l => l.Skill))}: {step}"));
                     if (step.Kind != CreditStepKind.Train)

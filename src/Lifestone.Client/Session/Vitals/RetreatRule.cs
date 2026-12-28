@@ -31,6 +31,12 @@ public readonly record struct RetreatInput(double HealthPercent, double Incoming
     /// the emergency set aside, the next hit killing and a lost race still retreat.
     /// </summary>
     public bool RaceHeld { get; init; }
+
+    /// <summary>
+    /// His heals are the kits and drinks of his pack (a role that casts nothing in the field). They run out, and a rest after the fight heals him, so having none is no danger while the race is held or nothing hurts him: that arm
+    /// then holds as the incoming's does. Hers is her mana, and with nothing payable she leaves whatever the race says.
+    /// </summary>
+    public bool PackHeals { get; init; }
 }
 
 /// <summary>What <see cref="RetreatRule.Decide"/> answers.</summary>
@@ -128,7 +134,8 @@ public sealed class RetreatRule
         }
 
         var incoming = i.IncomingPerSecond > i.HealPerSecond && i.IncomingPerSecond > 0;
-        if (!incoming && !i.NothingPayable && !i.EmergencyAside)
+        var nothing = i.NothingPayable && !(i.PackHeals && (i.RaceHeld || !(i.IncomingPerSecond > 0)));
+        if (!incoming && !nothing && !i.EmergencyAside)
         {
             _since = double.NaN;
             return new RetreatDecision(false, i.NextHitKills ? ClearNextHit : Clear);
@@ -146,7 +153,7 @@ public sealed class RetreatRule
         }
 
         var held = i.Now - _since >= RetreatHoldSeconds;
-        if (i.NothingPayable)
+        if (nothing)
         {
             return new RetreatDecision(held, held ? GoNothing : HoldNothing);
         }

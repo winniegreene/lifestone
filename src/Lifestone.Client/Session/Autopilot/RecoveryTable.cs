@@ -14,8 +14,11 @@ public enum RecoveryFix
     /// <summary>No fix of its own: the generic recovery (the recall home, then the known state).</summary>
     Generic,
 
-    /// <summary>Wield the best caster held in the packs (<see cref="HeldCaster.Rearm"/>), then retry.</summary>
+    /// <summary>Put in the hands what the role fights with (<see cref="HandsRun"/>: a war mage's best caster, a swordsman's weapon and shield), then retry.</summary>
     WieldCaster,
+
+    /// <summary>The same run as <see cref="WieldCaster"/>, for a weapon.</summary>
+    WieldWeapon,
 
     /// <summary>Free a pack slot by the pack rules (an empty mana stone beyond the keep, <see cref="ItemManaKeeper.Shed"/>, is dropped), then retry; nothing to shed stops the run safely.</summary>
     ShedPack,
@@ -82,6 +85,7 @@ public static class RecoveryTable
     public static RecoveryFix FixFor(ActionReason reason) => reason switch
     {
         ActionReason.NoCasterHeld => RecoveryFix.WieldCaster,
+        ActionReason.NoWeaponHeld => RecoveryFix.WieldWeapon,
         ActionReason.NoFreeSlot => RecoveryFix.ShedPack,
         ActionReason.NotEnoughMana => RecoveryFix.ManaDance,
         ActionReason.TargetGone => RecoveryFix.RePick,
@@ -96,6 +100,7 @@ public static class RecoveryTable
     public static string Name(RecoveryFix fix) => fix switch
     {
         RecoveryFix.WieldCaster => "wield-caster",
+        RecoveryFix.WieldWeapon => "wield-weapon",
         RecoveryFix.ShedPack => "shed-pack",
         RecoveryFix.ManaDance => "mana-dance",
         RecoveryFix.RePick => "re-pick",
@@ -108,7 +113,7 @@ public static class RecoveryTable
     /// <summary>
     /// The typed reason of a station's failure: the newest failed action since <paramref name="since"/> (<see cref="ActionLog.Total"/> at the station's start) whose typed reason is set and whose detail the failure text quotes (the
     /// stations pass the failing action's outcome up as text, so the quote ties the reason to this failure and not to an earlier failure the station got over). The recall's own "no caster held" with no action behind it (the packs hold no
-    /// caster: <see cref="SetCombatModeTracker.NoCasterHeld"/>) is <see cref="ActionReason.NoCasterHeld"/>. Else <see cref="ActionReason.None"/>.
+    /// caster: <see cref="SetCombatModeTracker.NoCasterHeld"/>) is <see cref="ActionReason.NoCasterHeld"/>, and a fight's own refusal (<see cref="RoleHands.NoWeaponHeld"/>) is <see cref="ActionReason.NoWeaponHeld"/>. Else <see cref="ActionReason.None"/>.
     /// </summary>
     /// <param name="log">The session's action log, or null.</param>
     /// <param name="since">The log's total at the station's start.</param>
@@ -133,7 +138,9 @@ public static class RecoveryTable
             }
         }
 
-        return why.Contains(SetCombatModeTracker.NoCasterHeld, StringComparison.Ordinal) ? ActionReason.NoCasterHeld : ActionReason.None;
+        return why.Contains(SetCombatModeTracker.NoCasterHeld, StringComparison.Ordinal) ? ActionReason.NoCasterHeld
+            : why.Contains(RoleHands.NoWeaponHeld, StringComparison.Ordinal) ? ActionReason.NoWeaponHeld
+            : ActionReason.None;
     }
 }
 
@@ -158,6 +165,7 @@ public sealed class RecoveryFixRun
 {
     private readonly RecoveryFix _fix;
     private readonly VitalsKeeper? _keeper;
+    private HandsRun? _hands;
     private ActionHandle? _pending;
     private string _what = string.Empty;
     private double _start = double.NaN;
@@ -196,7 +204,7 @@ public sealed class RecoveryFixRun
 
         return _fix switch
         {
-            RecoveryFix.WieldCaster => WieldCaster(session),
+            RecoveryFix.WieldCaster or RecoveryFix.WieldWeapon => FillHands(session, now),
             RecoveryFix.ShedPack => ShedPack(session),
             RecoveryFix.ManaDance => ManaDance(now),
             RecoveryFix.Wait => now - _start >= RecoveryTable.BusyWaitSeconds ? Done(string.Create(CultureInfo.InvariantCulture, $"waited {RecoveryTable.BusyWaitSeconds:0} s for the server's busy chain")) : RecoveryFixStatus.Running,
@@ -250,36 +258,17 @@ public sealed class RecoveryFixRun
         }
     }
 
-    private RecoveryFixStatus WieldCaster(IGameSessionView session)
+    private RecoveryFixStatus FillHands(IGameSessionView session, double now)
     {
-        var state = session.State;
-        if (_pending is null)
+        _hands ??= new HandsRun();
+        var status = _hands.Step(session, now);
+        _what = _hands.What;
+        return status switch
         {
-            if (HeldCaster.Held(state))
-            {
-                return Done("a caster is held already: nothing to wield");
-            }
-
-            // The recall's rearm (M5 7 D139 l): the self-equip's pick of the casters in the packs, else the usable one with the best war factor, else any.
-            if (HeldCaster.Rearm(state, Quartermaster.Wardrobe.For(state).RearmJudge(), out var why) is not { } caster)
-            {
-                return Fail("no caster to wield: " + why);
-            }
-
-            _what = "wield " + why;
-            var wield = new Quartermaster.WieldResult();
-            _pending = Quartermaster.Wardrobe.Send(session, new Quartermaster.WieldRequest(caster.Guid) { Name = caster.Name, Location = SelfEquipJudge.Held }, wield); // M6 16 E5e1: the one wield routine's send (its check before, the slot, the wield); the check after is this fix's own, below
-            return _pending is null ? Fail(_what + ": " + wield.Why) : RecoveryFixStatus.Running;
-        }
-
-        if (_pending.Outcome is not { } outcome)
-        {
-            return RecoveryFixStatus.Running;
-        }
-
-        return HeldCaster.Held(state)
-            ? Done(_what + ": " + Describe(outcome) + "; a caster is held now")
-            : Fail(_what + ": " + Describe(outcome) + "; the hands still hold no caster");
+            HandsStatus.Done => Done(_hands.Why),
+            HandsStatus.Failed => Fail(_hands.Why),
+            _ => RecoveryFixStatus.Running,
+        };
     }
 
     private RecoveryFixStatus ShedPack(IGameSessionView session)

@@ -165,6 +165,18 @@ public static class EnchantmentRules
         return (int)(ulong)rounded;
     }
 
+    /// <summary>What the registry's standing additive enchantments of <paramref name="kind"/> on stat <paramref name="key"/> come to, one a spell category (ACE's <c>EnchantmentManager.GetAdditiveMod</c> @95ef426d).</summary>
+    public static float Adds(ImmutableArray<EnchantmentDesc> enchantments, uint kind, uint key)
+    {
+        var affecting = new List<EnchantmentDesc>(4);
+        if (!enchantments.IsDefaultOrEmpty)
+        {
+            Cull(enchantments, EnchantmentBucket.Additive, kind, key, affecting);
+        }
+
+        return affecting.Sum(e => e.StatModValue);
+    }
+
     /// <summary><c>Enchantment::Enchant</c>: adds when the type says additive, else multiplies when it says multiplicative, else leaves the value.</summary>
     public static float Enchant(in EnchantmentDesc enchantment, float value)
     {

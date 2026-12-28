@@ -42,7 +42,11 @@ public sealed record GearFloorLine(GearFloorKind Kind, uint Wcid, string Name, i
 /// <param name="Purse">The pyreals the trip can spend (the coin and the held notes' face: a buy changes a note when the coin is short).</param>
 /// <param name="HandsCovered">M6 7 AF: true when a worn piece covers the hands (<see cref="GearFloor.HandsCoveredBy"/>); the default true asks nothing of the hands.</param>
 /// <param name="Bare">M6 item 14 (armour on every part she can cover): the parts of the body no worn piece covers (<see cref="GearCoverage.Gaps"/> of the worn pieces' coverage), 0 for none and for a state built with no worn read (the default).</param>
-public sealed record GearFloorState(int Level, int Casters, bool ChestCovered, string? ChestPiece, long Purse, bool HandsCovered = true, uint Bare = 0);
+public sealed record GearFloorState(int Level, int Casters, bool ChestCovered, string? ChestPiece, long Purse, bool HandsCovered = true, uint Bare = 0)
+{
+    /// <summary>The casters the character's role wants held (<see cref="CharacterRole.CastersWanted"/>).</summary>
+    public int CastersWanted { get; init; } = GearFloor.CastersWanted;
+}
 
 /// <summary>The floor's plan: the lines to buy, the casters held, the loud stop when a missing caster cannot be bought, and the named notes (a robe or a charge that cannot be bought).</summary>
 /// <param name="Lines">The lines, casters first, then the robe, then the mana charge.</param>
@@ -76,7 +80,7 @@ public sealed record GearFloorPlan(IReadOnlyList<GearFloorLine> Lines, int Caste
 /// </remarks>
 public static class GearFloor
 {
-    /// <summary>The casters a mage holds from the floor level: one wielded and one spare (the owner's M6 direction of two casters always; a character rule, not a ground's).</summary>
+    /// <summary>The casters a mage holds from the floor level: one wielded and one spare, on every ground. A character's own number is its role's (<see cref="CharacterRole.CastersWanted"/>).</summary>
     public const int CastersWanted = 2;
 
     /// <summary>The loud stop's name (<c>m5-no-caster</c>).</summary>
@@ -178,7 +182,7 @@ public static class GearFloor
         ArgumentNullException.ThrowIfNull(state);
         var worn = SelfEquipJudge.Worn(state);
         var chest = ChestPiece(worn);
-        return new GearFloorState(state.Self.Qualities.Level, CastersHeld(state), chest is not null, chest?.Name, purse, HandsCoveredBy(worn), BareParts(worn));
+        return new GearFloorState(state.Self.Qualities.Level, CastersHeld(state), chest is not null, chest?.Name, purse, HandsCoveredBy(worn), BareParts(worn)) { CastersWanted = state.Policy.Role.CastersWanted };
     }
 
     /// <summary>M6 item 14: the parts of the body no worn piece covers (<see cref="GearCoverage.Gaps"/>): 0 with the Pathwarden plate set on, the hands (0x8000) under a robe alone.</summary>
@@ -212,12 +216,12 @@ public static class GearFloor
 
         var purse = state.Purse;
         string? stop = null;
-        var missing = Math.Max(0, CastersWanted - state.Casters);
+        var missing = Math.Max(0, state.CastersWanted - state.Casters);
         if (missing > 0)
         {
             if (Cheapest(ground, IsCaster) is not { } caster)
             {
-                stop = Text($"{NoCaster}: {state.Casters} caster(s) held, under {CastersWanted}, and no vendor of {ground.Home.Town} sells a caster (the profile's vendors list none)");
+                stop = Text($"{NoCaster}: {state.Casters} caster(s) held, under {state.CastersWanted}, and no vendor of {ground.Home.Town} sells a caster (the profile's vendors list none)");
             }
             else
             {
@@ -225,12 +229,12 @@ public static class GearFloor
                 {
                     if (purse < caster.Ware.Price)
                     {
-                        stop = Text($"{NoCaster}: {state.Casters + i} caster(s) after the trip, under {CastersWanted}: the purse {purse} is short of the {caster.Ware.Name}'s {caster.Ware.Price} at {caster.Vendor.Name}");
+                        stop = Text($"{NoCaster}: {state.Casters + i} caster(s) after the trip, under {state.CastersWanted}: the purse {purse} is short of the {caster.Ware.Name}'s {caster.Ware.Price} at {caster.Vendor.Name}");
                         break;
                     }
 
                     purse -= caster.Ware.Price;
-                    lines.Add(new GearFloorLine(GearFloorKind.Caster, caster.Ware.Wcid, caster.Ware.Name, 1, caster.Ware.Price, caster.Vendor, Text($"{state.Casters + i} caster(s) held, {CastersWanted} wanted: the cheapest caster a vendor of {ground.Home.Town} sells")));
+                    lines.Add(new GearFloorLine(GearFloorKind.Caster, caster.Ware.Wcid, caster.Ware.Name, 1, caster.Ware.Price, caster.Vendor, Text($"{state.Casters + i} caster(s) held, {state.CastersWanted} wanted: the cheapest caster a vendor of {ground.Home.Town} sells")));
                 }
             }
         }

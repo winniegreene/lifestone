@@ -3,6 +3,7 @@ using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.World.Data;
 using Lifestone.Client.Session.Scenarios;
@@ -517,6 +518,12 @@ internal sealed class ScriptedFighter
         CurrentlyWieldedLocation = item.Location == 0 ? null : item.Location,
         StackSize = item.Kind.MaxStack is null ? null : (ushort)item.Stack,
         MaxStackSize = item.Kind.MaxStack is { } max ? (ushort)max : null,
+        ObjectDescriptionFlags = item.Kind.WeenieType switch
+        {
+            FighterKit.WeenieTypeHealer => Remedies.HealerFlag,
+            FighterKit.WeenieTypeFood => Remedies.FoodFlag,
+            _ => 0,
+        },
     };
 
     private static int RankFor(IReadOnlyList<uint> list, ulong experience)

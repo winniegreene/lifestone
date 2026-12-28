@@ -30,7 +30,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ladder = _ladder ??= _options.RoleLadder;
         var index = IndexOfRung(ladder, rung.Key);
         return index <= 0 || rung.Band.From <= 1 ? null : ladder.Rungs.Take(index).LastOrDefault(r => r.GroundKey is { } g && !string.Equals(g, _ground.Key, StringComparison.Ordinal) && GroundCatalog.TryGet(g) is not null);
     }

@@ -77,7 +77,7 @@ public static class SpellPlan
     /// <param name="chance">The plan's chance.</param>
     public static int LevelAt(uint skill, double chance) => LevelAt(skill, chance, WarLinePowers);
 
-    /// <summary>The climber's projected base War Magic at character <paramref name="level"/> (see the class remarks).</summary>
+    /// <summary>The war mage's projected base War Magic at character <paramref name="level"/> (see the class remarks).</summary>
     /// <param name="table">The XpTable (<c>XpTableData.Load</c>, as the planner's callers load it).</param>
     /// <param name="level">The character level, 1 to the table's last.</param>
     public static uint ProjectedWarBase(XpTableData table, int level)
@@ -107,18 +107,21 @@ public static class SpellPlan
 
     /// <summary>
     /// M6 14 (D135, the move-on ahead of the band): <see cref="ProjectedWarBase"/> as a read of <paramref name="table"/>, each level computed once per table; null when there is no table (no dats): the plan cannot be read, so
-    /// no rung is taken ahead of its band (<see cref="Autopilot.RungAsk.PlanWar"/>).
+    /// no rung is taken ahead of its band (<see cref="Autopilot.RungAsk.PlanWar"/>). Null too for a role that casts no war spell: its experience raises no War Magic.
     /// </summary>
     /// <param name="table">The XpTable, or null.</param>
-    public static Func<int, uint?>? PlanWarOf(XpTableData? table)
+    /// <param name="role">The character's role. Null (the default): the war mage's.</param>
+    public static Func<int, uint?>? PlanWarOf(XpTableData? table, CharacterRole? role = null)
     {
-        if (table is null)
+        role ??= CharacterRole.WarMage;
+        if (table is null || role.Attack != RoleAttack.WarBolt)
         {
             return null;
         }
 
         var known = PlanWarCache.GetValue(table, static _ => new System.Collections.Concurrent.ConcurrentDictionary<int, uint>());
-        return level => level < 1 || level > LadderLoader.WarMage.TopLevel ? null : known.GetOrAdd(level, l => ProjectedWarBase(table, l));
+        var top = LadderLoader.For(role).TopLevel;
+        return level => level < 1 || level > top ? null : known.GetOrAdd(level, l => ProjectedWarBase(table, l));
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XpTableData, System.Collections.Concurrent.ConcurrentDictionary<int, uint>> PlanWarCache = [];

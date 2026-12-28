@@ -1,4 +1,7 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session.Grounds;
@@ -187,6 +190,30 @@ public sealed class J1JourneyTravelTests
         var none = bare.Travel!.GoTo(bare.View, request, bare.Now);
         Assert.Equal(TravelStatus.Failed, none.Step(bare.View, bare.Now));
         Assert.Equal("travel:run:no-runner", none.Failure);
+    }
+
+    /// <summary>An attack nobody took back, and a server that says nothing of it: the walk waits as long as a cancel would, then begins and says so. A role that casts is not asked.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_walk_waits_for_the_end_of_his_last_attack_and_no_longer_than_a_cancel_takes(bool swings)
+    {
+        const uint Creature = 0x80000007;
+        var t = new J1JourneyRig();
+        t.R.H.State.Policy = swings ? Policies.Swordsman() : Policies.Climber();
+        t.Context(runners: new J1Runner { Steps = 1 });
+        t.CreateAt(Creature, J1JourneyRig.HoltburgCell, 86);
+        t.R.CombatModeIs(CombatModes.Melee);
+        SwingHold.Of(t.View).Ask(t.View.Actions.Attack(Creature, AttackHeight.Medium, 0.5f, ActionSource.Automation), Creature, 0.5f);
+        t.Frame();
+        Assert.True(SwingHold.Of(t.View).Held);
+        var asked = t.Now;
+
+        var status = t.RunLeg(t.Travel!.GoTo(t.View, new TravelRequest(JourneyGrounds.Holtburg, TravelPurpose.Cell), asked));
+
+        Assert.Equal(TravelStatus.Arrived, status);
+        Assert.Equal(swings ? ActionPolicy.CancelAttackSeconds : 0, t.Now - asked, 1);
+        Assert.Equal(swings, t.Log.Lines.Any(l => l.Contains("did not let go of 0x80000007 in 5 s: the walk begins under it", StringComparison.Ordinal)));
     }
 
     [Fact]

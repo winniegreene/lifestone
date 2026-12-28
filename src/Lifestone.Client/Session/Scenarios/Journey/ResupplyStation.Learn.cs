@@ -257,7 +257,7 @@ public sealed partial class ResupplyRun
             return; // the climber's plan only
         }
 
-        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
+        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why, S.State.Policy.Role); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
         if (need is null)
         {
             Log(Text($"foci: not due: {why}"));
@@ -299,7 +299,7 @@ public sealed partial class ResupplyRun
     {
         var q = S.State.Self.Qualities;
         var book = S.State.Self.Spellbook;
-        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, S.State) is not { } rung)
+        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.For(S.State.Policy.Role), ground.Key, S.State) is not { } rung)
         {
             return; // PlanLines logged why
         }
@@ -448,7 +448,7 @@ public sealed partial class ResupplyRun
     {
         var lines = new List<LearnLine>();
         var q = S.State.Self.Qualities;
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(S.State.Policy.Role);
         if (ScrivenerLearnPlan.RungOf(ladder, ground.Key, S.State) is not { } rung)
         {
             Log(Text($"learn: plan: no rung of the ladder '{ladder.Key}' names the ground {ground.Key}, and the ladder does not build this character: the ground's own list only"));
@@ -1230,20 +1230,7 @@ public sealed partial class ResupplyRun
     /// Whether ACE answered "You're too busy!" in the chat since <paramref name="mark"/>. M6 7 AA: the line is a WeenieError: it holds the code and an empty text (the chat looks the words up), so T's read of the words never matched live: in r3 every second scroll of a run of reads
     /// (Armor Self II, Magic Yield Other I) waited out its 15 s and was refused for the session with the scroll in the pack, and the trip at level 10 logged "refused-before".
     /// </summary>
-    private bool TooBusy(long mark)
-    {
-        var chat = S.State.Chat;
-        var fresh = (int)Math.Min(chat.Count, chat.Total - mark);
-        for (var i = chat.Count - fresh; i < chat.Count; i++)
-        {
-            if (chat[i] is { Kind: ChatKind.WeenieError, ChatType: YoureTooBusy })
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private bool TooBusy(long mark) => S.State.Chat.Gives(YoureTooBusy, mark);
 
     /// <summary>ACE's answer to a scroll's use in the chat since <paramref name="mark"/>: the learn line or a refusal line, else null.</summary>
     private string? ScrollAnswer(long mark)

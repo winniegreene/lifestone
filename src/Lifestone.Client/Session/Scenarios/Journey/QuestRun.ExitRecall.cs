@@ -35,7 +35,12 @@ public sealed partial class QuestRun
     {
         if (Context.Facts.QuestExitRecall && QuestExitRecallRule.IsDungeonExit(_quest, index, out var resume) && ExitChoice(step, index) is { } choice)
         {
-            if (choice.Recall)
+            if (choice.Recall && HomeNotNow() is { } lasts)
+            {
+                Log($"quest exit: {step.What}: check before: {choice.Text}; /lifestone is not sent: {lasts}: the walk out, which fights back on its way");
+                Say(AutopilotPlain.WalksOutUnderAttack(AutopilotPlain.Place(PlaceKey(Here().CellId >> 16) ?? _quest.Name), S.State.Policy.Role));
+            }
+            else if (choice.Recall)
             {
                 var c = CultureInfo.InvariantCulture;
                 var bound = Context.Facts.BoundAt!.Value;
@@ -51,6 +56,12 @@ public sealed partial class QuestRun
                     // ACE refuses the recall while she is still in an action (Player_Location.cs TooBusyToRecall: IsBusy, as the last pick-up's motion runs): it is asked again once the action can have ended, each time logged
                     var asked = S.Clock.Now;
                     foreach (var h in Until(() => S.Clock.Now - asked >= 1, 1.5)) { yield return h; }
+
+                    if (HomeNotNow() is { } now)
+                    {
+                        Log($"quest exit: {step.What}: /lifestone is not sent again: {now}");
+                        break;
+                    }
 
                     Log(string.Create(c, $"quest exit: {step.What}: the server answered too busy ({S.Clock.Now - busySince:0.0} s of {RecallBusySeconds:0}): /lifestone again"));
                     recall = S.Actions.RecallLifestone(ActionSource.Automation);
@@ -74,6 +85,8 @@ public sealed partial class QuestRun
 
         foreach (var h in Go(step)) { yield return h; }
     }
+
+    private string? HomeNotNow() => Context.Facts.WayHomeShort?.Invoke(S);
 
     /// <summary>The decision of the walk to the exit portal at <paramref name="index"/>, or null (logged) when something it reads is not known: the walk is kept.</summary>
     private QuestExitRecallRule.Decision? ExitChoice(QuestStep step, int index)

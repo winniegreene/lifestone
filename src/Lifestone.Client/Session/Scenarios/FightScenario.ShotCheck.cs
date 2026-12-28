@@ -40,12 +40,13 @@ public sealed partial class FightScenario
     /// she or it has moved, or one measured farther than 3 m has come close, and it is back). Reads her position and the target where the fight takes it to stand (<see cref="StandsAt"/>).
     /// </summary>
     private bool ShotDropHolds(IGameSessionView session, uint guid, double clock) =>
-        session.State.Self.Position is { } here && session.State.Objects.TryGet(guid, out var o) && StandsAt(session, o) is { } at
+        Swings(session) ? SwingAsideHolds(session, guid, clock)
+        : session.State.Self.Position is { } here && session.State.Objects.TryGet(guid, out var o) && StandsAt(session, o) is { } at
             ? Shots.IsDropped(guid, clock, in here, in at, ShotDropMovedMetres)
             : Shots.IsDropped(guid, clock);
 
     /// <summary><see cref="ShotDropHolds"/> on positions the caller has read already.</summary>
-    private bool ShotDropHoldsAt(uint guid, double clock, in CellFrame here, in CellFrame at) => Shots.IsDropped(guid, clock, in here, in at, ShotDropMovedMetres);
+    private bool ShotDropHoldsAt(uint guid, double clock, in CellFrame here, in CellFrame at) => _view is { } view && Swings(view) ? SwingAsideHolds(view, guid, clock) : Shots.IsDropped(guid, clock, in here, in at, ShotDropMovedMetres);
 
     private ShotPlace? _launchPlace;
 

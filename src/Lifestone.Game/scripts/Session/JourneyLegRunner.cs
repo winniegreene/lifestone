@@ -6,6 +6,7 @@ using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.Scheduling;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Data.Checkout;
@@ -121,6 +122,11 @@ public sealed partial class JourneyLegRunner : Node
             errors.Add($"--account: the {plan.Name} journey runs on the account '{plan.Account}'");
         }
 
+        if (BuffBotTurn.Refusal(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs())).BuffBotTurnFile, ScreenshotWriter.RepositoryRoot) is { } turnRefusal)
+        {
+            errors.Add(turnRefusal);
+        }
+
         foreach (var error in errors)
         {
             Log.Error(LogCategory, "journey: " + error);
@@ -234,7 +240,7 @@ public sealed partial class JourneyLegRunner : Node
             return;
         }
 
-        if (_runSeconds > _wholeSeconds)
+        if (_runSeconds > _wholeSeconds + (_scenario?.TurnWaited ?? 0))
         {
             Fail(session, $"the journey took more than {_wholeSeconds:0} s");
             return;
@@ -326,8 +332,12 @@ public sealed partial class JourneyLegRunner : Node
         var questStore = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://" + Lifestone.Client.Session.Quests.QuestTimers.FileName(plan.Character)));
         var context = JourneyScenario.NewContext(plan, log, spells, keeper, dats, runners, observer, windowFrames: windows, dungeon: ground, questStore: questStore);
         JourneyBotFacts.Apply(context.Facts, plan, arguments); // M6 onscreen start: the Pathwarden station's stop at the buff bot reads the autopilot's option here too, as in the headless journey (the autopilot's scenario sets both again from its options)
+        JourneyBotFacts.ApplyRound(context.Facts, plan, arguments, session.State.Policy);
+        context.Facts.BuffBotTurn = BuffBotTurn.Of(arguments, ScreenshotWriter.RepositoryRoot, WrittenUtc, TimeProvider.System); // the first journey's visits and the level up job's: both are built here
         return (factory, context, runners);
     }
+
+    private static DateTime? WrittenUtc(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
 
     private void BeginJourney(IGameSessionView session)
     {

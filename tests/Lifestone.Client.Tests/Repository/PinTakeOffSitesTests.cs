@@ -45,14 +45,12 @@ public sealed class PinTakeOffSitesTests
         ("BuffBot/BotBrainScenario.cs", ": session.Actions.MoveToPack(step.Item, step.Container, 0, ActionSource.Host)", OtherPath),
         ("BuffBot/BotKitScenario.cs", "BotKitStepKind.Pack => actions.MoveToPack(", OtherPath),
         ("Scenarios/DoraBuildScenario.cs", "DoraStepKind.Unwield => actions.MoveToPack(", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(ammo,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(launcher.Guid,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(inHand,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(caster,", OtherPath),
+        ("Fighter/CasterSwap.cs", "action = into == _state.Self.Guid ? () => _actions.Unwield(guid,", OffAndOn), // what the hands hold makes way for a caster and comes back after the casts
         ("Fighter/GearRecharge.cs", "Wardrobe.SendTakeOff(session, new Quartermaster.WieldBlocker(read.Guid, piece.Name))", OtherPath),
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, chest.Guid,", PackMove), // a pack item only: a worn one is refused by name before, and its list holds no pin or keep (VillaSchedule.StoreList)
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, 0, 0,", PackMove), // the take-back: a chest item into her main pack
         ("Mage/DeathHandler.cs", "SendTakeOff(session, new Quartermaster.WieldBlocker(other.Guid, other.Name))", Reads), // the kit wand's line meets a pinned caster in hand
+        ("Mage/HandsRun.cs", "Wardrobe.SendTakeOff(session, new WieldBlocker(piece.Guid, piece.Name) { Into = into })", Reads), // what is in the way of a swordsman's weapon or shield
         ("Mage/PackSorter.cs", "MoveToPack(_current.Guid, _current.Container,", PackMove),
         ("Mage/PackSorter.cs", "MoveToPack(_currentColumn.Guid, 0,", PackMove), // the side column's order: a pack or a focus moved within her own column
         ("Mage/WornRestorer.cs", "MoveToPack(guid, container, 0, ActionSource.Automation)", Judge), // the caster through BestCaster
@@ -73,7 +71,7 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/Journey/PathwardenStation.cs", "SendTakeOff(S, new Quartermaster.WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = ActionSource.Host })", Reads), // the wear plan's and the shed's
         ("Scenarios/Journey/QuestStepLeg.cs", "WieldBlocker(other.Guid, other.Name) { Source = ActionSource.Host }", Reflex), // ReadyMagic: her hands must hold a caster
         ("Scenarios/Journey/QuestStepLeg.cs", "WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = source }", Reads), // the wear plan: the blocker road; a person's wear takes it off
-        ("Scenarios/Journey/ResupplyStation.AcademyOil.cs", "MoveToPack(wand, S.State.Self.Guid,", Reads), // a pinned Training Wand is never the craft's target
+        ("Scenarios/Journey/StationLeg.AcademyOil.cs", "MoveToPack(target, S.State.Self.Guid,", Reads), // a pinned training weapon is never the craft's target
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(move.Guid, move.Container,", PackMove),
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(candidate.Guid, pack.Guid,", PackMove),
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(choice.Replaces, into,", Judge), // the trip's caster swap through BestCaster

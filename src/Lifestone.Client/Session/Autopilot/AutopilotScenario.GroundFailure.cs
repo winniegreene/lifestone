@@ -25,9 +25,9 @@ public sealed partial class AutopilotScenario
     // apply whether the trip ran on foot, through portals or by recall.
     private ScenarioStatus? FailedHuntStation(string stop, string why)
     {
-        if (_deathPending || _deathAnsweredCut)
+        if (_deathPending || _deathAnsweredCut || RecoveryTable.ReasonOf(null, 0, why) == ActionReason.NoWeaponHeld)
         {
-            return null;
+            return null; // a death comes first, and no ground is at fault for an empty hand: the recovery table fills it
         }
 
         if (RetreatedOutGround(stop, _context.Facts.RouteOut) is { } ground)

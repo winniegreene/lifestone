@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Grounds;
@@ -21,7 +22,7 @@ public sealed partial class AutopilotScenario
     private QuestReason _questReason; // why the running errand's quest runs, as StartErrand's caller said
 
     /// <summary>What the fight's upkeep read when it last stopped the fight: the buff lines under the margin, or her health in percent. The next move takes it.</summary>
-    private (int? RebuffDue, int? HealthPercent) _plainUpkeep;
+    private (int? RebuffDue, int? HealthPercent, int Stronger) _plainUpkeep;
 
     /// <summary>The last way out the travel rule chose (<see cref="AutopilotTravelRule.Out"/>): whether it recalls by her portal tie or ties on the way in.</summary>
     private TravelDecision? _plainOut;
@@ -99,6 +100,11 @@ public sealed partial class AutopilotScenario
     {
         get
         {
+            if (_session is { } session && AutopilotPlain.StaysAlive(session.State, Hunting && LootFight() is { PullRestWaiting: true }) is { } alive)
+            {
+                return alive;
+            }
+
             if (!Hunting || _options.Leases.Current is not { Phase: LeasePhase.On } hunt || hunt.Ground != _ground.Key)
             {
                 return Plain;
@@ -213,7 +219,11 @@ public sealed partial class AutopilotScenario
             ReferenceEquals(spec, DenTravelSpec) && _plainOut is { PortalRecall: true },
             ReferenceEquals(spec, RungOutSpec) && _plainOut is { TiesPortal: true },
             (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
-            spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null);
+            spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
+            OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass { Why: null },
+            OwnPassWhy: spec?.Kind == StationKinds.Buff ? (_station as SkippedPass)?.Why : null,
+            Role: _session?.State.Policy.Role,
+            RebuffStronger: ReferenceEquals(spec, UpkeepSpec) ? _plainUpkeep.Stronger : 0);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {
@@ -255,10 +265,27 @@ public sealed partial class AutopilotScenario
         }
 
         Plain = plain;
+        WarnOfPronouns();
         if (story && !resumed && plain.Story is { } line)
         {
             _story.Add(_clock, line);
         }
+    }
+
+    private const int Man = 1; // ACE's Gender.cs
+
+    private bool _pronounsSaid; // once a run
+
+    /// <summary>The panel's and the chat's sentences call every character she. The word belongs to the gender the server sends, not to the role, and nothing reads it yet: a man's run says so by name.</summary>
+    private void WarnOfPronouns()
+    {
+        if (_pronounsSaid || _session is not { } session || !session.State.Self.Qualities.TryGetInt(StatHeaderRules.GenderProperty, out var gender) || gender != Man)
+        {
+            return;
+        }
+
+        _pronounsSaid = true;
+        _log.Warn(LogCategory, "TODO(hud-pronouns): the server says the character is a man, and the sentences of the panel and the chat call him she and her");
     }
 
     /// <summary>The quest's hold the HUD last told: a change (it began, its numbers moved, it ended) is told again; the story gets the station's own lines (<see cref="IStationSays"/>).</summary>

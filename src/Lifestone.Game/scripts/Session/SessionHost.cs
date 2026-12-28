@@ -394,6 +394,12 @@ public sealed partial class SessionHost : Node
         }
 
         Options = sessionOptions;
+        if (services.Options.Play.LoginCheck == LoginCheckKind.ClimberStart && ClimberStartRunner.RefusalBeforeSignIn(services, sessionOptions.Account) is { } startRefusal)
+        {
+            Fail(startRefusal);
+            return;
+        }
+
         if (services.Dats is not { } dats)
         {
             Fail(services.StartupError ?? "the retail dats are not available");

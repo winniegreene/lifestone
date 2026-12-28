@@ -33,7 +33,27 @@ public readonly record struct CreatureAttributes(int Strength, int Endurance, in
 /// <param name="Init">Its init_Level.</param>
 /// <param name="Ranks">Its level_From_P_P.</param>
 /// <param name="Sac">Its s_a_c (ACE's SkillAdvancementClass: Inactive 0, Untrained 1, Trained 2, Specialized 3).</param>
-public readonly record struct CreatureSkillRow(uint Skill, int Init, int Ranks, int Sac);
+public readonly record struct CreatureSkillRow(uint Skill, int Init, int Ranks, int Sac)
+{
+    /// <summary>ACE's SkillAdvancementClass (Inactive is 0, Specialized 3).</summary>
+    internal const int Untrained = 1, Trained = 2;
+
+    /// <summary>
+    /// ACE's <c>CreatureSkill.Current</c> base of the row: its start and ranks plus the dats' SkillTable formula (<paramref name="entry"/>) over <paramref name="attributes"/> when the skill is usable; null when the entry
+    /// is not at hand (the dats are not read).
+    /// </summary>
+    public uint? Current(CreatureAttributes attributes, SkillTableEntry? entry)
+    {
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var usable = Sac >= Trained || (Sac == Untrained && entry.MinLevel == 1);
+        var formula = usable && entry.Formula.TryCalculate(attributes.Of(entry.Formula.Attribute1), attributes.Of(entry.Formula.Attribute2), out var part) ? part : 0u;
+        return (uint)(Math.Max(0, Init) + Math.Max(0, Ranks)) + formula;
+    }
+}
 
 /// <summary>
 /// M6 14 the derived incoming (live ladder57 2026-11-17 10:42:05 UTC: five Nubilous Golems derived at 4.3 a second each, fight-sim's ACE at 0.8 to 1.5, her hits measured 3.6 for the pack): the creature skills ACE's two defence rolls read
@@ -53,9 +73,6 @@ public static class CreatureSkills
 
     /// <summary>ACE's Skill ids the rolls read.</summary>
     public const uint Sword = 11, Dagger = 4, UnarmedCombat = 13, MeleeDefense = 6, MissileDefense = 7, MagicDefense = 15, CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, WarMagic = 34, HeavyWeapons = 44, LightWeapons = 45, FinesseWeapons = 46, MissileWeapons = 47;
-
-    /// <summary>ACE's SkillAdvancementClass: Untrained 1, Trained 2, Specialized 3 (Inactive 0).</summary>
-    private const int Untrained = 1, Trained = 2;
 
     private static readonly Lazy<(FrozenDictionary<uint, CreatureSkillRow[]> Skills, FrozenDictionary<uint, uint> Weapons)> Table = new(Load);
 
@@ -77,7 +94,7 @@ public static class CreatureSkills
     /// <param name="sac">Its s_a_c.</param>
     public static bool TryRow(uint wcid, uint skill, out int init, out int ranks, out int sac)
     {
-        (init, ranks, sac) = (0, 0, Untrained);
+        (init, ranks, sac) = (0, 0, CreatureSkillRow.Untrained);
         if (!Table.Value.Skills.TryGetValue(wcid, out var rows))
         {
             return false;
@@ -109,15 +126,8 @@ public static class CreatureSkills
     /// <param name="entry">The dats' SkillTable entry of the skill.</param>
     public static uint? Current(uint wcid, uint skill, CreatureAttributes attributes, SkillTableEntry? entry)
     {
-        if (entry is null)
-        {
-            return null;
-        }
-
         TryRow(wcid, skill, out var init, out var ranks, out var sac);
-        var usable = sac >= Trained || (sac == Untrained && entry.MinLevel == 1);
-        var formula = usable && entry.Formula.TryCalculate(attributes.Of(entry.Formula.Attribute1), attributes.Of(entry.Formula.Attribute2), out var part) ? part : 0u;
-        return (uint)(Math.Max(0, init) + Math.Max(0, ranks)) + formula;
+        return new CreatureSkillRow(skill, init, ranks, sac).Current(attributes, entry);
     }
 
     /// <summary>

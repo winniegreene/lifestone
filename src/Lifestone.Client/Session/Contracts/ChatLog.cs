@@ -31,6 +31,20 @@ public sealed class ChatLog
     /// </summary>
     public long EntryMark { get; internal set; }
 
+    /// <summary>True when the server gave the WeenieError <paramref name="code"/> in one of the lines kept since the log had <paramref name="mark"/> in all (<see cref="Total"/>).</summary>
+    public bool Gives(uint code, long mark)
+    {
+        for (var i = Count - (int)Math.Min(Count, Total - mark); i < Count; i++)
+        {
+            if (this[i] is { Kind: ChatKind.WeenieError } line && line.ChatType == code)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The line at <paramref name="index"/>, 0 being the oldest kept.</summary>
     /// <param name="index">0 to <see cref="Count"/> - 1.</param>
     public ChatLine this[int index] => _ring[index];
